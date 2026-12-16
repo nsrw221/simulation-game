@@ -2,7 +2,7 @@
 
 参照 [rockbenben/thousand-lives](https://github.com/rockbenben/thousand-lives) 与 [4thfever/cultivation-world-simulator](https://github.com/4thfever/cultivation-world-simulator) 设计的文字模拟游戏骨架。
 
-架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)；产品版本号与发布规则见 [docs/VERSIONING.md](docs/VERSIONING.md)。
 
 ## 设计思路
 
@@ -44,26 +44,23 @@ npm run build    # 类型检查并构建纯前端静态产物（dist-web/）
 npm run cli      # 编译后运行一次终端演示
 ```
 
-## Git 备份与恢复约定
+## 版本与 Git 约定
 
-每次大改动前保持工作区干净，并在当前稳定提交打备份标签，例如：
+产品版本采用语义化版本 `MAJOR.MINOR.PATCH`，以 [package.json](./package.json) 的 `version` 为唯一来源，Git 发布标签使用 `vX.Y.Z`。当前版本为 `0.5.1`，完整规则与版本历史见 [docs/VERSIONING.md](./docs/VERSIONING.md)。
+
+- `P0–P6`、`C0–C5`、`P3.1-A/B/C` 是开发阶段编号；规划文档里的 `v1.x` 是文档修订号；`schemaVersion`、`contentVersion` 等是数据或协议版本。它们都不是产品版本。
+- 已推送的 `backup/YYYYMMDD-<主题>` 标签作为历史备份保留，不再新增；新快照使用版本标签或普通分支。
+- 已推送的版本标签不移动、不复用；修复问题应发布新的 PATCH 版本。
+
+发布新版本时，先更新 `package.json`、`package-lock.json` 和 [docs/CHANGELOG.md](./docs/CHANGELOG.md)，通过 `npm test` 与 `npm run build`，再提交并创建附注标签：
 
 ```bash
-git tag -a backup/20261217-pre-stage2 -m "backup before structured world state v3"
-git push origin backup/20261217-pre-stage2
+git tag -a vX.Y.Z -m "release: vX.Y.Z"
+git push origin main vX.Y.Z
 ```
 
-完成一个阶段后提交主分支并推送，必要时再打里程碑标签：
+恢复旧版本时使用已发布标签，只读检出到新分支，不改写 `main` 历史：
 
 ```bash
-git add -A
-git commit -m "feat: <阶段说明>"
-git tag -a v0.2.0-free-action -m "stage 0-1: GameSession + free action"
-git push origin main --tags
-```
-
-恢复旧版本时先确认目标标签，再在新分支上检出，不直接改写主分支历史：
-
-```bash
-git switch -c restore/from-backup backup/20261217-pre-stage2
+git switch -c restore/v0.4.0 v0.4.0
 ```
