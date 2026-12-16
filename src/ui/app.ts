@@ -230,7 +230,6 @@ export function mountApp(root: HTMLElement): void {
               <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
               <p>${busy ? manualText : esc(presentation?.narration ?? '')}</p>
             </div>
-            ${renderFateLog(state)}
             <div class="choices">
               ${(presentation?.choices ?? []).map((c) => `<button class="choice" data-choice="${esc(c.id)}" ${busy ? 'disabled' : ''}>${esc(c.label)}</button>`).join('')}
             </div>
@@ -262,23 +261,23 @@ export function mountApp(root: HTMLElement): void {
               <span>悟性 <b>${p.stats.comprehension}</b></span>
               <span>心性 <b>${p.stats.mindset}</b></span>
             </div>
-            <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''}</div>
-            <div class="hero-sub">🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
           </header>`
-        : `<div class="meta">
-            <span>《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-            <span>${p.age} 岁 / 寿元 ${p.lifespan}</span>
-          </div>
-          <div class="panel">
-            <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-            <div class="meta" style="margin-top:10px"><strong>第 ${state.year} 年 · ${esc(scenario.realms[p.realmIndex])}</strong></div>
-            <div class="stats">
-              <div class="stat"><b>${p.stats.health}</b><small>气血</small></div>
-              <div class="stat"><b>${p.stats.spirit}</b><small>灵力</small></div>
-              <div class="stat"><b>${p.stats.comprehension}</b><small>悟性</small></div>
-              <div class="stat"><b>${p.stats.mindset}</b><small>心性</small></div>
+        : `<div class="panel compact-status">
+            <div class="compact-top">
+              <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
+              <span class="compact-meta">第 ${state.year} 年 · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
             </div>
-            <div class="society-line">🏛 ${esc(standing.name)} · 天下秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            <div class="compact-row">
+              <div class="tags compact-tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+              <div class="compact-stats compact-inline">
+                <span>气血 <b>${p.stats.health}</b></span>
+                <span>灵力 <b>${p.stats.spirit}</b></span>
+                <span>悟性 <b>${p.stats.comprehension}</b></span>
+                <span>心性 <b>${p.stats.mindset}</b></span>
+              </div>
+            </div>
+            <div class="society-line compact-society">🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
           </div>`;
 
       const current = state;
@@ -300,6 +299,7 @@ export function mountApp(root: HTMLElement): void {
         <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
           ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
           ${headerHtml}
+          ${!state.autoPlay ? renderFateLog(state) : ''}
           ${scene}
           ${npcHtml}
           <div class="row">
