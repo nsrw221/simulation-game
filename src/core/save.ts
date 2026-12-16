@@ -99,8 +99,10 @@ function decodeLog(raw: unknown): LogEntry | null {
   if (!isRecord(raw)) return null;
   const turn = integer(raw.turn, 0, 1000000);
   const year = integer(raw.year, 0, 1000000);
+  const month = raw.month === undefined ? undefined : integer(raw.month, 1, 12);
   const entryText = text(raw.text, 4000);
-  return turn === null || year === null || entryText === null ? null : { turn, year, text: entryText };
+  if (turn === null || year === null || entryText === null) return null;
+  return { turn, year, ...(month !== null && month !== undefined ? { month } : {}), text: entryText };
 }
 
 function decodeTimeline(raw: unknown): TimelineEntry | null {
@@ -126,6 +128,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     ...(Array.isArray(raw.news) ? { news: stringList(raw.news, 1000) } : {}),
     ...(decodeActionRecord(raw.action) ? { action: decodeActionRecord(raw.action)! } : {}),
     ...(decodeSocialImpact(raw.social) ? { social: decodeSocialImpact(raw.social)! } : {}),
+    ...(raw.month === undefined ? {} : integer(raw.month, 1, 12) === null ? {} : { month: integer(raw.month, 1, 12)! }),
   };
 }
 
@@ -202,8 +205,9 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   const seed = integer(raw.seed, 0, 0xffffffff);
   const rngState = integer(raw.rngState, 0, 0xffffffff);
   const year = integer(raw.year, 1, 1000000);
+  const month = raw.month === undefined ? 1 : integer(raw.month, 1, 12);
   const turn = integer(raw.turn, 0, 1000000);
-  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || turn === null || !isRecord(raw.characters)) {
+  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || month === null || turn === null || !isRecord(raw.characters)) {
     return null;
   }
   const entries = Object.entries(raw.characters).slice(0, 200);
@@ -227,6 +231,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     seed,
     rngState,
     year,
+    month,
     turn,
     characters,
     playerId,

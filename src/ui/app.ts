@@ -5,6 +5,7 @@ import { GameSession, type SessionSnapshot } from '../core/session.js';
 import type { GameMode, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
+import { formatDate } from '../core/time.js';
 import {
   applyLoadoutToState,
   claimReward,
@@ -200,7 +201,7 @@ export function mountApp(root: HTMLElement): void {
             </button>
             <div class="mode-card">
               <strong>看海模式 · 岁月自动流转</strong>
-              <span>无需逐回合点选，剧情与属性变化逐年浮现，静观一生起落。</span>
+              <span>无需逐回合点选，剧情与属性变化逐月浮现，静观一生起落。</span>
               <div class="row">
                 <button class="btn primary" data-action="start-auto-local">本地看海</button>
                 <button class="btn" data-action="start-auto-api">API 看海</button>
@@ -263,13 +264,13 @@ export function mountApp(root: HTMLElement): void {
             <details class="status-details">
               <summary>详细状态</summary>
               <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · ${formatDate(state.year, state.month)} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
             </details>
           </header>`
         : `<div class="panel compact-status">
             <div class="compact-top">
               <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-              <span class="compact-meta">第 ${state.year} 年 · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
+              <span class="compact-meta">${formatDate(state.year, state.month)} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
             </div>
             <div class="compact-stats compact-inline">
               <span>气血 <b>${p.stats.health}</b></span>
@@ -448,7 +449,7 @@ export function mountApp(root: HTMLElement): void {
         <div class="row">
           <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行行动'}</button>
         </div>
-        <div class="sub" style="margin:6px 0 0">行动会消耗一年，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
+        <div class="sub" style="margin:6px 0 0">行动会消耗一个月，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
       </div>`;
   }
 
@@ -477,7 +478,7 @@ export function mountApp(root: HTMLElement): void {
     return `
       <div class="fate-section">
         <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
-        <div class="log compact-log">${recent.map((l) => `<div><b>${l.year}</b> ${esc(l.text)}</div>`).join('')}</div>
+        <div class="log compact-log">${recent.map((l) => `<div><b>${formatDate(l.year, l.month)}</b> ${esc(l.text)}</div>`).join('')}</div>
       </div>`;
   }
 
@@ -487,7 +488,7 @@ export function mountApp(root: HTMLElement): void {
     const deltaText = last?.deltas.length
       ? last.deltas.map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(' · ')
       : '';
-    const summary = last ? `命运长卷 · 第 ${last.year} 年 · ${last.title}` : '命运长卷';
+    const summary = last ? `命运长卷 · ${formatDate(last.year, last.month)} · ${last.title}` : '命运长卷';
     return `
       <details class="panel history-panel">
         <summary class="history-summary">
@@ -571,7 +572,7 @@ export function mountApp(root: HTMLElement): void {
           const isCurrent = index === entries.length - 1;
           return `
             <article class="tl-item ${isCurrent ? 'current' : ''}">
-              <div class="tl-year">${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
+              <div class="tl-year">${formatDate(entry.year, entry.month)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
               <div class="tl-title">${esc(entry.title)}</div>
               <p>${esc(entry.narration)}</p>
               ${entry.outcome ? `<p class="tl-outcome">${esc(entry.outcome)}</p>` : ''}

@@ -2,6 +2,7 @@ import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { clampStat } from './rules.js';
 import { applySocialImpact } from './society.js';
+import { formatDate, MONTHS_PER_YEAR, normalizeMonth } from './time.js';
 import {
   applyHiddenBranch, applyRulesToChoice, checkRequirement, matchHiddenBranch,
 } from './world-rules.js';
@@ -45,14 +46,14 @@ function applyEffects(state: WorldState, effect: ChoiceEffect): void {
   }
   if (effect.setFlag && !state.flags.includes(effect.setFlag)) state.flags.push(effect.setFlag);
   for (const flag of effect.setFlags ?? []) if (!state.flags.includes(flag)) state.flags.push(flag);
-  if (effect.addMemory) player.memory.push(`第${state.year}年：${effect.addMemory}`);
+  if (effect.addMemory) player.memory.push(`${formatDate(state.year, normalizeMonth(state.month))}：${effect.addMemory}`);
   for (const npcEffect of effect.npcEffects ?? []) {
     const npc = state.characters[npcEffect.npcId];
     if (!npc || npc.id === player.id) continue;
     if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
       npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
     }
-    if (npcEffect.memory) npc.memory.push(`第${state.year}年：${npcEffect.memory}`);
+    if (npcEffect.memory) npc.memory.push(`${formatDate(state.year, normalizeMonth(state.month))}：${npcEffect.memory}`);
     if (npcEffect.lastAction) {
       npc.lastAction = npcEffect.lastAction;
       npc.lastActionYear = state.year;
@@ -94,7 +95,7 @@ export function applyAutoTurn(
   return settleYear(current, result, nextRngState, scenario, true);
 }
 
-/** 自由行动结算：结果由规则层 adjudicateAction 产生，这里只推进年份与记录。 */
+/** 自由行动结算：结果由规则层 adjudicateAction 产生，这里推进月份与记录。 */
 export function applyFreeActionResult(
   current: WorldState,
   result: AutoTurnResult,
@@ -113,8 +114,13 @@ function settleYear(
   delete state.pending;
   state.rngState = nextRngState;
   state.turn++;
-  state.year++;
-  player.age++;
+  const previousMonth = normalizeMonth(state.month);
+  const rolledYear = previousMonth >= MONTHS_PER_YEAR;
+  state.month = rolledYear ? 1 : previousMonth + 1;
+  if (rolledYear) {
+    state.year++;
+    player.age++;
+  }
   applyEffects(state, result.effect);
   const social = applySocialImpact(state, scenario, result.effect.society);
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
@@ -123,8 +129,8 @@ function settleYear(
   let outcome = result.outcome;
   let secret: string | undefined;
   if (state.status === 'playing') {
-    news = scenario.evolveYear?.(state, result.effect) ?? [];
-    if (auto && scenario.autoBreakthrough && player.stats.spirit >= 45 && player.stats.health > 15) {
+    if (rolledYear) news = scenario.evolveYear?.(state, result.effect) ?? [];
+    if (auto && rolledYear && scenario.autoBreakthrough && player.stats.spirit >= 45 && player.stats.health > 15) {
       const attempt = resolveBreakthrough(state, scenario);
       outcome = [outcome, attempt.text].filter(Boolean).join(' ');
     }
@@ -149,13 +155,13 @@ function settleYear(
   const { title, narration, eventId } = result;
   const deltas = changes(current.characters[current.playerId], player);
   state.timeline.push({
-    year: state.year, age: player.age, title, narration, deltas,
+    year: state.year, month: state.month, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
     ...(secret && { secret }), ...(result.action && { action: result.action }),
     ...(social && { social }),
   });
   const text = [`${title}：${outcome ?? narration}`, ...news, ...(social ? [social.summary] : [])].join(' ');
-  state.log.push({ turn: state.turn, year: state.year, text });
+  state.log.push({ turn: state.turn, year: state.year, month: state.month, text });
   return state;
 }
 
@@ -169,12 +175,12 @@ export function checkEnding(state: WorldState, scenario: Scenario): void {
     if (!state.flags.includes(`secret:${hidden.id}`)) applyHiddenBranch(state, hidden);
     state.ending = `【${hidden.title}】${hidden.narration}`;
   } else if (player.stats.health <= 0) {
-    state.ending = `【陨落】第 ${state.year} 年，${player.name} 气血耗尽，旅途终止。`;
+    state.ending = `【陨落】${formatDate(state.year, normalizeMonth(state.month))}，${player.name} 气血耗尽，旅途终止。`;
   } else if (player.age >= player.lifespan) {
     state.ending = `【寿终】${player.name} 享年 ${player.age} 岁，寿元耗尽，化为尘土。`;
   } else if (player.realmIndex >= scenario.realms.length - 1) {
     state.ending = scenario.autoBreakthrough
-      ? `【飞升】历经 ${state.turn} 年，${player.name} 登临${scenario.realms[player.realmIndex]}，打破虚空而去。`
+      ? `【飞升】历经 ${state.turn} 个月，${player.name} 登临${scenario.realms[player.realmIndex]}，打破虚空而去。`
       : `【圆满】${player.name} 抵达了${scenario.realms[player.realmIndex]}。`;
   } else return;
   state.status = 'ended';
@@ -202,7 +208,7 @@ function resolveBreakthrough(state: WorldState, scenario: Scenario) {
   return { success: false, text: '突破失败，灵气反噬，需静心调养。' };
 }
 
-/** 手动突破不另过一年，也不重抽尚未决定的事件。 */
+/** 手动突破不另过一个月，也不重抽尚未决定的事件。 */
 export function attemptBreakthrough(
   current: WorldState,
   scenario: Scenario,

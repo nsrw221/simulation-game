@@ -48,7 +48,7 @@ test('world constraint blocks illegal free action and consumes no check roll', (
   assert.ok((result.resolution.effect.stats?.health ?? 0) < 0);
 });
 
-test('free action result advances a year, records checks and survives save/load', () => {
+test('free action result advances a month, records checks and survives save/load', () => {
   const state = createGame(cultivationScenario, 'local', 42);
   const intent = parseLocalAction('寻找山中的线索');
   const { resolution, nextRngState } = adjudicateAction(state, cultivationScenario, intent);
@@ -60,7 +60,8 @@ test('free action result advances a year, records checks and survives save/load'
     effect: resolution.effect,
     action: { text: intent.text, intent, check: resolution.check, source: 'local' },
   }, nextRngState, cultivationScenario);
-  assert.equal(next.year, state.year + 1);
+  assert.equal(next.year, state.year);
+  assert.equal(next.month, 2);
   assert.equal(next.timeline.length, 1);
   assert.equal(next.timeline[0].action?.text, '寻找山中的线索');
   assert.match(next.timeline[0].outcome ?? '', /判定/);
@@ -87,18 +88,21 @@ test('GameSession presents a turn, applies a choice and records a free action', 
   const chosen = await session.choose(choice.id);
   assert.equal(chosen.ok, true);
   const afterChoice = session.getState();
-  assert.equal(afterChoice?.year, first.year + 1);
+  assert.equal(afterChoice?.year, first.year);
+  assert.equal(afterChoice?.month, 2);
   assert.ok(afterChoice?.pending);
 
   const action = await session.submitAction('寻找山中的线索');
   assert.equal(action.ok, true);
   const afterAction = session.getState();
-  assert.equal(afterAction?.year, afterChoice?.year + 1);
+  assert.equal(afterAction?.year, afterChoice?.year);
+  assert.equal(afterAction?.month, 3);
   assert.equal(afterAction?.timeline.at(-1)?.action?.check.stat, 'comprehension');
 
   const invalid = await session.choose('not-a-real-choice');
   assert.equal(invalid.ok, false);
   assert.equal(session.getState()?.year, afterAction?.year);
+  assert.equal(session.getState()?.month, afterAction?.month);
   session.dispose();
 });
 
@@ -143,7 +147,8 @@ test('GameSession rejects concurrent commands and late API responses after resta
   const [r1, r2] = await Promise.all([p1, p2]);
   assert.equal(r1.ok, true);
   assert.equal(r2.ok, false);
-  assert.equal(autoSession.getState()?.year, 2);
+  assert.equal(autoSession.getState()?.year, 1);
+  assert.equal(autoSession.getState()?.month, 2);
   autoSession.dispose();
 });
 

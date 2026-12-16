@@ -20,7 +20,7 @@ test('seeded rng is deterministic for the same seed', () => {
   assert.ok(a.value >= 0 && a.value < 1);
 });
 
-test('local driver presents a valid event and applyChoice advances the year', async () => {
+test('local driver presents a valid event and applyChoice advances the month', async () => {
   const state = createGame(cultivationScenario, 'local', 7);
   const driver = new LocalDriver();
   const { presentation, nextRngState } = await driver.presentTurn(state, cultivationScenario);
@@ -29,8 +29,9 @@ test('local driver presents a valid event and applyChoice advances the year', as
   assert.ok(presentation.choices.length >= 2);
 
   const next = applyChoice(state, presentation.choices[0], nextRngState, cultivationScenario);
-  assert.equal(next.year, 2);
-  assert.equal(next.characters.player.age, 17);
+  assert.equal(next.year, 1);
+  assert.equal(next.month, 2);
+  assert.equal(next.characters.player.age, 16);
   assert.equal(next.log.length, 2);
   for (const value of Object.values(next.characters.player.stats)) {
     assert.ok(value >= 0 && value <= 100);
@@ -108,7 +109,7 @@ test('api driver falls back to local event pool on API failure', async () => {
   assert.match(presentation.narration, /AI 服务暂不可用/);
 });
 
-test('auto mode advances years with timeline entries and stat deltas', async () => {
+test('auto mode advances months with timeline entries and stat deltas', async () => {
   const state = createGame(cultivationScenario, 'local', 42);
   const driver = new LocalDriver();
   const { result, nextRngState } = await driver.presentAutoTurn(state, cultivationScenario);
@@ -117,7 +118,8 @@ test('auto mode advances years with timeline entries and stat deltas', async () 
 
   const { applyAutoTurn } = await import('./core/engine.js');
   const next = applyAutoTurn(state, result, nextRngState, cultivationScenario);
-  assert.equal(next.year, 2);
+  assert.equal(next.year, 1);
+  assert.equal(next.month, 2);
   assert.equal(next.timeline.length, 1);
   assert.equal(next.timeline[0].title, result.title);
 });

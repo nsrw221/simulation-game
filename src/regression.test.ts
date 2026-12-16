@@ -68,7 +68,7 @@ test('npc companions evolve over the years and produce news', async () => {
   let state = createGame(cultivationScenario, 'local', 2026);
   let sawNews = false;
   let sawRealmGrowth = false;
-  for (let i = 0; i < 40 && state.status === 'playing'; i++) {
+  for (let i = 0; i < 240 && state.status === 'playing'; i++) {
     const { result, nextRngState } = await driver.presentAutoTurn(state, cultivationScenario);
     state = applyAutoTurn(state, result, nextRngState, cultivationScenario);
     const entry = state.timeline[state.timeline.length - 1];

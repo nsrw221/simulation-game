@@ -182,6 +182,7 @@ export interface TurnPresentation {
 export interface LogEntry {
   turn: number;
   year: number;
+  month?: number;
   text: string;
 }
 
@@ -203,6 +204,7 @@ export interface TimelineEntry {
   social?: SocialImpact;
   year: number;
   age: number;
+  month?: number;
   title: string;
   narration: string;
   outcome?: string;
@@ -220,6 +222,8 @@ export interface WorldState {
   seed: number;
   rngState: number;
   year: number;
+  /** 当前月份 1–12；每回合推进一个月，满 12 个月进入下一年。 */
+  month?: number;
   turn: number;
   characters: Record<string, Character>;
   playerId: string;

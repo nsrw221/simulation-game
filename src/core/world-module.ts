@@ -137,6 +137,7 @@ export function compileWorldModule(input: WorldModule): Scenario {
         seed,
         rngState: seed,
         year: 1,
+        month: 1,
         turn: 0,
         playerId: 'player',
         characters: {
