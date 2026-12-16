@@ -2,7 +2,7 @@
 
 参照 [rockbenben/thousand-lives](https://github.com/rockbenben/thousand-lives) 与 [4thfever/cultivation-world-simulator](https://github.com/4thfever/cultivation-world-simulator) 设计的文字模拟游戏骨架。
 
-架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)。
+架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ## 设计思路
 
