@@ -106,7 +106,7 @@ function context(state: WorldState, scenario: Scenario) {
     player: { name: player.name, age: player.age, lifespan: player.lifespan, stats: player.stats,
       traits: player.traits, memory: player.memory.slice(-6) },
     acquaintances: Object.values(state.characters).filter(c => c.id !== player.id).slice(0, 6)
-      .map(({ name, goal, lastAction, affinity }) => ({ name, goal, lastAction, affinity })),
+      .map(({ name, goal, lastAction, affinity, relationships }) => ({ name, goal, lastAction, affinity, relationships })),
     flags: state.flags.slice(-16), recent: state.log.slice(-5).map(l => l.text.slice(0, 500)),
   };
 }

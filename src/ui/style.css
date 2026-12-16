@@ -135,6 +135,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
 .npc-realm { font-size: 0.75rem; color: #8fb4e8; }
 .npc-aff { font-size: 0.75rem; color: #9aa4b2; margin-left: auto; }
 .npc-goal { font-size: 0.8rem; color: #8b929c; margin-top: 2px; }
+.npc-rel { font-size: 0.76rem; color: #8b929c; margin-top: 2px; }
 .npc-action { font-size: 0.8rem; color: #a9b2ac; margin-top: 2px; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 .ending-card { text-align: center; padding: 24px 16px; border-width: 2px; }
@@ -240,3 +241,4 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .more-body { display: none; }
 .more-menu[open] { flex-basis: 100%; }
 .more-menu[open] .more-body { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.unit-row { margin-top: 4px; }

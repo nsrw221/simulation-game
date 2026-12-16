@@ -2,7 +2,9 @@ import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { clampStat } from './rules.js';
 import { applySocialImpact } from './society.js';
-import { formatDate, MONTHS_PER_YEAR, normalizeMonth } from './time.js';
+import {
+  formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
+} from './time.js';
 import {
   applyHiddenBranch, applyRulesToChoice, checkRequirement, matchHiddenBranch,
 } from './world-rules.js';
@@ -25,7 +27,11 @@ const STAT_LABELS: Record<keyof Stats | 'lifespan', string> = {
 };
 const statKeys = ['health', 'spirit', 'comprehension', 'mindset'] as const;
 
-/** 比较整年净变化，涵盖事件、同行者援助、突破和数值上限。 */
+function dateLabel(state: WorldState): string {
+  return formatDate(state.year, normalizeMonth(state.month), normalizeWeek(state.week), state.timeUnit);
+}
+
+/** 比较本次推进的净变化，涵盖事件、同行者援助、突破和数值上限。 */
 function changes(before: Character, after: Character): StatDelta[] {
   const deltas: StatDelta[] = [];
   for (const key of [...statKeys, 'lifespan'] as const) {
@@ -46,14 +52,14 @@ function applyEffects(state: WorldState, effect: ChoiceEffect): void {
   }
   if (effect.setFlag && !state.flags.includes(effect.setFlag)) state.flags.push(effect.setFlag);
   for (const flag of effect.setFlags ?? []) if (!state.flags.includes(flag)) state.flags.push(flag);
-  if (effect.addMemory) player.memory.push(`${formatDate(state.year, normalizeMonth(state.month))}：${effect.addMemory}`);
+  if (effect.addMemory) player.memory.push(`${dateLabel(state)}：${effect.addMemory}`);
   for (const npcEffect of effect.npcEffects ?? []) {
     const npc = state.characters[npcEffect.npcId];
     if (!npc || npc.id === player.id) continue;
     if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
       npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
     }
-    if (npcEffect.memory) npc.memory.push(`${formatDate(state.year, normalizeMonth(state.month))}：${npcEffect.memory}`);
+    if (npcEffect.memory) npc.memory.push(`${dateLabel(state)}：${npcEffect.memory}`);
     if (npcEffect.lastAction) {
       npc.lastAction = npcEffect.lastAction;
       npc.lastActionYear = state.year;
@@ -114,11 +120,36 @@ function settleYear(
   delete state.pending;
   state.rngState = nextRngState;
   state.turn++;
-  const previousMonth = normalizeMonth(state.month);
-  const rolledYear = previousMonth >= MONTHS_PER_YEAR;
-  state.month = rolledYear ? 1 : previousMonth + 1;
+  const timeUnit = state.timeUnit ?? 'month';
+  let year = state.year;
+  let month = normalizeMonth(state.month);
+  let week = normalizeWeek(state.week);
+  let rolledYear = false;
+  if (timeUnit === 'week') {
+    week += 1;
+    if (week > WEEKS_PER_MONTH) {
+      week = 1;
+      month += 1;
+      if (month > MONTHS_PER_YEAR) { month = 1; year += 1; rolledYear = true; }
+    }
+  } else if (timeUnit === 'month') {
+    week = 1;
+    month += 1;
+    if (month > MONTHS_PER_YEAR) { month = 1; year += 1; rolledYear = true; }
+  } else if (timeUnit === 'quarter') {
+    week = 1;
+    month += 3;
+    while (month > MONTHS_PER_YEAR) { month -= MONTHS_PER_YEAR; year += 1; rolledYear = true; }
+  } else {
+    week = 1;
+    month = 1;
+    year += 1;
+    rolledYear = true;
+  }
+  state.year = year;
+  state.month = month;
+  state.week = week;
   if (rolledYear) {
-    state.year++;
     player.age++;
   }
   applyEffects(state, result.effect);
@@ -155,13 +186,13 @@ function settleYear(
   const { title, narration, eventId } = result;
   const deltas = changes(current.characters[current.playerId], player);
   state.timeline.push({
-    year: state.year, month: state.month, age: player.age, title, narration, deltas,
+    year: state.year, month: state.month, week: state.week, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
     ...(secret && { secret }), ...(result.action && { action: result.action }),
     ...(social && { social }),
   });
   const text = [`${title}：${outcome ?? narration}`, ...news, ...(social ? [social.summary] : [])].join(' ');
-  state.log.push({ turn: state.turn, year: state.year, month: state.month, text });
+  state.log.push({ turn: state.turn, year: state.year, month: state.month, week: state.week, text });
   return state;
 }
 
@@ -175,12 +206,12 @@ export function checkEnding(state: WorldState, scenario: Scenario): void {
     if (!state.flags.includes(`secret:${hidden.id}`)) applyHiddenBranch(state, hidden);
     state.ending = `【${hidden.title}】${hidden.narration}`;
   } else if (player.stats.health <= 0) {
-    state.ending = `【陨落】${formatDate(state.year, normalizeMonth(state.month))}，${player.name} 气血耗尽，旅途终止。`;
+    state.ending = `【陨落】${dateLabel(state)}，${player.name} 气血耗尽，旅途终止。`;
   } else if (player.age >= player.lifespan) {
     state.ending = `【寿终】${player.name} 享年 ${player.age} 岁，寿元耗尽，化为尘土。`;
   } else if (player.realmIndex >= scenario.realms.length - 1) {
     state.ending = scenario.autoBreakthrough
-      ? `【飞升】历经 ${state.turn} 个月，${player.name} 登临${scenario.realms[player.realmIndex]}，打破虚空而去。`
+      ? `【飞升】历经 ${state.turn} 次行动，${player.name} 登临${scenario.realms[player.realmIndex]}，打破虚空而去。`
       : `【圆满】${player.name} 抵达了${scenario.realms[player.realmIndex]}。`;
   } else return;
   state.status = 'ended';

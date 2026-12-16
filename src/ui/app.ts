@@ -2,10 +2,12 @@ import { ApiDriver, type ApiDriverConfig } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
-import type { GameMode, WorldState } from '../core/types.js';
+import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
-import { formatDate } from '../core/time.js';
+import {
+  formatDate, TIME_UNIT_COSTS, TIME_UNIT_LABELS, TIME_UNITS,
+} from '../core/time.js';
 import {
   applyLoadoutToState,
   claimReward,
@@ -23,6 +25,7 @@ import { mountWorldManager, resolveScenario } from './world-editor.js';
 
 const SAVE_KEY = 'simulation-game:save:v1';
 const API_KEY = 'simulation-game:api:v1';
+const TIME_UNIT_KEY = 'simulation-game:time-unit';
 
 interface ApiSettings {
   baseUrl: string;
@@ -56,6 +59,9 @@ export function mountApp(root: HTMLElement): void {
   let showMeta = false;
   let rewardSelection: string[] = [];
   let actionDraft = '';
+  const savedUnit = localStorage.getItem(TIME_UNIT_KEY);
+  let selectedTimeUnit: TimeUnit = TIME_UNITS.includes(savedUnit as TimeUnit)
+    ? (savedUnit as TimeUnit) : 'month';
 
   const restoredMeta = loadMetaResult(localStorage);
   let meta: MetaProgress = restoredMeta.value ?? emptyMeta();
@@ -156,7 +162,8 @@ export function mountApp(root: HTMLElement): void {
   function start(mode: GameMode, autoPlay = false): void {
     meta = loadMeta(localStorage);
     actionDraft = '';
-    void session.start(mode, autoPlay, (next) => applyLoadoutToState(next, meta));
+    void session.start(mode, autoPlay, (next) =>
+      applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta));
   }
 
   function render(): void {
@@ -190,6 +197,13 @@ export function mountApp(root: HTMLElement): void {
             <div class="meta">当前世界：${esc(scenario.title)}</div>
             <p class="sub" style="margin:8px 0 0">${esc(scenario.description)}</p>
           </div>
+          <div class="panel">
+            <div class="sub" style="margin:0 0 6px">推进单位（每次行动消耗）</div>
+            <div class="row unit-row">
+              ${TIME_UNITS.map((unit) => `<button class="btn ${selectedTimeUnit === unit ? 'primary' : ''}" data-action="set-time-unit" data-unit="${unit}">${TIME_UNIT_LABELS[unit]}</button>`).join('')}
+            </div>
+            <div class="sub" style="margin:6px 0 0">当前：每次行动推进${TIME_UNIT_COSTS[selectedTimeUnit]}</div>
+          </div>
           <div class="mode-grid">
             <button class="mode-card" data-action="start-local">
               <strong>本地随机模式（免 Key）</strong>
@@ -201,7 +215,7 @@ export function mountApp(root: HTMLElement): void {
             </button>
             <div class="mode-card">
               <strong>看海模式 · 岁月自动流转</strong>
-              <span>无需逐回合点选，剧情与属性变化逐月浮现，静观一生起落。</span>
+              <span>无需逐回合点选，剧情与属性变化按所选节奏自动浮现，静观一生起落。</span>
               <div class="row">
                 <button class="btn primary" data-action="start-auto-local">本地看海</button>
                 <button class="btn" data-action="start-auto-api">API 看海</button>
@@ -264,13 +278,13 @@ export function mountApp(root: HTMLElement): void {
             <details class="status-details">
               <summary>详细状态</summary>
               <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · ${formatDate(state.year, state.month)} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · ${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
             </details>
           </header>`
         : `<div class="panel compact-status">
             <div class="compact-top">
               <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-              <span class="compact-meta">${formatDate(state.year, state.month)} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
+              <span class="compact-meta">${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
             </div>
             <div class="compact-stats compact-inline">
               <span>气血 <b>${p.stats.health}</b></span>
@@ -295,10 +309,15 @@ export function mountApp(root: HTMLElement): void {
             <div class="npc-body">
               ${npcs.map((n) => {
                 const dead = n.stats.health <= 0 || (n.lastAction ?? '').includes('坐化');
+                const relations = Object.entries(n.relationships ?? {})
+                  .filter(([id]) => id !== current.playerId && current.characters[id])
+                  .map(([id, value]) => `${current.characters[id].name} ${value}`)
+                  .join(' · ');
                 return `
                   <div class="npc-row ${dead ? 'dead' : ''}">
                     <div class="npc-head"><strong>${esc(n.name)}</strong>${dead ? '<span class="npc-dead">已故</span>' : ''}<span class="npc-realm">${esc(scenario.realms[Math.min(n.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${n.affinity ?? 50}</span></div>
                     <div class="npc-goal">目标：${esc(n.goal ?? '')}</div>
+                    ${relations ? `<div class="npc-rel">关系：${esc(relations)}</div>` : ''}
                     <div class="npc-action">${n.lastActionYear !== undefined ? `第 ${n.lastActionYear} 年 · ` : ''}${esc(n.lastAction ?? '')}</div>
                   </div>`;
               }).join('')}
@@ -335,6 +354,15 @@ export function mountApp(root: HTMLElement): void {
     root.querySelector('[data-action="start-api"]')?.addEventListener('click', () => start('api'));
     root.querySelector('[data-action="start-auto-local"]')?.addEventListener('click', () => start('local', true));
     root.querySelector('[data-action="start-auto-api"]')?.addEventListener('click', () => start('api', true));
+    root.querySelectorAll<HTMLButtonElement>('[data-action="set-time-unit"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const unit = btn.dataset.unit as TimeUnit;
+        if (!TIME_UNITS.includes(unit)) return;
+        selectedTimeUnit = unit;
+        localStorage.setItem(TIME_UNIT_KEY, unit);
+        render();
+      });
+    });
     root.querySelector('[data-action="worlds"]')?.addEventListener('click', () => {
       clearTimer();
       showWorlds = true;
@@ -449,7 +477,7 @@ export function mountApp(root: HTMLElement): void {
         <div class="row">
           <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行行动'}</button>
         </div>
-        <div class="sub" style="margin:6px 0 0">行动会消耗一个月，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
+        <div class="sub" style="margin:6px 0 0">行动会消耗${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
       </div>`;
   }
 
@@ -478,7 +506,7 @@ export function mountApp(root: HTMLElement): void {
     return `
       <div class="fate-section">
         <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
-        <div class="log compact-log">${recent.map((l) => `<div><b>${formatDate(l.year, l.month)}</b> ${esc(l.text)}</div>`).join('')}</div>
+        <div class="log compact-log">${recent.map((l) => `<div><b>${formatDate(l.year, l.month, l.week, currentState.timeUnit ?? 'month')}</b> ${esc(l.text)}</div>`).join('')}</div>
       </div>`;
   }
 
@@ -488,7 +516,9 @@ export function mountApp(root: HTMLElement): void {
     const deltaText = last?.deltas.length
       ? last.deltas.map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(' · ')
       : '';
-    const summary = last ? `命运长卷 · ${formatDate(last.year, last.month)} · ${last.title}` : '命运长卷';
+    const summary = last
+      ? `命运长卷 · ${formatDate(last.year, last.month, last.week, currentState.timeUnit ?? 'month')} · ${last.title}`
+      : '命运长卷';
     return `
       <details class="panel history-panel">
         <summary class="history-summary">
@@ -566,13 +596,14 @@ export function mountApp(root: HTMLElement): void {
       return `<div class="panel timeline"><p class="sub">${autoBusy ? '推演天机中……' : '轻触下方「让岁月流转」，开启这一生。'}</p></div>`;
     }
     const entries = state.timeline;
+    const timeUnit = state.timeUnit ?? 'month';
     return `
       <div class="panel timeline">
         ${entries.map((entry, index) => {
           const isCurrent = index === entries.length - 1;
           return `
             <article class="tl-item ${isCurrent ? 'current' : ''}">
-              <div class="tl-year">${formatDate(entry.year, entry.month)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
+              <div class="tl-year">${formatDate(entry.year, entry.month, entry.week, timeUnit)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
               <div class="tl-title">${esc(entry.title)}</div>
               <p>${esc(entry.narration)}</p>
               ${entry.outcome ? `<p class="tl-outcome">${esc(entry.outcome)}</p>` : ''}

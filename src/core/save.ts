@@ -2,7 +2,7 @@ import { clampStat, sanitizeEffect } from './rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
-  StatDelta, Stats, TimelineEntry, TurnPresentation, WorldState,
+  StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldState,
 } from './types.js';
 import type { KeyValueStorage } from './storage.js';
 
@@ -60,6 +60,14 @@ function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
     ...(text(raw.lastAction, 500) !== null ? { lastAction: text(raw.lastAction, 500)! } : {}),
     ...(integer(raw.lastActionYear, 0, 1000000) !== null
       ? { lastActionYear: integer(raw.lastActionYear, 0, 1000000)! } : {}),
+    ...(isRecord(raw.relationships) ? {
+      relationships: Object.fromEntries(
+        Object.entries(raw.relationships)
+          .map(([id, value]) => [id, numberValue(value, 0, 100)] as const)
+          .filter((entry): entry is readonly [string, number] => entry[1] !== null)
+          .slice(0, 50),
+      ),
+    } : {}),
   };
 }
 
@@ -100,9 +108,15 @@ function decodeLog(raw: unknown): LogEntry | null {
   const turn = integer(raw.turn, 0, 1000000);
   const year = integer(raw.year, 0, 1000000);
   const month = raw.month === undefined ? undefined : integer(raw.month, 1, 12);
+  const week = raw.week === undefined ? undefined : integer(raw.week, 1, 4);
   const entryText = text(raw.text, 4000);
   if (turn === null || year === null || entryText === null) return null;
-  return { turn, year, ...(month !== null && month !== undefined ? { month } : {}), text: entryText };
+  return {
+    turn, year,
+    ...(month !== null && month !== undefined ? { month } : {}),
+    ...(week !== null && week !== undefined ? { week } : {}),
+    text: entryText,
+  };
 }
 
 function decodeTimeline(raw: unknown): TimelineEntry | null {
@@ -129,6 +143,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     ...(decodeActionRecord(raw.action) ? { action: decodeActionRecord(raw.action)! } : {}),
     ...(decodeSocialImpact(raw.social) ? { social: decodeSocialImpact(raw.social)! } : {}),
     ...(raw.month === undefined ? {} : integer(raw.month, 1, 12) === null ? {} : { month: integer(raw.month, 1, 12)! }),
+    ...(raw.week === undefined ? {} : integer(raw.week, 1, 4) === null ? {} : { week: integer(raw.week, 1, 4)! }),
   };
 }
 
@@ -206,8 +221,11 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   const rngState = integer(raw.rngState, 0, 0xffffffff);
   const year = integer(raw.year, 1, 1000000);
   const month = raw.month === undefined ? 1 : integer(raw.month, 1, 12);
+  const week = raw.week === undefined ? 1 : integer(raw.week, 1, 4);
+  const timeUnit: TimeUnit = ['week', 'month', 'quarter', 'year'].includes(String(raw.timeUnit))
+    ? (String(raw.timeUnit) as TimeUnit) : 'month';
   const turn = integer(raw.turn, 0, 1000000);
-  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || month === null || turn === null || !isRecord(raw.characters)) {
+  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || month === null || week === null || turn === null || !isRecord(raw.characters)) {
     return null;
   }
   const entries = Object.entries(raw.characters).slice(0, 200);
@@ -232,6 +250,8 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     rngState,
     year,
     month,
+    week,
+    timeUnit,
     turn,
     characters,
     playerId,

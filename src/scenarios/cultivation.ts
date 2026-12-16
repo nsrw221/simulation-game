@@ -4,6 +4,27 @@ import { cultivationEvents } from './cultivation-events.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
 
+interface EmergentNpcTemplate {
+  id: string;
+  name: string;
+  age: number;
+  goal: string;
+  traits: string[];
+  realmIndex: number;
+  lastAction: string;
+}
+
+const EMERGENT_NPC_TEMPLATES: EmergentNpcTemplate[] = [
+  { id: 'npc_liu', name: '柳青禾', age: 19, goal: '在坊市开一间自己的药铺', traits: ['细心', '倔强'], realmIndex: 1, lastAction: '初来乍到，在坊市打听药材行情。' },
+  { id: 'npc_zhao', name: '赵铁山', age: 28, goal: '拜入青云宗外门', traits: ['直率', '好武'], realmIndex: 1, lastAction: '在山门外等了半日，仍未见到执事。' },
+  { id: 'npc_bai', name: '白芷', age: 22, goal: '寻找失散多年的兄长', traits: ['沉静', '机敏'], realmIndex: 1, lastAction: '一路打听消息，在茶棚歇脚。' },
+  { id: 'npc_shen', name: '沈砚', age: 31, goal: '写一部记载山川灵物的游记', traits: ['博学', '懒散'], realmIndex: 1, lastAction: '在旧书摊前翻看了一下午。' },
+];
+
+function isNpcDead(npc: Character): boolean {
+  return npc.stats.health <= 0 || (npc.lastAction ?? '').includes('坐化');
+}
+
 /** 同行者：有目标、好感与记忆的 NPC，随年份自主演化。 */
 function makeNpc(id: string, name: string, age: number, goal: string, traits: string[]): Character {
   return {
@@ -86,6 +107,55 @@ function evolveYear(state: WorldState): string[] {
     if (player.realmIndex > npc.realmIndex) npc.affinity = Math.max(0, currentAffinity - 1);
     else if (player.realmIndex < npc.realmIndex) npc.affinity = Math.min(100, currentAffinity + 1);
   }
+
+  // 同行者之间的关系随时间缓慢变化；极端变化会进入当年动态。
+  const livingNpcs = Object.values(state.characters).filter((npc) => npc.id !== state.playerId && !isNpcDead(npc));
+  for (let i = 0; i < livingNpcs.length; i++) {
+    for (let j = i + 1; j < livingNpcs.length; j++) {
+      const a = livingNpcs[i];
+      const b = livingNpcs[j];
+      const previous = a.relationships?.[b.id] ?? 50;
+      const { value, nextState } = nextRandom(state.rngState);
+      state.rngState = nextState;
+      const delta = value < 0.18 ? 1 : value > 0.86 ? -1 : 0;
+      if (delta === 0) continue;
+      const nextA = Math.max(0, Math.min(100, previous + delta));
+      const nextB = Math.max(0, Math.min(100, (b.relationships?.[a.id] ?? 50) + delta));
+      a.relationships = { ...(a.relationships ?? {}), [b.id]: nextA };
+      b.relationships = { ...(b.relationships ?? {}), [a.id]: nextB };
+      const pairKey = [a.id, b.id].sort().join(':');
+      if (previous < 75 && nextA >= 75 && !state.flags.includes(`bond:${pairKey}`)) {
+        state.flags.push(`bond:${pairKey}`);
+        news.push(`${a.name}与${b.name}意气相投，成了至交。`);
+      } else if (previous > 25 && nextA <= 25 && !state.flags.includes(`rift:${pairKey}`)) {
+        state.flags.push(`rift:${pairKey}`);
+        news.push(`${a.name}与${b.name}之间起了嫌隙。`);
+      }
+    }
+  }
+
+  // NPC 涌现：每年有一定机会遇到新人物，最多保留 4 位涌现同行者。
+  if (Object.keys(state.characters).length < 7) {
+    const { value, nextState } = nextRandom(state.rngState);
+    state.rngState = nextState;
+    if (value < 0.2) {
+      const template = EMERGENT_NPC_TEMPLATES.find((item) => !state.characters[item.id]);
+      if (template) {
+        const newcomer = makeNpc(template.id, template.name, template.age, template.goal, template.traits);
+        newcomer.realmIndex = template.realmIndex;
+        newcomer.lastAction = template.lastAction;
+        newcomer.lastActionYear = state.year;
+        newcomer.relationships = {};
+        for (const other of Object.values(state.characters)) {
+          if (other.id === state.playerId || other.id === newcomer.id || isNpcDead(other)) continue;
+          newcomer.relationships[other.id] = 50;
+          other.relationships = { ...(other.relationships ?? {}), [newcomer.id]: 50 };
+        }
+        state.characters[newcomer.id] = newcomer;
+        news.push(`${template.name}出现在你的生活里：${template.goal}。`);
+      }
+    }
+  }
   return news;
 }
 
@@ -167,6 +237,10 @@ export const cultivationScenario: Scenario = {
     },
   ],
   createInitialState(mode, seed) {
+    const npcSu = makeNpc('npc_su', '苏晚晴', 17, '成为青云宗内门弟子', ['好胜', '重情']);
+    const npcMo = makeNpc('npc_mo', '莫老樵', 61, '守着山门看尽人来人往', ['豁达', '健谈']);
+    npcSu.relationships = { npc_mo: 55 };
+    npcMo.relationships = { npc_su: 55 };
     return {
       version: 2,
       scenarioId: 'cultivation',
@@ -176,6 +250,8 @@ export const cultivationScenario: Scenario = {
       rngState: seed,
       year: 1,
       month: 1,
+      week: 1,
+      timeUnit: 'month',
       turn: 0,
       playerId: 'player',
       characters: {
@@ -189,8 +265,8 @@ export const cultivationScenario: Scenario = {
           traits: ['勤恳', '谨慎'],
           memory: ['离开山村，踏上求仙之路。'],
         },
-        npc_su: makeNpc('npc_su', '苏晚晴', 17, '成为青云宗内门弟子', ['好胜', '重情']),
-        npc_mo: makeNpc('npc_mo', '莫老樵', 61, '守着山门看尽人来人往', ['豁达', '健谈']),
+        npc_su: npcSu,
+        npc_mo: npcMo,
       },
       flags: [],
       log: [{ turn: 0, year: 1, text: '你带着半卷残破功法，在晨雾里回头看了一眼山村，踏上了求仙的山道。' }],

@@ -138,6 +138,8 @@ export function compileWorldModule(input: WorldModule): Scenario {
         rngState: seed,
         year: 1,
         month: 1,
+        week: 1,
+        timeUnit: 'month',
         turn: 0,
         playerId: 'player',
         characters: {

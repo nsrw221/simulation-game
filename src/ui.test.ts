@@ -35,6 +35,11 @@ test('UI starts a local game, selects a choice and submits a free action', async
   try {
     const root = win.document.getElementById('app')!;
     mountApp(root);
+    const unitButtons = root.querySelectorAll('[data-action="set-time-unit"]');
+    assert.equal(unitButtons.length, 4);
+    root.querySelector<HTMLButtonElement>('[data-action="set-time-unit"][data-unit="week"]')!.click();
+    assert.equal(win.localStorage.getItem('simulation-game:time-unit'), 'week');
+    root.querySelector<HTMLButtonElement>('[data-action="set-time-unit"][data-unit="month"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-action="start-local"]')!.click();
     await waitFor(() => root.querySelectorAll('[data-choice]').length > 0);
     assert.ok(root.querySelectorAll('[data-choice]').length >= 2);

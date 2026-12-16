@@ -1,5 +1,7 @@
 export type GameMode = 'local' | 'api';
 
+export type TimeUnit = 'week' | 'month' | 'quarter' | 'year';
+
 export interface SocietyMetrics {
   /** 秩序：0–100 */
   stability: number;
@@ -127,6 +129,8 @@ export interface Character {
   lastAction?: string;
   /** 最近一次动向发生的年份，供界面展示。 */
   lastActionYear?: number;
+  /** 同行者之间的关系值（0–100），键为其他角色 ID。 */
+  relationships?: Record<string, number>;
 }
 
 /** 选项结算效果：规则层统一钳制数值范围，防止失控 */
@@ -183,6 +187,7 @@ export interface LogEntry {
   turn: number;
   year: number;
   month?: number;
+  week?: number;
   text: string;
 }
 
@@ -205,6 +210,7 @@ export interface TimelineEntry {
   year: number;
   age: number;
   month?: number;
+  week?: number;
   title: string;
   narration: string;
   outcome?: string;
@@ -224,6 +230,10 @@ export interface WorldState {
   year: number;
   /** 当前月份 1–12；每回合推进一个月，满 12 个月进入下一年。 */
   month?: number;
+  /** 当前月份第几周（1–4），周单位推进时使用。 */
+  week?: number;
+  /** 每次行动推进的时间单位，默认月。 */
+  timeUnit?: TimeUnit;
   turn: number;
   characters: Record<string, Character>;
   playerId: string;
