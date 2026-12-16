@@ -17,6 +17,7 @@
   "author": "",
   "license": "MIT",
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "jsdom": "^26.1.0",
     "typescript": "^7.0.2",

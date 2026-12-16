@@ -1,7 +1,8 @@
 import { clampStat, sanitizeEffect } from './rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import type {
-  Character, Choice, GameMode, LogEntry, StatDelta, Stats, TimelineEntry, TurnPresentation, WorldState,
+  ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, StatDelta, Stats, TimelineEntry,
+  TurnPresentation, WorldState,
 } from './types.js';
 import type { KeyValueStorage } from './storage.js';
 
@@ -121,6 +122,31 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
     ...(text(raw.secret, 200) !== null ? { secret: text(raw.secret, 200)! } : {}),
     ...(Array.isArray(raw.news) ? { news: stringList(raw.news, 1000) } : {}),
+    ...(decodeActionRecord(raw.action) ? { action: decodeActionRecord(raw.action)! } : {}),
+  };
+}
+
+function decodeActionRecord(raw: unknown): ActionRecord | undefined {
+  if (!isRecord(raw) || !isRecord(raw.intent) || !isRecord(raw.check)) return undefined;
+  const actionText = text(raw.text, 300, false);
+  const actionType = ['cultivate', 'explore', 'social', 'fight', 'travel', 'rest', 'other'].includes(String(raw.intent.actionType))
+    ? (String(raw.intent.actionType) as ActionRecord['intent']['actionType']) : 'other';
+  const approach = text(raw.intent.approach, 200) ?? '';
+  const stat = ['health', 'spirit', 'comprehension', 'mindset'].includes(String(raw.check.stat))
+    ? (String(raw.check.stat) as ActionCheck['stat']) : 'comprehension';
+  const chance = numberValue(raw.check.chance, 0, 1);
+  const roll = numberValue(raw.check.roll, 0, 1);
+  const outcome = ['success', 'partial', 'failure'].includes(String(raw.check.outcome))
+    ? (String(raw.check.outcome) as ActionCheck['outcome']) : 'failure';
+  if (!actionText || chance === null || roll === null) return undefined;
+  return {
+    text: actionText,
+    intent: {
+      text: actionText, actionType, approach,
+      ...(text(raw.intent.target, 80) !== null ? { target: text(raw.intent.target, 80)! } : {}),
+    },
+    check: { stat, chance, roll, outcome, reasons: stringList(raw.check.reasons, 300) },
+    source: raw.source === 'api' ? 'api' : 'local',
   };
 }
 

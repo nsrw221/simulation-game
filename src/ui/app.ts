@@ -1,17 +1,8 @@
 import { ApiDriver, type ApiDriverConfig } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
-import {
-  applyAutoTurn,
-  applyChoice,
-  attemptBreakthrough,
-  createGame,
-  deleteGame,
-  loadGame,
-  loadGameResult,
-  saveGame,
-} from '../core/engine.js';
 import { LocalDriver } from '../core/local-driver.js';
-import type { Choice, GameMode, TurnPresentation, WorldState } from '../core/types.js';
+import { GameSession, type SessionSnapshot } from '../core/session.js';
+import type { GameMode, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import {
   applyLoadoutToState,
@@ -53,22 +44,25 @@ function esc(value: unknown): string {
 }
 
 export function mountApp(root: HTMLElement): void {
-  const restoredGame = loadGameResult(localStorage, SAVE_KEY);
-  let state: WorldState | null = restoredGame.value;
-  let storageWarning = restoredGame.error ?? '';
-  let activeWorldId = state?.scenarioId ?? localStorage.getItem('simulation-game:active-world') ?? 'cultivation';
-  let scenario = resolveScenario(activeWorldId);
+  const initialWorldId = localStorage.getItem('simulation-game:active-world') ?? 'cultivation';
+  let session!: GameSession;
+  let snapshot!: SessionSnapshot;
+  let state: WorldState | null = null;
+  let scenario = resolveScenario(initialWorldId);
+  let activeWorldId = initialWorldId;
   let showWorlds = false;
   let showMeta = false;
+  let rewardSelection: string[] = [];
+  let actionDraft = '';
+
   const restoredMeta = loadMetaResult(localStorage);
   let meta: MetaProgress = restoredMeta.value ?? emptyMeta();
-  if (restoredMeta.error) storageWarning = [storageWarning, restoredMeta.error].filter(Boolean).join(' ');
-  let rewardSelection: string[] = [];
-  let presentation: TurnPresentation | null = state?.pending ?? null;
-  let busy = false;
-  let autoBusy = false;
+  let metaWarning = restoredMeta.error ?? '';
+
   let speed = 1;
   let timerId: number | undefined;
+  let busy = false;
+  let autoBusy = false;
 
   function readApiSettings(): ApiSettings {
     try {
@@ -85,33 +79,26 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function scopeForScenario(): TalentScope {
-    return resolveRankStyle(scenario) as TalentScope;
-  }
-
-  function commitState(next: WorldState): void {
-    state = next;
-    const saved = saveGame(localStorage, SAVE_KEY, next);
-    storageWarning = saved.ok ? '' : (saved.error ?? '存档写入失败');
-    if (next.status === 'ended') ensurePendingReward();
+    return resolveRankStyle(session.getScenario()) as TalentScope;
   }
 
   function commitMeta(next: MetaProgress): void {
     meta = next;
     const saved = saveMeta(localStorage, next);
-    if (!saved.ok) storageWarning = saved.error ?? '局外成长写入失败';
+    metaWarning = saved.ok ? '' : (saved.error ?? '局外成长写入失败');
   }
 
   /** 每局结束自动生成一次待领取奖励（读档刷新不重抽）。 */
-  function ensurePendingReward(): void {
-    if (!state || state.status !== 'ended' || !state.endingRank) return;
-    const runKey = `${state.scenarioId}:${state.seed}:${state.turn}:${state.mode}`;
+  function ensurePendingReward(target: WorldState | null): void {
+    if (!target || target.status !== 'ended' || !target.endingRank) return;
+    const runKey = `${target.scenarioId}:${target.seed}:${target.turn}:${target.mode}`;
     if (meta.claimedRunKeys?.includes(runKey)) return;
     if (meta.pendingReward?.runKey === runKey) return;
     try {
-      commitMeta({ ...meta, pendingReward: generatePendingReward(state.endingRank.rank, scopeForScenario(), runKey) });
+      commitMeta({ ...meta, pendingReward: generatePendingReward(target.endingRank.rank, scopeForScenario(), runKey) });
       rewardSelection = [];
     } catch (error) {
-      storageWarning = error instanceof Error ? error.message : '奖励生成失败，当前单局存档不受影响。';
+      metaWarning = error instanceof Error ? error.message : '奖励生成失败，当前单局存档不受影响。';
     }
   }
 
@@ -124,89 +111,50 @@ export function mountApp(root: HTMLElement): void {
 
   function scheduleAuto(): void {
     clearTimer();
-    if (!state || !state.autoPlay || state.paused || state.status === 'ended' || autoBusy) return;
-    timerId = window.setTimeout(() => void stepAuto(), 2400 / speed);
+    if (showMeta || showWorlds) return;
+    const current = session.getState();
+    if (!current || !current.autoPlay || current.paused || current.status !== 'playing' || snapshot.activity !== 'idle') return;
+    timerId = window.setTimeout(() => void session.stepAuto(), 2400 / speed);
   }
 
-  async function stepAuto(): Promise<void> {
-    if (!state || state.status === 'ended' || autoBusy) return;
-    autoBusy = true;
-    clearTimer();
+  function refreshUi(): void {
     render();
-    try {
-      const driver = getDriver(state.mode);
-      const { result, nextRngState } = await driver.presentAutoTurn(state, scenario);
-      commitState(applyAutoTurn(state, result, nextRngState, scenario));
-      presentation = null;
-    } finally {
-      autoBusy = false;
-      render();
-      scheduleAuto();
-    }
+    scheduleAuto();
   }
 
-  async function refreshPresentation(): Promise<void> {
-    if (!state || state.status === 'ended') return;
-    // 已有待抉择事件（如刷新页面后恢复）时直接复用，不重抽。
-    if (state.pending) {
-      presentation = state.pending;
-      render();
-      return;
-    }
-    busy = true;
+  function applySnapshot(next: SessionSnapshot): void {
+    snapshot = next;
+    state = next.state;
+    scenario = next.scenario;
+    busy = next.activity === 'turn' || next.activity === 'action';
+    autoBusy = next.activity === 'auto';
+    if (next.state?.status === 'ended') ensurePendingReward(next.state);
     render();
-    try {
-      const driver = getDriver(state.mode);
-      const result = await driver.presentTurn(state, scenario);
-      presentation = result.presentation;
-      commitState({ ...state, rngState: result.nextRngState, pending: result.presentation });
-    } catch (error) {
-      storageWarning = error instanceof Error ? `回合生成失败：${error.message}` : '回合生成失败，请重试。';
-    } finally {
-      busy = false;
-      render();
-    }
+    scheduleAuto();
   }
+
+  session = new GameSession({
+    storage: localStorage,
+    saveKey: SAVE_KEY,
+    resolveScenario,
+    initialWorldId,
+    createDriver: getDriver,
+    onStateCommitted: (next) => {
+      if (next?.status === 'ended') ensurePendingReward(next);
+    },
+  });
+  snapshot = session.getSnapshot();
+  state = snapshot.state;
+  scenario = snapshot.scenario;
+  activeWorldId = state?.scenarioId ?? initialWorldId;
+  busy = snapshot.activity === 'turn' || snapshot.activity === 'action';
+  autoBusy = snapshot.activity === 'auto';
+  session.subscribe(applySnapshot);
 
   function start(mode: GameMode, autoPlay = false): void {
-    clearTimer();
-    state = createGame(scenario, mode);
-    state.autoPlay = autoPlay;
     meta = loadMeta(localStorage);
-    state = applyLoadoutToState(state, meta);
-    presentation = null;
-    commitState(state);
-    if (autoPlay) {
-      render();
-      scheduleAuto();
-    } else {
-      void refreshPresentation();
-    }
-  }
-
-  function choose(choice: Choice): void {
-    if (!state || !presentation || busy) return;
-    commitState(applyChoice(state, choice, state.rngState, scenario));
-    presentation = null;
-    if (state.status === 'ended') {
-      render();
-    } else {
-      void refreshPresentation();
-    }
-  }
-
-  function breakthrough(): void {
-    if (!state || busy || state.status !== 'playing') return;
-    const player = state.characters[state.playerId];
-    if (player.stats.spirit < 30) return;
-    try {
-      const result = attemptBreakthrough(state, scenario);
-      commitState(result.state);
-    } catch {
-      return; // 已至最高境界
-    }
-    if (state.autoPlay) render();
-    else void refreshPresentation();
+    actionDraft = '';
+    void session.start(mode, autoPlay, (next) => applyLoadoutToState(next, meta));
   }
 
   function render(): void {
@@ -215,7 +163,7 @@ export function mountApp(root: HTMLElement): void {
       mountMetaPanel(root, scopeForScenario(), () => {
         meta = loadMeta(localStorage);
         showMeta = false;
-        render();
+        refreshUi();
       });
       return;
     }
@@ -223,16 +171,17 @@ export function mountApp(root: HTMLElement): void {
       clearTimer();
       mountWorldManager(root, activeWorldId, (selectedId) => {
         activeWorldId = selectedId;
-        scenario = resolveScenario(selectedId);
         showWorlds = false;
-        render();
+        session.setWorld(selectedId);
+        refreshUi();
       });
       return;
     }
+    const warning = [snapshot.warning, metaWarning].filter(Boolean).join(' ');
     if (!state) {
       root.innerHTML = `
         <div class="wrap">
-          ${storageWarning ? `<div class="panel storage-warning" role="alert">${esc(storageWarning)}</div>` : ''}
+          ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
           <h1>${esc(scenario.title)}</h1>
           <div class="sub">规则为基石，双模式驱动的文字人生模拟器</div>
           <div class="panel">
@@ -264,21 +213,26 @@ export function mountApp(root: HTMLElement): void {
           </div>
         </div>`;
     } else {
+      const presentation = state.pending ?? null;
       const p = state.characters[state.playerId];
       const badge = presentation && !state.autoPlay
         ? `<span class="badge ${presentation.source === 'api' ? 'api' : ''}">${presentation.source === 'api' ? 'AI 生成' : '本地事件'}</span>`
         : '';
+      const activity = snapshot.activity;
+      const manualTitle = activity === 'action' ? '行动判定中…' : '推演天机中…';
+      const manualText = activity === 'action' ? '正在裁定这次行动的后果……' : '正在读取你的命数……';
       const scene = state.status === 'ended'
         ? renderEndingCard(state)
         : state.autoPlay
           ? renderAutoScene()
           : `<div class="panel narration">
-              <div class="meta"><h2 style="margin:0">${busy ? '推演天机中…' : esc(presentation?.title ?? '')}</h2>${badge}</div>
-              <p>${busy ? '正在读取你的命数……' : esc(presentation?.narration ?? '')}</p>
+              <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
+              <p>${busy ? manualText : esc(presentation?.narration ?? '')}</p>
             </div>
             <div class="choices">
               ${(presentation?.choices ?? []).map((c) => `<button class="choice" data-choice="${esc(c.id)}" ${busy ? 'disabled' : ''}>${esc(c.label)}</button>`).join('')}
-            </div>`;
+            </div>
+            ${renderFreeActionPanel()}`;
 
       const paused = state.paused ?? false;
       const playIcon = autoBusy ? '…' : paused ? '▶' : '⏸';
@@ -338,7 +292,7 @@ export function mountApp(root: HTMLElement): void {
       const canBreak = state.status === 'playing' && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
       root.innerHTML = `
         <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
-          ${storageWarning ? `<div class="panel storage-warning" role="alert">${esc(storageWarning)}</div>` : ''}
+          ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
           ${headerHtml}
           ${scene}
           ${npcHtml}
@@ -377,44 +331,45 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelector('[data-action="restart"]')?.addEventListener('click', () => {
       clearTimer();
-      state = null;
-      presentation = null;
-      const deleted = deleteGame(localStorage, SAVE_KEY);
-      storageWarning = deleted.ok ? '' : (deleted.error ?? '存档删除失败');
-      render();
+      actionDraft = '';
+      rewardSelection = [];
+      session.restart();
     });
-    root.querySelector('[data-action="breakthrough"]')?.addEventListener('click', breakthrough);
+    root.querySelector('[data-action="breakthrough"]')?.addEventListener('click', () => {
+      session.breakthrough();
+    });
     root.querySelector('[data-action="toggle-auto"]')?.addEventListener('click', () => {
-      if (autoBusy || !state) return;
-      commitState({ ...state, paused: !(state.paused ?? false) });
-      render();
-      scheduleAuto();
+      if (!state) return;
+      session.setPaused(!(state.paused ?? false));
     });
     root.querySelector('[data-action="speed"]')?.addEventListener('click', () => {
       speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
-      render();
-      scheduleAuto();
+      refreshUi();
     });
     root.querySelector('[data-action="toggle-mode"]')?.addEventListener('click', () => {
-      if (!state || busy) return;
-      const nextAuto = !state.autoPlay;
-      commitState({ ...state, autoPlay: nextAuto, paused: false });
-      if (nextAuto) {
-        render();
-        scheduleAuto();
-      } else {
-        void refreshPresentation();
-      }
+      if (!state) return;
+      void session.setAutoPlay(!state.autoPlay);
     });
     root.querySelector('[data-action="tap-next"]')?.addEventListener('click', () => {
-      if (!state || autoBusy) return;
-      void stepAuto();
+      void session.stepAuto();
     });
     root.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const choice = presentation?.choices.find((c) => c.id === btn.dataset.choice);
-        if (choice) choose(choice);
+        if (btn.dataset.choice) void session.choose(btn.dataset.choice);
       });
+    });
+    const freeActionInput = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
+    freeActionInput?.addEventListener('input', () => {
+      actionDraft = freeActionInput.value;
+    });
+    freeActionInput?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        void submitFreeAction();
+      }
+    });
+    root.querySelector('[data-action="submit-action"]')?.addEventListener('click', () => {
+      void submitFreeAction();
     });
     root.querySelectorAll('[data-action="settings"]').forEach((el) => {
       el.addEventListener('click', () => openSettingsDialog());
@@ -452,11 +407,36 @@ export function mountApp(root: HTMLElement): void {
 
     const timelineEl = root.querySelector<HTMLDivElement>('.timeline');
     if (timelineEl) timelineEl.scrollTop = timelineEl.scrollHeight;
-    if (!autoBusy) scheduleAuto();
   }
 
-  function renderEndingCard(state: WorldState): string {
-    const rank = state.endingRank;
+  async function submitFreeAction(): Promise<void> {
+    const input = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
+    const text = (input?.value ?? actionDraft).trim();
+    if (!text) return;
+    actionDraft = text;
+    const result = await session.submitAction(text);
+    if (result.ok) {
+      actionDraft = '';
+      refreshUi();
+    }
+  }
+
+  function renderFreeActionPanel(): string {
+    if (!state || state.status !== 'playing' || state.autoPlay) return '';
+    const actionBusy = snapshot.activity === 'action';
+    return `
+      <div class="panel free-action-panel">
+        <div class="meta"><strong>自由行动</strong><span class="sub" style="margin:0">规则裁决 · AI / 模板叙述</span></div>
+        <textarea data-free-action rows="2" maxlength="300" placeholder="输入你想做的事，例如：夜探城主府偷兵符" ${busy ? 'disabled' : ''}>${esc(actionDraft)}</textarea>
+        <div class="row">
+          <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行行动'}</button>
+        </div>
+        <div class="sub" style="margin:6px 0 0">行动会消耗一年，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
+      </div>`;
+  }
+
+  function renderEndingCard(currentState: WorldState): string {
+    const rank = currentState.endingRank;
     const rankClass = rank ? `rank-${rank.rank.toLowerCase()}` : '';
     return `
       <div class="panel ending-card ${rankClass}">
@@ -465,10 +445,10 @@ export function mountApp(root: HTMLElement): void {
           <div class="ending-info">
             <div class="ending-title">${esc(rank?.title ?? '未评级')}</div>
             ${rank?.secretTitle ? `<div class="secret-title">隐藏称号 · ${esc(rank.secretTitle)}</div>` : ''}
-            <div class="ending-score">评分 ${rank?.score ?? 0}${rank?.bonus ? `（含隐藏 +${rank.bonus}）` : ''} · ${esc(state.endingRank ? rankStyleName(scenario) : '未评级')}</div>
+            <div class="ending-score">评分 ${rank?.score ?? 0}${rank?.bonus ? `（含隐藏 +${rank.bonus}）` : ''} · ${esc(currentState.endingRank ? rankStyleName(scenario) : '未评级')}</div>
           </div>
         </div>
-        <p class="ending">${esc(state.ending ?? '本局已结束')}</p>
+        <p class="ending">${esc(currentState.ending ?? '本局已结束')}</p>
         ${rank ? `<div class="ending-reason">评定：${esc(rank.reason)}</div>` : ''}
       </div>
       ${renderRewardPanel()}`;
@@ -571,10 +551,8 @@ export function mountApp(root: HTMLElement): void {
     dialog.showModal();
   }
 
-  if (state?.status === 'ended') ensurePendingReward();
-  if (state && state.status === 'playing' && !state.autoPlay) {
-    void refreshPresentation();
-  } else {
-    render();
+  applySnapshot(session.getSnapshot());
+  if (state && state.status === 'playing' && !state.autoPlay && !state.pending) {
+    void session.resume();
   }
 }

@@ -1,7 +1,8 @@
-import type { ModeDriver } from './driver.js';
+import type { DriverOptions, ModeDriver } from './driver.js';
+import { localActionNarration, parseLocalAction } from './free-action.js';
 import { nextRandom, pickWeighted } from './rng.js';
 import { checkRequirement } from './world-rules.js';
-import type { Scenario, ScenarioEvent, WorldState } from './types.js';
+import type { ActionIntent, ActionResolution, Scenario, ScenarioEvent, WorldState } from './types.js';
 
 /** 事件池暂时没有可用事件时也不能越过剧情前置条件。 */
 const interlude: ScenarioEvent = {
@@ -38,7 +39,7 @@ function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
 export class LocalDriver implements ModeDriver {
   readonly mode = 'local' as const;
 
-  async presentTurn(state: WorldState, scenario: Scenario) {
+  async presentTurn(state: WorldState, scenario: Scenario, _options?: DriverOptions) {
     if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
     const { value, nextState } = nextRandom(state.rngState);
     const event = pickWeighted(eventPool(state, scenario), value);
@@ -54,7 +55,7 @@ export class LocalDriver implements ModeDriver {
     };
   }
 
-  async presentAutoTurn(state: WorldState, scenario: Scenario) {
+  async presentAutoTurn(state: WorldState, scenario: Scenario, _options?: DriverOptions) {
     const { presentation, nextRngState } = await this.presentTurn(state, scenario);
     const { value, nextState } = nextRandom(nextRngState);
     const choice = presentation.choices[Math.floor(value * presentation.choices.length)];
@@ -68,5 +69,24 @@ export class LocalDriver implements ModeDriver {
       },
       nextRngState: nextState,
     };
+  }
+
+  async interpretAction(
+    _state: WorldState,
+    _scenario: Scenario,
+    text: string,
+    _options?: DriverOptions,
+  ): Promise<ActionIntent> {
+    return parseLocalAction(text);
+  }
+
+  async narrateAction(
+    _state: WorldState,
+    _scenario: Scenario,
+    intent: ActionIntent,
+    resolution: ActionResolution,
+    _options?: DriverOptions,
+  ) {
+    return localActionNarration(intent, resolution);
   }
 }

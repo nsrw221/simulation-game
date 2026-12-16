@@ -1,5 +1,42 @@
 export type GameMode = 'local' | 'api';
 
+/** 自由行动的分类：规则层据此决定判定属性、难度和后果。 */
+export type ActionCategory = 'cultivate' | 'explore' | 'social' | 'fight' | 'travel' | 'rest' | 'other';
+
+export interface ActionIntent {
+  /** 玩家原始输入。 */
+  text: string;
+  actionType: ActionCategory;
+  target?: string;
+  approach: string;
+}
+
+export type ActionOutcome = 'success' | 'partial' | 'failure';
+
+/** 规则层记录的判定过程，可复盘、可校验。 */
+export interface ActionCheck {
+  stat: keyof Stats;
+  chance: number;
+  roll: number;
+  outcome: ActionOutcome;
+  reasons: string[];
+}
+
+export interface ActionRecord {
+  text: string;
+  intent: ActionIntent;
+  check: ActionCheck;
+  source: GameMode;
+}
+
+export interface ActionResolution {
+  intent: ActionIntent;
+  allowed: boolean;
+  check: ActionCheck;
+  effect: ChoiceEffect;
+  summary: string;
+}
+
 /** 统一的选项/分支前置条件：本地与 API 共用。 */
 export interface ChoiceRequirement {
   minRealm?: number;
@@ -129,6 +166,8 @@ export interface TimelineEntry {
   news?: string[];
   /** 触发的隐藏分支标题。 */
   secret?: string;
+  /** 自由行动的判定记录。 */
+  action?: ActionRecord;
   year: number;
   age: number;
   title: string;
@@ -195,6 +234,7 @@ export interface AutoTurnResult {
   narration: string;
   outcome?: string;
   effect: ChoiceEffect;
+  action?: ActionRecord;
 }
 
 export interface LoreEntry {

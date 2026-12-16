@@ -167,3 +167,5 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .synth-rate { color: #e8d5b0; margin: 6px 0; }
 .synth-rate b { color: #f0d878; font-size: 1.1rem; }
 .synth-warn { color: #e39a9a; font-size: 0.82rem; margin: 4px 0; }
+.free-action-panel textarea { margin-top: 8px; min-height: 60px; }
+.free-action-panel .meta { align-items: baseline; }

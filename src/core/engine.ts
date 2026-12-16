@@ -81,6 +81,16 @@ export function applyAutoTurn(
   return settleYear(current, result, nextRngState, scenario, true);
 }
 
+/** 自由行动结算：结果由规则层 adjudicateAction 产生，这里只推进年份与记录。 */
+export function applyFreeActionResult(
+  current: WorldState,
+  result: AutoTurnResult,
+  nextRngState: number,
+  scenario: Scenario,
+): WorldState {
+  return settleYear(current, result, nextRngState, scenario, false);
+}
+
 function settleYear(
   current: WorldState, result: AutoTurnResult, nextRngState: number, scenario: Scenario, auto: boolean,
 ): WorldState {
@@ -123,7 +133,7 @@ function settleYear(
   state.timeline.push({
     year: state.year, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
-    ...(secret && { secret }),
+    ...(secret && { secret }), ...(result.action && { action: result.action }),
   });
   const text = [`${title}：${outcome ?? narration}`, ...news].join(' ');
   state.log.push({ turn: state.turn, year: state.year, text });
