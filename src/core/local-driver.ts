@@ -1,0 +1,72 @@
+import type { ModeDriver } from './driver.js';
+import { nextRandom, pickWeighted } from './rng.js';
+import { checkRequirement } from './world-rules.js';
+import type { Scenario, ScenarioEvent, WorldState } from './types.js';
+
+/** 事件池暂时没有可用事件时也不能越过剧情前置条件。 */
+const interlude: ScenarioEvent = {
+  id: 'quiet-interlude', title: '寻常日子', weight: 1,
+  narration: '没有新的消息传来。你翻开旧日的笔记，窗前的树又长高了一截。',
+  choices: [
+    { id: 'review', label: '温习旧学', outcomeText: '一道旧题终于有了新解。', effect: { stats: { comprehension: 3 } } },
+    { id: 'rest', label: '休养一阵', outcomeText: '按时起居，身子轻快了许多。', effect: { stats: { health: 6 } } },
+  ],
+};
+
+function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
+  const realm = state.characters[state.playerId].realmIndex;
+  const seen = new Set(state.timeline.map(entry => entry.eventId));
+  const eligible = scenario.eventPool.filter(event =>
+    event.weight > 0 && Number.isFinite(event.weight) && event.choices.length > 0 &&
+    realm >= (event.minRealm ?? 0) &&
+    (!event.requiredFlag || state.flags.includes(event.requiredFlag)) &&
+    (!event.excludedFlag || !state.flags.includes(event.excludedFlag)) &&
+    (!event.once || !seen.has(event.id)) &&
+    checkRequirement(state, event.requirement).ok,
+  );
+  // 优先避开最近三年；小事件池逐步缩短冷却，绝不直接重放上一个事件。
+  for (let depth = 3; depth > 0; depth--) {
+    const recent = state.timeline.slice(-depth);
+    const available = eligible.filter(event => !recent.some(entry =>
+      entry.eventId === event.id || entry.title === event.title,
+    ));
+    if (available.length) return available;
+  }
+  return [interlude];
+}
+
+export class LocalDriver implements ModeDriver {
+  readonly mode = 'local' as const;
+
+  async presentTurn(state: WorldState, scenario: Scenario) {
+    if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
+    const { value, nextState } = nextRandom(state.rngState);
+    const event = pickWeighted(eventPool(state, scenario), value);
+    return {
+      presentation: {
+        eventId: event.id,
+        title: event.title,
+        narration: event.narration,
+        choices: event.choices.map(choice => ({ ...choice, eventId: event.id })),
+        source: 'local' as const,
+      },
+      nextRngState: nextState,
+    };
+  }
+
+  async presentAutoTurn(state: WorldState, scenario: Scenario) {
+    const { presentation, nextRngState } = await this.presentTurn(state, scenario);
+    const { value, nextState } = nextRandom(nextRngState);
+    const choice = presentation.choices[Math.floor(value * presentation.choices.length)];
+    return {
+      result: {
+        eventId: presentation.eventId,
+        title: presentation.title,
+        narration: presentation.narration,
+        outcome: choice.outcomeText,
+        effect: choice.effect,
+      },
+      nextRngState: nextState,
+    };
+  }
+}

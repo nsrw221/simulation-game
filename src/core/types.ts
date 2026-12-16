@@ -1,0 +1,215 @@
+export type GameMode = 'local' | 'api';
+
+/** 统一的选项/分支前置条件：本地与 API 共用。 */
+export interface ChoiceRequirement {
+  minRealm?: number;
+  maxRealm?: number;
+  minAge?: number;
+  maxAge?: number;
+  /** 仅当角色气血归零（已死）时满足。 */
+  dead?: boolean;
+  stats?: Partial<Stats>;
+  requiredFlags?: string[];
+  excludedFlags?: string[];
+  requiredTraits?: string[];
+}
+
+/** 世界观硬约束：禁止特定标记/关键词，除非满足前置条件。 */
+export interface WorldConstraint {
+  id: string;
+  description: string;
+  forbiddenFlags?: string[];
+  forbiddenKeywords?: string[];
+  unless?: ChoiceRequirement;
+  penalty?: ChoiceEffect;
+  message: string;
+}
+
+export interface WorldRules {
+  taboo?: string[];
+  constraints: WorldConstraint[];
+}
+
+export interface HiddenBranch {
+  id: string;
+  title: string;
+  narration: string;
+  requirement: ChoiceRequirement;
+  reward: ChoiceEffect;
+  rankBonus?: number;
+  secretTitle?: string;
+  /** 'immediate' 表示条件达成即迎来隐藏结局。 */
+  ending?: 'immediate';
+}
+
+/** 角色四维属性（0–100） */
+export interface Stats {
+  /** 气血：归零则陨落 */
+  health: number;
+  /** 灵力：修炼与斗法消耗 */
+  spirit: number;
+  /** 悟性：影响突破与机缘 */
+  comprehension: number;
+  /** 心性：影响走火入魔与抉择判定 */
+  mindset: number;
+}
+
+export type StatKey = keyof Stats;
+
+export interface Character {
+  id: string;
+  name: string;
+  age: number;
+  lifespan: number;
+  /** 境界下标，对应 Scenario.realms */
+  realmIndex: number;
+  stats: Stats;
+  traits: string[];
+  memory: string[];
+  /** 同行者的目标、对玩家的好感（0–100）和本年动向。 */
+  goal?: string;
+  affinity?: number;
+  lastAction?: string;
+}
+
+/** 选项结算效果：规则层统一钳制数值范围，防止失控 */
+export interface ChoiceEffect {
+  stats?: Partial<Stats>;
+  lifespan?: number;
+  addMemory?: string;
+  setFlag?: string;
+  setFlags?: string[];
+}
+
+export interface Choice {
+  id: string;
+  eventId?: string;
+  label: string;
+  effect: ChoiceEffect;
+  outcomeText: string;
+}
+
+export interface ScenarioEvent {
+  id: string;
+  title: string;
+  narration: string;
+  weight: number;
+  minRealm?: number;
+  requiredFlag?: string;
+  excludedFlag?: string;
+  once?: boolean;
+  choices: Choice[];
+  /** 额外隐藏触发条件（满足后才进入事件池）。 */
+  requirement?: ChoiceRequirement;
+}
+
+export interface TurnPresentation {
+  eventId?: string;
+  title: string;
+  narration: string;
+  choices: Choice[];
+  source: GameMode;
+}
+
+export interface LogEntry {
+  turn: number;
+  year: number;
+  text: string;
+}
+
+export interface StatDelta {
+  key: string;
+  label: string;
+  delta: number;
+}
+
+/** 看海模式时间线条目：记录某一年龄的剧情与属性变化 */
+export interface TimelineEntry {
+  eventId?: string;
+  news?: string[];
+  /** 触发的隐藏分支标题。 */
+  secret?: string;
+  year: number;
+  age: number;
+  title: string;
+  narration: string;
+  outcome?: string;
+  deltas: StatDelta[];
+}
+
+export interface WorldState {
+  version: 2;
+  scenarioId: string;
+  mode: GameMode;
+  autoPlay: boolean;
+  paused?: boolean;
+  /** 已抽取且已扣过随机步的手动回合。 */
+  pending?: TurnPresentation;
+  seed: number;
+  rngState: number;
+  year: number;
+  turn: number;
+  characters: Record<string, Character>;
+  playerId: string;
+  flags: string[];
+  log: LogEntry[];
+  timeline: TimelineEntry[];
+  status: 'playing' | 'ended';
+  ending?: string;
+  endingRank?: {
+    rank: 'S' | 'A' | 'B' | 'C' | 'D';
+    score: number;
+    title: string;
+    reason: string;
+    /** 隐藏分支带来的额外加分与专属称号。 */
+    secretTitle?: string;
+    bonus?: number;
+  };
+}
+
+export type RankStyle = 'ancient' | 'cultivation' | 'fantasy' | 'modern';
+
+export interface Scenario {
+  id: string;
+  title: string;
+  description: string;
+  realms: string[];
+  createInitialState(mode: GameMode, seed: number): WorldState;
+  eventPool: ScenarioEvent[];
+  /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
+  evolveYear?(state: WorldState, effect: ChoiceEffect): string[];
+  autoBreakthrough?: boolean;
+  /** 结局评级风格：古代谥号 / 道教仙神 / 西幻传奇 / 现代评级。 */
+  rankStyle?: RankStyle;
+  /** 世界观硬约束与隐藏分支。 */
+  worldRules?: WorldRules;
+  hiddenBranches?: HiddenBranch[];
+  /** 自定义世界观设定：常驻背景 + 关键词触发的世界书 */
+  world?: WorldInfoConfig;
+}
+
+/** 自动演化一年的结果：无需玩家选择，直接结算效果 */
+export interface AutoTurnResult {
+  eventId?: string;
+  title: string;
+  narration: string;
+  outcome?: string;
+  effect: ChoiceEffect;
+}
+
+export interface LoreEntry {
+  id: string;
+  comment: string;
+  keys: string[];
+  content: string;
+  constant: boolean;
+  enabled: boolean;
+  order: number;
+  probability?: number;
+  group?: string;
+}
+
+export interface WorldInfoConfig {
+  background: string;
+  lorebook: LoreEntry[];
+}

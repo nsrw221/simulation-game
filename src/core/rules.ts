@@ -1,0 +1,35 @@
+import type { ChoiceEffect, Stats } from './types.js';
+
+export function clampStat(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** API 与存档共用的效果白名单：只接受已知字段，并限制数值范围。 */
+export function sanitizeEffect(raw: unknown): ChoiceEffect {
+  if (!isRecord(raw)) return {};
+  const effect: ChoiceEffect = {};
+  if (isRecord(raw.stats)) {
+    const stats: Partial<Stats> = {};
+    for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
+      const value = raw.stats[key];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        stats[key] = Math.max(-20, Math.min(20, Math.round(value)));
+      }
+    }
+    effect.stats = stats;
+  }
+  if (typeof raw.lifespan === 'number' && Number.isFinite(raw.lifespan)) {
+    effect.lifespan = Math.max(-10, Math.min(20, Math.round(raw.lifespan)));
+  }
+  if (typeof raw.addMemory === 'string' && raw.addMemory.length <= 120) effect.addMemory = raw.addMemory;
+  if (typeof raw.setFlag === 'string' && raw.setFlag.length <= 40) effect.setFlag = raw.setFlag;
+  if (Array.isArray(raw.setFlags)) {
+    effect.setFlags = raw.setFlags.filter((f): f is string => typeof f === 'string' && f.length <= 40).slice(0, 8);
+  }
+  return effect;
+}

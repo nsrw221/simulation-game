@@ -1,0 +1,210 @@
+import { clampStat, sanitizeEffect } from './rules.js';
+import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
+import type {
+  Character, Choice, GameMode, LogEntry, StatDelta, Stats, TimelineEntry, TurnPresentation, WorldState,
+} from './types.js';
+import type { KeyValueStorage } from './storage.js';
+
+export type { KeyValueStorage } from './storage.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown, max: number, allowEmpty = true): string | null {
+  if (typeof value !== 'string' || value.length > max || (!allowEmpty && !value.trim())) return null;
+  return value;
+}
+
+function integer(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
+function numberValue(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null;
+}
+
+function stringList(value: unknown, maxLength = 500): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, maxLength)).slice(0, 2000)
+    : [];
+}
+
+function decodeStats(raw: unknown): Stats | null {
+  if (!isRecord(raw)) return null;
+  const result = {} as Stats;
+  for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    result[key] = clampStat(value);
+  }
+  return result;
+}
+
+function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
+  if (!isRecord(raw)) return null;
+  const id = text(raw.id, 100, false) ?? fallbackId;
+  const name = text(raw.name, 100, false);
+  const age = integer(raw.age, 0, 100000);
+  const lifespan = integer(raw.lifespan, 1, 1000000);
+  const realmIndex = integer(raw.realmIndex, 0, 999);
+  const stats = decodeStats(raw.stats);
+  if (!name || age === null || lifespan === null || realmIndex === null || !stats) return null;
+  return {
+    id, name, age, lifespan, realmIndex, stats,
+    traits: stringList(raw.traits, 80),
+    memory: stringList(raw.memory, 500),
+    ...(text(raw.goal, 300) !== null ? { goal: text(raw.goal, 300)! } : {}),
+    ...(numberValue(raw.affinity, 0, 100) !== null ? { affinity: numberValue(raw.affinity, 0, 100)! } : {}),
+    ...(text(raw.lastAction, 500) !== null ? { lastAction: text(raw.lastAction, 500)! } : {}),
+  };
+}
+
+function decodeChoice(raw: unknown, index: number): Choice | null {
+  if (!isRecord(raw)) return null;
+  const label = text(raw.label, 300, false);
+  const outcomeText = text(raw.outcomeText, 2000);
+  if (!label || outcomeText === null) return null;
+  return {
+    id: text(raw.id, 100, false) ?? `choice-${index + 1}`,
+    label,
+    outcomeText,
+    effect: sanitizeEffect(raw.effect),
+    ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
+  };
+}
+
+/** 恢复手动回合中已抽取但尚未抉择的事件，避免刷新后剧情被重抽。 */
+function decodePending(raw: unknown): TurnPresentation | undefined {
+  if (!isRecord(raw)) return undefined;
+  const title = text(raw.title, 200, false);
+  const narration = text(raw.narration, 4000, false);
+  if (!title || !narration || !Array.isArray(raw.choices) || raw.choices.length < 1) return undefined;
+  const choices = raw.choices.map(decodeChoice).filter((c): c is Choice => c !== null);
+  if (choices.length === 0) return undefined;
+  const mode: GameMode = raw.source === 'api' ? 'api' : 'local';
+  return {
+    title,
+    narration,
+    choices,
+    source: mode,
+    ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
+  };
+}
+
+function decodeLog(raw: unknown): LogEntry | null {
+  if (!isRecord(raw)) return null;
+  const turn = integer(raw.turn, 0, 1000000);
+  const year = integer(raw.year, 0, 1000000);
+  const entryText = text(raw.text, 4000);
+  return turn === null || year === null || entryText === null ? null : { turn, year, text: entryText };
+}
+
+function decodeTimeline(raw: unknown): TimelineEntry | null {
+  if (!isRecord(raw)) return null;
+  const year = integer(raw.year, 0, 1000000);
+  const age = integer(raw.age, 0, 100000);
+  const title = text(raw.title, 200, false);
+  const narration = text(raw.narration, 4000, false);
+  if (year === null || age === null || !title || !narration) return null;
+  const deltas: StatDelta[] = Array.isArray(raw.deltas)
+    ? raw.deltas.filter(isRecord).flatMap((delta) => {
+        const key = text(delta.key, 40, false);
+        const label = text(delta.label, 40, false);
+        const value = numberValue(delta.delta, -1000000, 1000000);
+        return key && label && value !== null ? [{ key, label, delta: value }] : [];
+      })
+    : [];
+  return {
+    year, age, title, narration, deltas,
+    ...(text(raw.outcome, 2000) !== null ? { outcome: text(raw.outcome, 2000)! } : {}),
+    ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
+    ...(text(raw.secret, 200) !== null ? { secret: text(raw.secret, 200)! } : {}),
+    ...(Array.isArray(raw.news) ? { news: stringList(raw.news, 1000) } : {}),
+  };
+}
+
+function decodeEndingRank(raw: unknown): WorldState['endingRank'] | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (!['S', 'A', 'B', 'C', 'D'].includes(String(raw.rank))) return undefined;
+  const score = integer(raw.score, -1000000, 1000000);
+  const title = text(raw.title, 200, false);
+  const reason = text(raw.reason, 300, false);
+  if (score === null || !title || !reason) return undefined;
+  return {
+    rank: String(raw.rank) as 'S' | 'A' | 'B' | 'C' | 'D',
+    score, title, reason,
+    ...(text(raw.secretTitle, 200) !== null ? { secretTitle: text(raw.secretTitle, 200)! } : {}),
+    ...(integer(raw.bonus, 0, 100000) !== null ? { bonus: integer(raw.bonus, 0, 100000)! } : {}),
+  };
+}
+
+/** 严格解析存档：拒绝缺字段或数值非法的状态，不用类型断言掩盖损坏数据。 */
+export function decodeWorldState(raw: unknown): WorldState | null {
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2)) return null;
+  const scenarioId = text(raw.scenarioId, 100, false);
+  const playerId = text(raw.playerId, 100, false);
+  const mode = raw.mode === 'local' || raw.mode === 'api' ? raw.mode : null;
+  const seed = integer(raw.seed, 0, 0xffffffff);
+  const rngState = integer(raw.rngState, 0, 0xffffffff);
+  const year = integer(raw.year, 1, 1000000);
+  const turn = integer(raw.turn, 0, 1000000);
+  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || turn === null || !isRecord(raw.characters)) {
+    return null;
+  }
+  const entries = Object.entries(raw.characters).slice(0, 200);
+  const characters: Record<string, Character> = {};
+  for (const [id, value] of entries) {
+    const character = decodeCharacter(value, id);
+    if (character) characters[id] = character;
+  }
+  if (!characters[playerId]) return null;
+  const pending = decodePending(raw.pending);
+  const endingRank = decodeEndingRank(raw.endingRank);
+  const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];
+  const timeline = Array.isArray(raw.timeline)
+    ? raw.timeline.map(decodeTimeline).filter((t): t is TimelineEntry => t !== null).slice(-2000)
+    : [];
+  return {
+    version: 2,
+    scenarioId,
+    mode,
+    autoPlay: raw.autoPlay === true,
+    seed,
+    rngState,
+    year,
+    turn,
+    characters,
+    playerId,
+    flags: stringList(raw.flags, 80),
+    log,
+    timeline,
+    status: raw.status === 'ended' ? 'ended' : 'playing',
+    ...(raw.paused === true ? { paused: true } : {}),
+    ...(pending ? { pending } : {}),
+    ...(text(raw.ending, 2000) !== null ? { ending: text(raw.ending, 2000)! } : {}),
+    ...(endingRank ? { endingRank } : {}),
+  };
+}
+
+function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<WorldState> {
+  return new VersionedStorage(storage, key, decodeWorldState);
+}
+
+export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {
+  const validated = decodeWorldState(state);
+  if (!validated) return { ok: false, error: '状态校验失败，已阻止覆盖现有存档。' };
+  return gameStore(storage, key).save(validated);
+}
+
+export function loadGameResult(storage: KeyValueStorage, key: string): StorageReadResult<WorldState> {
+  return gameStore(storage, key).load();
+}
+
+export function loadGame(storage: KeyValueStorage, key: string): WorldState | null {
+  return loadGameResult(storage, key).value;
+}
+
+export function deleteGame(storage: KeyValueStorage, key: string): StorageWriteResult {
+  return gameStore(storage, key).clear();
+}
