@@ -1,8 +1,8 @@
 import { nextRandom } from './rng.js';
 import { checkConstraint } from './world-rules.js';
 import type {
-  ActionCategory, ActionCheck, ActionIntent, ActionOutcome, ActionResolution, ChoiceEffect, Scenario,
-  SocietyMetrics, Stats, WorldState,
+  ActionCategory, ActionCheck, ActionIntent, ActionOutcome, ActionResolution, Character, ChoiceEffect,
+  NpcEffect, Scenario, SocietyMetrics, Stats, WorldState,
 } from './types.js';
 
 export const ACTION_LABELS: Record<ActionCategory, string> = {
@@ -119,6 +119,22 @@ function valueOfEffect(stats: Partial<Stats> | undefined): Partial<Stats> {
   return stats ? { ...stats } : {};
 }
 
+function findNpcTarget(state: WorldState, intent: ActionIntent): Character | undefined {
+  const npcs = Object.values(state.characters).filter((c) => c.id !== state.playerId);
+  const target = intent.target?.trim();
+  if (target) {
+    const exact = npcs.find((n) => n.name === target);
+    if (exact) return exact;
+    const contains = npcs.find((n) => target.includes(n.name) || n.name.includes(target));
+    if (contains) return contains;
+  }
+  return npcs.find((n) => intent.text.includes(n.name));
+}
+
+function isDeadNpc(npc: Character): boolean {
+  return npc.stats.health <= 0 || (npc.lastAction ?? '').includes('坐化');
+}
+
 /**
  * 规则裁决：检查世界铁律与属性判定，使用传入的局内 RNG 状态掷骰。
  * 返回新的 RNG 状态，确保自由行动可复现且不能靠改文本刷结果。
@@ -151,12 +167,49 @@ export function adjudicateAction(
     };
   }
 
+  const targetNpc = findNpcTarget(state, intent);
+  if (targetNpc && (intent.actionType === 'social' || intent.actionType === 'fight') && isDeadNpc(targetNpc)) {
+    return {
+      resolution: {
+        intent, allowed: false,
+        check: {
+          stat: rule.checkStat, chance: 0, roll: 1, outcome: 'failure',
+          reasons: [`${targetNpc.name}已经不在人世。`],
+        },
+        effect: {},
+        summary: `${targetNpc.name}已经不在了，这次行动只能作罢。`,
+      },
+      nextRngState: state.rngState,
+    };
+  }
+
   const { value, nextState } = nextRandom(state.rngState);
   const outcome: ActionOutcome = value < baseChance ? 'success' : value < baseChance + 0.12 ? 'partial' : 'failure';
   const effectStats = outcome === 'success' ? rule.success : outcome === 'partial' ? rule.partial : rule.failure;
   const socialBase = rule.social[outcome] ?? {};
   const hasSocialImpact = Object.values(socialBase).some((value) => typeof value === 'number' && value !== 0);
   const outcomeLabel = outcome === 'success' ? '成功' : outcome === 'partial' ? '勉强成功' : '失败';
+  let npcEffects: NpcEffect[] | undefined;
+  let relationNote = '';
+  if (targetNpc && intent.actionType === 'social') {
+    const delta = outcome === 'success' ? 3 : outcome === 'partial' ? 1 : -2;
+    npcEffects = [{
+      npcId: targetNpc.id,
+      affinity: delta,
+      memory: `与${player.name}交谈（${outcomeLabel}）`,
+      lastAction: `${player.name}前来交谈。`,
+    }];
+    relationNote = `；${targetNpc.name} 好感 ${delta >= 0 ? '+' : ''}${delta}`;
+  } else if (targetNpc && intent.actionType === 'fight') {
+    const delta = outcome === 'success' ? -8 : outcome === 'partial' ? -4 : -3;
+    npcEffects = [{
+      npcId: targetNpc.id,
+      affinity: delta,
+      memory: `与${player.name}发生争斗（${outcomeLabel}）`,
+      lastAction: `${player.name}与你交手。`,
+    }];
+    relationNote = `；${targetNpc.name} 好感 ${delta}`;
+  }
   const check: ActionCheck = {
     stat: rule.checkStat,
     chance: baseChance,
@@ -171,8 +224,9 @@ export function adjudicateAction(
         stats: valueOfEffect(effectStats),
         addMemory: `自由行动：${intent.text.slice(0, 60)}`,
         ...(hasSocialImpact ? { society: socialBase } : {}),
+        ...(npcEffects ? { npcEffects } : {}),
       },
-      summary: `判定（${STAT_LABELS[rule.checkStat]} ${statValue}）：成功率 ${Math.round(baseChance * 100)}%，掷出 ${value.toFixed(2)}，${outcomeLabel}。`,
+      summary: `判定（${STAT_LABELS[rule.checkStat]} ${statValue}）：成功率 ${Math.round(baseChance * 100)}%，掷出 ${value.toFixed(2)}，${outcomeLabel}${relationNote}。`,
     },
     nextRngState: nextState,
   };
@@ -187,7 +241,7 @@ export function localActionNarration(
   if (!resolution.allowed) {
     return {
       title: `自由行动 · ${label}受阻`,
-      narration: `你试图${intent.text}，但${resolution.check.reasons[0] ?? '规则不允许这样做'}。这一次尝试被此界铁律拦了下来。`,
+      narration: `你试图${intent.text}，但${resolution.check.reasons[0] ?? '规则不允许这样做'}。这一次尝试没有如愿。`,
     };
   }
   const target = intent.target ? `「${intent.target}」` : '';

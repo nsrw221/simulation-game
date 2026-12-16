@@ -46,6 +46,21 @@ test('UI starts a local game, selects a choice and submits a free action', async
       return Boolean(button && !button.disabled && input && !input.disabled);
     });
     assert.ok(root.querySelector('.echo-panel'), 'previous choice outcome should remain visible');
+    const status = root.querySelector('.compact-status');
+    const history = root.querySelector<HTMLDetailsElement>('details.history-panel');
+    const npc = root.querySelector<HTMLDetailsElement>('details.npc-panel');
+    const more = root.querySelector<HTMLDetailsElement>('details.more-menu');
+    assert.ok(status);
+    assert.ok(history && !history.open, 'history should be collapsed by default');
+    assert.ok(npc && !npc.open, 'npc panel should be collapsed by default');
+    assert.ok(more && !more.open, 'more actions should be collapsed by default');
+    assert.ok(more.querySelector('[data-action="restart"]'));
+    assert.ok(more.querySelector('[data-action="inventory"]'));
+    const order = [...root.querySelectorAll('.compact-status, .narration, .choices, .history-panel, .npc-panel, .action-row')]
+      .map((el) => el.className);
+    assert.match(order[0], /compact-status/);
+    assert.ok(order.indexOf('choices') < order.findIndex((c) => c.includes('history-panel')));
+    assert.ok(order.findIndex((c) => c.includes('history-panel')) < order.findIndex((c) => c.includes('npc-panel')));
 
     const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
     textarea.value = '寻找山中的线索';

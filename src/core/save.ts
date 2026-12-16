@@ -58,6 +58,8 @@ function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
     ...(text(raw.goal, 300) !== null ? { goal: text(raw.goal, 300)! } : {}),
     ...(numberValue(raw.affinity, 0, 100) !== null ? { affinity: numberValue(raw.affinity, 0, 100)! } : {}),
     ...(text(raw.lastAction, 500) !== null ? { lastAction: text(raw.lastAction, 500)! } : {}),
+    ...(integer(raw.lastActionYear, 0, 1000000) !== null
+      ? { lastActionYear: integer(raw.lastActionYear, 0, 1000000)! } : {}),
   };
 }
 

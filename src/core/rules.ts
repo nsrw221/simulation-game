@@ -1,4 +1,4 @@
-import type { ChoiceEffect, SocietyMetrics, Stats } from './types.js';
+import type { ChoiceEffect, NpcEffect, SocietyMetrics, Stats } from './types.js';
 
 export function clampStat(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -40,6 +40,20 @@ export function sanitizeEffect(raw: unknown): ChoiceEffect {
       }
     }
     effect.society = society;
+  }
+  if (Array.isArray(raw.npcEffects)) {
+    const npcEffects: NpcEffect[] = [];
+    for (const item of raw.npcEffects.slice(0, 6)) {
+      if (!isRecord(item) || typeof item.npcId !== 'string' || !item.npcId) continue;
+      const npcEffect: NpcEffect = { npcId: item.npcId.slice(0, 100) };
+      if (typeof item.affinity === 'number' && Number.isFinite(item.affinity)) {
+        npcEffect.affinity = Math.max(-20, Math.min(20, Math.round(item.affinity)));
+      }
+      if (typeof item.memory === 'string' && item.memory.length <= 120) npcEffect.memory = item.memory;
+      if (typeof item.lastAction === 'string' && item.lastAction.length <= 120) npcEffect.lastAction = item.lastAction;
+      npcEffects.push(npcEffect);
+    }
+    effect.npcEffects = npcEffects;
   }
   return effect;
 }

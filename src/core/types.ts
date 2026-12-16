@@ -125,6 +125,8 @@ export interface Character {
   goal?: string;
   affinity?: number;
   lastAction?: string;
+  /** 最近一次动向发生的年份，供界面展示。 */
+  lastActionYear?: number;
 }
 
 /** 选项结算效果：规则层统一钳制数值范围，防止失控 */
@@ -136,6 +138,15 @@ export interface ChoiceEffect {
   setFlags?: string[];
   /** 事件的社会影响基数，由规则按玩家社会层级缩放后落到天下指标。 */
   society?: Partial<SocietyMetrics>;
+  /** 对具体同行者的影响。 */
+  npcEffects?: NpcEffect[];
+}
+
+export interface NpcEffect {
+  npcId: string;
+  affinity?: number;
+  memory?: string;
+  lastAction?: string;
 }
 
 export interface Choice {

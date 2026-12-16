@@ -226,7 +226,7 @@ export function mountApp(root: HTMLElement): void {
         ? renderEndingCard(state)
         : state.autoPlay
           ? renderAutoScene()
-          : `${renderLastEcho(state)}<div class="panel narration">
+          : `<div class="panel narration">
               <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
               <p>${busy ? manualText : esc(presentation?.narration ?? '')}</p>
             </div>
@@ -254,44 +254,55 @@ export function mountApp(root: HTMLElement): void {
                 </div>
               </div>
             </div>
-            <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
             <div class="compact-stats">
               <span>气血 <b>${p.stats.health}</b></span>
               <span>灵力 <b>${p.stats.spirit}</b></span>
               <span>悟性 <b>${p.stats.comprehension}</b></span>
               <span>心性 <b>${p.stats.mindset}</b></span>
             </div>
-            <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            <details class="status-details">
+              <summary>详细状态</summary>
+              <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            </details>
           </header>`
         : `<div class="panel compact-status">
             <div class="compact-top">
               <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
               <span class="compact-meta">第 ${state.year} 年 · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
             </div>
-            <div class="compact-row">
-              <div class="tags compact-tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="compact-stats compact-inline">
-                <span>气血 <b>${p.stats.health}</b></span>
-                <span>灵力 <b>${p.stats.spirit}</b></span>
-                <span>悟性 <b>${p.stats.comprehension}</b></span>
-                <span>心性 <b>${p.stats.mindset}</b></span>
-              </div>
+            <div class="compact-stats compact-inline">
+              <span>气血 <b>${p.stats.health}</b></span>
+              <span>灵力 <b>${p.stats.spirit}</b></span>
+              <span>悟性 <b>${p.stats.comprehension}</b></span>
+              <span>心性 <b>${p.stats.mindset}</b></span>
             </div>
-            <div class="society-line compact-society">🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            <details class="status-details">
+              <summary>详细状态</summary>
+              <div class="tags compact-tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+              <div class="society-line compact-society">${state.mode === 'api' ? 'API 驱动' : '本地随机'} · 寿元 ${p.lifespan} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            </details>
           </div>`;
 
       const current = state;
-      const npcs = Object.values(current.characters).filter((c) => c.id !== current.playerId && !(c.lastAction ?? '').includes('坐化'));
+      const npcs = Object.values(current.characters).filter((c) => c.id !== current.playerId);
+      const lastTimelineYear = current.timeline[current.timeline.length - 1]?.year;
+      const hasNpcNews = npcs.some((n) => n.lastActionYear !== undefined && n.lastActionYear === lastTimelineYear);
       const npcHtml = npcs.length
-        ? `<div class="panel npc-panel">
-            <div class="sub" style="margin:0 0 8px">同行者</div>
-            ${npcs.map((n) => `
-              <div class="npc-row">
-                <div class="npc-head"><strong>${esc(n.name)}</strong><span class="npc-realm">${esc(scenario.realms[Math.min(n.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${n.affinity ?? 50}</span></div>
-                <div class="npc-goal">目标：${esc(n.goal ?? '')}</div>
-                <div class="npc-action">${esc(n.lastAction ?? '')}</div>
-              </div>`).join('')}
-          </div>`
+        ? `<details class="panel npc-panel">
+            <summary class="npc-summary"><span>同行者 · ${npcs.length} 人</span>${hasNpcNews ? '<span class="npc-new">有新动态</span>' : ''}</summary>
+            <div class="npc-body">
+              ${npcs.map((n) => {
+                const dead = n.stats.health <= 0 || (n.lastAction ?? '').includes('坐化');
+                return `
+                  <div class="npc-row ${dead ? 'dead' : ''}">
+                    <div class="npc-head"><strong>${esc(n.name)}</strong>${dead ? '<span class="npc-dead">已故</span>' : ''}<span class="npc-realm">${esc(scenario.realms[Math.min(n.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${n.affinity ?? 50}</span></div>
+                    <div class="npc-goal">目标：${esc(n.goal ?? '')}</div>
+                    <div class="npc-action">${n.lastActionYear !== undefined ? `第 ${n.lastActionYear} 年 · ` : ''}${esc(n.lastAction ?? '')}</div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </details>`
         : '';
 
       const canBreak = state.status === 'playing' && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
@@ -299,17 +310,22 @@ export function mountApp(root: HTMLElement): void {
         <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
           ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
           ${headerHtml}
-          ${!state.autoPlay ? renderFateLog(state) : ''}
           ${scene}
+          ${!state.autoPlay ? renderHistory(state) : ''}
           ${npcHtml}
-          <div class="row">
+          <div class="row action-row">
             ${state.status === 'playing' && p.realmIndex < scenario.realms.length - 1
               ? `<button class="btn primary" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${p.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
               : ''}
-            ${state.status === 'playing' ? `<button class="btn" data-action="toggle-mode">${state.autoPlay ? '回到手动抉择' : '切换看海模式'}</button>` : ''}
-            <button class="btn" data-action="restart">重开一局</button>
-            <button class="btn" data-action="inventory">天赋与装备</button>
-            <button class="btn" data-action="settings">API 设置</button>
+            <details class="more-menu">
+              <summary class="btn">更多</summary>
+              <div class="more-body">
+                ${state.status === 'playing' ? `<button class="btn" data-action="toggle-mode">${state.autoPlay ? '回到手动抉择' : '切换看海模式'}</button>` : ''}
+                <button class="btn" data-action="restart">重开一局</button>
+                <button class="btn" data-action="inventory">天赋与装备</button>
+                <button class="btn" data-action="settings">API 设置</button>
+              </div>
+            </details>
           </div>
         </div>`;
     }
@@ -457,11 +473,32 @@ export function mountApp(root: HTMLElement): void {
     // 最新一条已在「上回余波」完整展示，长卷只呈现更早的简要记录。
     const recent = currentState.log.slice(0, -1).slice(-5).reverse();
     const olderCount = Math.max(0, currentState.log.length - 1 - recent.length);
+    if (recent.length === 0 && olderCount === 0) return '';
     return `
-      <div class="panel fate-panel">
+      <div class="fate-section">
         <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
         <div class="log compact-log">${recent.map((l) => `<div><b>${l.year}</b> ${esc(l.text)}</div>`).join('')}</div>
       </div>`;
+  }
+
+  function renderHistory(currentState: WorldState): string {
+    const last = currentState.timeline[currentState.timeline.length - 1];
+    if (!last && currentState.log.length <= 1) return '';
+    const deltaText = last?.deltas.length
+      ? last.deltas.map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(' · ')
+      : '';
+    const summary = last ? `命运长卷 · 第 ${last.year} 年 · ${last.title}` : '命运长卷';
+    return `
+      <details class="panel history-panel">
+        <summary class="history-summary">
+          <span class="history-title">${esc(summary)}</span>
+          ${deltaText ? `<span class="history-deltas">${esc(deltaText)}</span>` : ''}
+        </summary>
+        <div class="history-body">
+          ${last ? renderLastEcho(currentState) : ''}
+          ${renderFateLog(currentState)}
+        </div>
+      </details>`;
   }
 
   function renderEndingCard(currentState: WorldState): string {

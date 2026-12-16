@@ -2,6 +2,8 @@ import { nextRandom } from '../core/rng.js';
 import type { Character, Scenario, WorldState } from '../core/types.js';
 import { cultivationEvents } from './cultivation-events.js';
 
+const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
+
 /** 同行者：有目标、好感与记忆的 NPC，随年份自主演化。 */
 function makeNpc(id: string, name: string, age: number, goal: string, traits: string[]): Character {
   return {
@@ -26,6 +28,11 @@ function evolveYear(state: WorldState): string[] {
   for (const npc of Object.values(state.characters)) {
     if (npc.id === state.playerId) continue;
     npc.age += 1;
+    const actedByPlayer = npc.lastActionYear === state.year;
+    const updateAction = (text: string) => {
+      if (!actedByPlayer) npc.lastAction = text;
+    };
+    npc.lastActionYear = state.year;
     npc.affinity = Math.max(0, Math.min(100, (npc.affinity ?? 50)));
     const { value, nextState } = nextRandom(state.rngState);
     state.rngState = nextState;
@@ -43,29 +50,41 @@ function evolveYear(state: WorldState): string[] {
     if (value < 0.18) {
       // 高好感相助，低好感疏远，关系真正改写你的年份。
       if (affinity >= 60) {
-        npc.lastAction = '得知你的近况，专程送来一匣灵丹。';
+        updateAction('得知你的近况，专程送来一匣灵丹。');
         player.stats.health = Math.min(100, player.stats.health + 8);
         npc.affinity = Math.min(100, affinity + 3);
+        npc.memory.push(`第${state.year}年：念及旧谊，为${player.name}送来灵丹。`);
         news.push(`${npc.name}念及旧谊，赠你一匣灵丹（气血 +8）。`);
       } else if (affinity <= 30) {
-        npc.lastAction = '在坊市散播对你不利的流言。';
+        updateAction('在坊市散播对你不利的流言。');
         player.stats.mindset = Math.max(0, player.stats.mindset - 6);
+        npc.memory.push(`第${state.year}年：在坊市散布关于${player.name}的流言。`);
         news.push(`${npc.name}与你交恶，坊间流言令你的心境蒙尘（心性 -6）。`);
+      } else {
+        updateAction('在山道上远远望见你，驻足片刻便离开了。');
       }
     } else if (value < 0.45) {
       // 各自修行：境界缓慢追赶或拉开差距。
-      if (npc.stats.spirit >= 40 && npc.realmIndex < 3) {
+      if (npc.stats.spirit >= 40 && npc.realmIndex < CULTIVATION_REALMS.length - 1) {
         npc.realmIndex += 1;
+        npc.lifespan += 30;
         npc.stats.spirit = 10;
-        npc.lastAction = '闭关多日，境界更进一层。';
+        npc.stats.health = Math.min(100, npc.stats.health + 10);
+        updateAction('闭关多日，境界更进一层。');
         news.push(`听闻${npc.name}破境成功，宗门上下一片哗然。`);
       } else {
         npc.stats.spirit = Math.min(100, npc.stats.spirit + 12);
+        updateAction('在静室中吐纳，灵力缓缓增长。');
       }
+    } else if (value < 0.75) {
+      updateAction('下了一趟山，在坊市换回些山野见闻。');
+    } else {
+      updateAction('在院中打坐，日子平静。');
     }
     // 好感随共同经历缓慢漂移：玩家顺遂则有人亲近，有人嫉妒。
-    if (player.realmIndex > npc.realmIndex) npc.affinity = Math.max(0, affinity - 1);
-    else if (player.realmIndex < npc.realmIndex) npc.affinity = Math.min(100, affinity + 1);
+    const currentAffinity = npc.affinity ?? affinity;
+    if (player.realmIndex > npc.realmIndex) npc.affinity = Math.max(0, currentAffinity - 1);
+    else if (player.realmIndex < npc.realmIndex) npc.affinity = Math.min(100, currentAffinity + 1);
   }
   return news;
 }
@@ -74,7 +93,7 @@ export const cultivationScenario: Scenario = {
   id: 'cultivation',
   title: '缥缈仙途',
   description: '从凡人散修起步，在宗门倾轧、雷劫心魔间求一线长生。',
-  realms: ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'],
+  realms: CULTIVATION_REALMS,
   rankStyle: 'cultivation',
   autoBreakthrough: true,
   evolveYear,

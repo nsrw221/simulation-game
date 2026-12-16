@@ -46,6 +46,18 @@ function applyEffects(state: WorldState, effect: ChoiceEffect): void {
   if (effect.setFlag && !state.flags.includes(effect.setFlag)) state.flags.push(effect.setFlag);
   for (const flag of effect.setFlags ?? []) if (!state.flags.includes(flag)) state.flags.push(flag);
   if (effect.addMemory) player.memory.push(`第${state.year}年：${effect.addMemory}`);
+  for (const npcEffect of effect.npcEffects ?? []) {
+    const npc = state.characters[npcEffect.npcId];
+    if (!npc || npc.id === player.id) continue;
+    if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
+      npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
+    }
+    if (npcEffect.memory) npc.memory.push(`第${state.year}年：${npcEffect.memory}`);
+    if (npcEffect.lastAction) {
+      npc.lastAction = npcEffect.lastAction;
+      npc.lastActionYear = state.year;
+    }
+  }
 }
 
 export function applyChoice(
