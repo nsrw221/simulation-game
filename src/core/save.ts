@@ -1,5 +1,6 @@
 import { clampStat, sanitizeEffect } from './rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
+import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
   StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldState,
@@ -237,6 +238,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     if (character) characters[id] = character;
   }
   if (!characters[playerId]) return null;
+  const worldSnapshot = raw.worldSnapshot === undefined ? undefined : decodeWorldSnapshot(raw.worldSnapshot);
   const pending = decodePending(raw.pending);
   const endingRank = decodeEndingRank(raw.endingRank);
   const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];
@@ -262,6 +264,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     log,
     timeline,
     society: decodeSociety(raw.society) ?? { stability: 50, prosperity: 50 },
+    ...(worldSnapshot ? { worldSnapshot } : {}),
     status: raw.status === 'ended' ? 'ended' : 'playing',
     ...(raw.paused === true ? { paused: true } : {}),
     ...(pending ? { pending } : {}),

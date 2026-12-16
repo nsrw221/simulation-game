@@ -1,5 +1,6 @@
 import { nextRandom } from './rng.js';
 import { checkConstraint } from './world-rules.js';
+import { attributeLabel } from './attributes.js';
 import type {
   ActionCategory, ActionCheck, ActionIntent, ActionOutcome, ActionResolution, Character, ChoiceEffect,
   NpcEffect, Scenario, SocietyMetrics, Stats, WorldState,
@@ -88,10 +89,6 @@ const ACTION_RULES: Record<ActionCategory, ActionRule> = {
     failure: { mindset: -1 },
     social: { success: { prosperity: 1 } },
   },
-};
-
-const STAT_LABELS: Record<keyof Stats, string> = {
-  health: '气血', spirit: '灵力', comprehension: '悟性', mindset: '心性',
 };
 
 /** 本地模式：不依赖网络，用关键词把自然语言行动分类。 */
@@ -215,7 +212,7 @@ export function adjudicateAction(
     chance: baseChance,
     roll: value,
     outcome,
-    reasons: [`${STAT_LABELS[rule.checkStat]} ${statValue}`],
+    reasons: [`${attributeLabel(scenario, rule.checkStat)} ${statValue}`],
   };
   return {
     resolution: {
@@ -226,7 +223,7 @@ export function adjudicateAction(
         ...(hasSocialImpact ? { society: socialBase } : {}),
         ...(npcEffects ? { npcEffects } : {}),
       },
-      summary: `判定（${STAT_LABELS[rule.checkStat]} ${statValue}）：成功率 ${Math.round(baseChance * 100)}%，掷出 ${value.toFixed(2)}，${outcomeLabel}${relationNote}。`,
+      summary: `判定（${attributeLabel(scenario, rule.checkStat)} ${statValue}）：成功率 ${Math.round(baseChance * 100)}%，掷出 ${value.toFixed(2)}，${outcomeLabel}${relationNote}。`,
     },
     nextRngState: nextState,
   };

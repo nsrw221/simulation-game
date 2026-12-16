@@ -5,6 +5,7 @@ import { GameSession, type SessionSnapshot } from '../core/session.js';
 import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
+import { lifespanLabel, scenarioAttributes } from '../core/attributes.js';
 import {
   formatDate, TIME_UNIT_COSTS, TIME_UNIT_LABELS, TIME_UNITS,
 } from '../core/time.js';
@@ -283,6 +284,9 @@ export function mountApp(root: HTMLElement): void {
     } else {
       const presentation = state.pending ?? null;
       const p = state.characters[state.playerId];
+      const attrDefs = scenarioAttributes(scenario);
+      const statsBar = attrDefs.map((attr) => `<span>${esc(attr.label)} <b>${p.stats[attr.key]}</b></span>`).join('');
+      const lifeLabel = lifespanLabel(scenario);
       const badge = presentation && !state.autoPlay
         ? `<span class="badge ${presentation.source === 'api' ? 'api' : ''}">${presentation.source === 'api' ? 'AI 生成' : '本地事件'}</span>`
         : '';
@@ -322,32 +326,26 @@ export function mountApp(root: HTMLElement): void {
               </div>
             </div>
             <div class="compact-stats">
-              <span>气血 <b>${p.stats.health}</b></span>
-              <span>灵力 <b>${p.stats.spirit}</b></span>
-              <span>悟性 <b>${p.stats.comprehension}</b></span>
-              <span>心性 <b>${p.stats.mindset}</b></span>
+              ${statsBar}
             </div>
             <details class="status-details">
               <summary>详细状态</summary>
               <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="hero-sub">⏳ 寿元 ${p.lifespan} · ${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+              <div class="hero-sub">⏳ ${esc(lifeLabel)} ${p.lifespan} · ${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
             </details>
           </header>`
         : `<div class="panel compact-status">
             <div class="compact-top">
               <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-              <span class="compact-meta">${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / 寿元 ${p.lifespan}</span>
+              <span class="compact-meta">${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / ${esc(lifeLabel)} ${p.lifespan}</span>
             </div>
             <div class="compact-stats compact-inline">
-              <span>气血 <b>${p.stats.health}</b></span>
-              <span>灵力 <b>${p.stats.spirit}</b></span>
-              <span>悟性 <b>${p.stats.comprehension}</b></span>
-              <span>心性 <b>${p.stats.mindset}</b></span>
+              ${statsBar}
             </div>
             <details class="status-details">
               <summary>详细状态</summary>
               <div class="tags compact-tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="society-line compact-society">${state.mode === 'api' ? 'API 驱动' : '本地随机'} · 寿元 ${p.lifespan} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+              <div class="society-line compact-society">${state.mode === 'api' ? 'API 驱动' : '本地随机'} · ${esc(lifeLabel)} ${p.lifespan} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
             </details>
           </div>`;
 
@@ -377,7 +375,8 @@ export function mountApp(root: HTMLElement): void {
           </details>`
         : '';
 
-      const canBreak = state.status === 'playing' && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
+      const canBreak = state.status === 'playing' && scenario.allowBreakthrough !== false
+        && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
       root.innerHTML = `
         <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
           ${storageWarningHtml(warning)}
@@ -386,7 +385,7 @@ export function mountApp(root: HTMLElement): void {
           ${!state.autoPlay ? renderHistory(state) : ''}
           ${npcHtml}
           <div class="row action-row">
-            ${state.status === 'playing' && p.realmIndex < scenario.realms.length - 1
+            ${state.status === 'playing' && scenario.allowBreakthrough !== false && p.realmIndex < scenario.realms.length - 1
               ? `<button class="btn primary" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${p.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
               : ''}
             <details class="more-menu">

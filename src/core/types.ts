@@ -113,6 +113,12 @@ export interface Stats {
 
 export type StatKey = keyof Stats;
 
+export interface AttributeDef {
+  key: StatKey;
+  label: string;
+  description?: string;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -144,6 +150,8 @@ export interface ChoiceEffect {
   society?: Partial<SocietyMetrics>;
   /** 对具体同行者的影响。 */
   npcEffects?: NpcEffect[];
+  /** 按世界卡成长阶段推进到指定下标；普通选择与隐藏分支共用。 */
+  setStage?: number;
 }
 
 export interface NpcEffect {
@@ -244,6 +252,8 @@ export interface WorldState {
   timeline: TimelineEntry[];
   /** 天下局势指标；旧存档缺省时按 50/50 处理。 */
   society?: SocietyMetrics;
+  /** 开局时冻结的世界定义快照；缺失时由场景注册表按 scenarioId 降级补齐。 */
+  worldSnapshot?: WorldSnapshot;
   status: 'playing' | 'ended';
   ending?: string;
   endingRank?: {
@@ -278,6 +288,14 @@ export interface Scenario {
   hiddenBranches?: HiddenBranch[];
   /** 自定义世界观设定：常驻背景 + 关键词触发的世界书 */
   world?: WorldInfoConfig;
+  /** 世界卡定义的四维属性；缺省使用修仙兼容默认标签。 */
+  attributes?: AttributeDef[];
+  /** 寿命展示标签；缺省为“寿元”。 */
+  lifespanLabel?: string;
+  /** 是否允许走引擎通用突破流程；非修仙世界可关闭。 */
+  allowBreakthrough?: boolean;
+  /** 通过世界卡编译时保留的规范化定义快照。 */
+  worldCard?: WorldModule;
 }
 
 /** 自动演化一年的结果：无需玩家选择，直接结算效果 */
@@ -305,4 +323,60 @@ export interface LoreEntry {
 export interface WorldInfoConfig {
   background: string;
   lorebook: LoreEntry[];
+}
+
+export const WORLD_SCHEMA_VERSION = 2;
+export const WORLD_CARD_FORMAT = 'simulation-game/world';
+
+/** 世界卡内的静态 NPC 定义；P2 只提供人物与初始关系，不实现完整自主演化。 */
+export interface WorldNpcDef {
+  id: string;
+  name: string;
+  age: number;
+  goal: string;
+  affinity?: number;
+  traits?: string[];
+  lastAction?: string;
+}
+
+/** 规范化世界卡：schemaVersion 描述协议结构，contentVersion 描述内容修订。 */
+export interface WorldModule {
+  format?: typeof WORLD_CARD_FORMAT;
+  schemaVersion: number;
+  contentVersion: number;
+  id: string;
+  name: string;
+  description: string;
+  author?: string;
+  background: string;
+  /** 成长阶段（沿用既有字段名 realms，兼容旧卡）。 */
+  realms: string[];
+  socialRanks?: string[];
+  attributes: AttributeDef[];
+  playerName: string;
+  initialAge: number;
+  initialLifespan: number;
+  initialStats: Stats;
+  traits: string[];
+  lorebook: LoreEntry[];
+  eventPool: ScenarioEvent[];
+  rankStyle?: RankStyle;
+  worldRules?: WorldRules;
+  hiddenBranches?: HiddenBranch[];
+  startingFlags?: string[];
+  allowBreakthrough?: boolean;
+  lifespanLabel?: string;
+  npcs?: WorldNpcDef[];
+  /** 依赖的世界卡 ID；首版只允许依赖内置世界或其他已注册自定义世界。 */
+  dependencies?: string[];
+  /** 仅读取旧版世界卡时识别，规范化后不再写出。 */
+  version?: 1;
+}
+
+export interface WorldSnapshot {
+  schemaVersion: number;
+  contentVersion: number;
+  source: 'builtin' | 'card';
+  scenarioId: string;
+  module?: WorldModule;
 }

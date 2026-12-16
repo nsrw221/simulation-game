@@ -4,38 +4,29 @@ import type {
   ChoiceRequirement,
   HiddenBranch,
   LoreEntry,
+  NpcEffect,
   Scenario,
   ScenarioEvent,
   Stats,
+  AttributeDef,
+  WorldModule,
+  WorldNpcDef,
+  WorldSnapshot,
   WorldRules,
   WorldInfoConfig,
   WorldState,
 } from './types.js';
 import { nextRandom } from './rng.js';
+import { defaultAttributes, defaultStatsMap, STAT_KEYS } from './attributes.js';
+import { MAX_WORLD_CARD_CHARS, validateWorldCardV2 } from './world-schema.js';
+import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from './types.js';
 
-/** 自定义世界观 / 剧情插入模块 */
-export interface WorldModule {
-  version: 1;
-  id: string;
-  name: string;
-  description: string;
-  background: string;
-  realms: string[];
-  /** 社会层级名称；省略时沿用 realms。 */
-  socialRanks?: string[];
-  playerName: string;
-  initialAge: number;
-  initialLifespan: number;
-  initialStats: Stats;
-  traits: string[];
-  lorebook: LoreEntry[];
-  eventPool: ScenarioEvent[];
-  /** 结局评级风格：古代谥号 / 道教仙神 / 西幻传奇 / 现代评级。 */
-  rankStyle?: 'ancient' | 'cultivation' | 'fantasy' | 'modern';
-  /** 世界观硬约束与隐藏分支。 */
-  worldRules?: WorldRules;
-  hiddenBranches?: HiddenBranch[];
-}
+export type { WorldModule, WorldSnapshot, AttributeDef, WorldNpcDef } from './types.js';
+export { WORLD_SCHEMA_VERSION, WORLD_CARD_FORMAT } from './types.js';
+export { MAX_WORLD_CARD_CHARS } from './world-schema.js';
+
+/** 内置世界 ID 保留；自定义世界存储与注册表不得占用。 */
+export const BUILTIN_WORLD_IDS = ['cultivation', 'urban-life', 'fantasy-adventure'] as const;
 
 const DEFAULT_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
 
@@ -117,18 +108,58 @@ export function compileWorldModule(input: WorldModule): Scenario {
   const realms = mod.realms.filter(Boolean);
   const safeRealms = realms.length >= 2 ? realms : DEFAULT_REALMS;
   const fallbackEvents = buildFallbackEvents(mod.name);
+  const attributes = mod.attributes?.length ? mod.attributes : defaultAttributes();
+  const playerStats = { ...mod.initialStats };
 
-    return {
+  return {
       id: mod.id,
       title: mod.name,
       description: mod.description || '自定义世界观剧本',
       realms: safeRealms,
       ...(mod.socialRanks?.length ? { socialRanks: mod.socialRanks } : {}),
+      attributes,
+      ...(mod.lifespanLabel ? { lifespanLabel: mod.lifespanLabel } : {}),
+      ...(mod.allowBreakthrough !== undefined ? { allowBreakthrough: mod.allowBreakthrough } : {}),
       rankStyle: mod.rankStyle,
       ...(mod.worldRules ? { worldRules: mod.worldRules } : {}),
       ...(mod.hiddenBranches ? { hiddenBranches: mod.hiddenBranches } : {}),
       world: { background: mod.background, lorebook: mod.lorebook },
+      worldCard: mod,
       createInitialState(mode, seed) {
+        const worldSnapshot: WorldSnapshot = {
+          schemaVersion: mod.schemaVersion,
+          contentVersion: mod.contentVersion,
+          source: 'card',
+          scenarioId: mod.id,
+          module: structuredClone(mod),
+        };
+        const characters: WorldState['characters'] = {
+          player: {
+            id: 'player',
+            name: mod.playerName || '无名旅人',
+            age: mod.initialAge,
+            lifespan: mod.initialLifespan,
+            realmIndex: 0,
+            stats: { ...playerStats },
+            traits: [...mod.traits],
+            memory: [`来到${mod.name}，命运就此展开。`],
+          },
+        };
+        for (const npc of mod.npcs ?? []) {
+          characters[npc.id] = {
+            id: npc.id,
+            name: npc.name,
+            age: npc.age,
+            lifespan: Math.max(mod.initialLifespan, npc.age + 1),
+            realmIndex: 0,
+            stats: { ...playerStats },
+            traits: [...(npc.traits ?? [])],
+            memory: [],
+            goal: npc.goal,
+            affinity: npc.affinity ?? 50,
+            ...(npc.lastAction ? { lastAction: npc.lastAction } : {}),
+          };
+        }
       return {
         version: 2,
         scenarioId: mod.id,
@@ -142,22 +173,12 @@ export function compileWorldModule(input: WorldModule): Scenario {
         timeUnit: 'month',
         turn: 0,
         playerId: 'player',
-        characters: {
-          player: {
-            id: 'player',
-            name: mod.playerName || '无名旅人',
-            age: mod.initialAge,
-            lifespan: mod.initialLifespan,
-            realmIndex: 0,
-            stats: { ...mod.initialStats },
-            traits: [...mod.traits],
-            memory: [`来到${mod.name}，命运就此展开。`],
-          },
-        },
-        flags: [],
+        characters,
+        flags: [...(mod.startingFlags ?? [])],
         log: [{ turn: 0, year: 1, text: mod.background.slice(0, 80) || `你踏入了${mod.name}。` }],
         timeline: [],
         society: { stability: 50, prosperity: 50 },
+        worldSnapshot,
         status: 'playing',
       };
     },
@@ -219,18 +240,51 @@ function safeId(value: unknown): string {
 
 function uniqueId(value: unknown, prefix: string, used: Set<string>): string {
   let id = safeId(value);
+  if (id && used.has(id)) throw new Error(`ID 重复：${id}`);
   let n = used.size;
   while (!id || used.has(id)) id = `${prefix}-${++n}`;
   used.add(id);
   return id;
 }
 
-/** 常用 SillyTavern 角色卡（V2/V3 JSON）、世界书 JSON 或本游戏模块 JSON。 */
+/**
+ * 导入纯 JSON 世界卡：schemaVersion 2 严格校验；旧版本世界卡与 SillyTavern
+ * 角色卡/世界书走兼容适配器，并升级为当前结构。绝不执行脚本或 HTML。
+ */
 export function importWorldJson(raw: unknown): WorldModule {
   if (!isRecord(raw)) throw new Error('JSON 根节点必须是对象');
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(raw);
+  } catch {
+    throw new Error('世界卡必须是可序列化的纯 JSON 对象');
+  }
+  if (typeof serialized !== 'string') throw new Error('世界卡必须是可序列化的纯 JSON 对象');
+  if (serialized.length > MAX_WORLD_CARD_CHARS) {
+    throw new Error(`世界卡 JSON 过大，超过上限 ${MAX_WORLD_CARD_CHARS} 字符`);
+  }
+  if (raw.schemaVersion !== undefined) {
+    if (raw.schemaVersion !== WORLD_SCHEMA_VERSION) {
+      throw new Error(`不支持的世界卡 schemaVersion：${String(raw.schemaVersion)}`);
+    }
+    const errors = validateWorldCardV2(raw);
+    if (errors.length > 0) {
+      const shown = errors.slice(0, 8).join('；');
+      const more = errors.length > 8 ? `；另有 ${errors.length - 8} 项错误` : '';
+      throw new Error(`世界卡校验失败：${shown}${more}`);
+    }
+    return importWorldCardV2(raw);
+  }
+  const looksExternal = 'spec' in raw || 'data' in raw || 'character_book' in raw || 'entries' in raw;
+  if (raw.version !== undefined && raw.version !== 1 && !looksExternal) {
+    throw new Error(`世界模块版本不受支持：${String(raw.version)}`);
+  }
+  return importLegacyWorldJson(raw);
+}
+
+function importLegacyWorldJson(raw: Record<string, unknown>): WorldModule {
   const card = isRecord(raw.data) ? raw.data : raw;
   const native = Array.isArray(raw.lorebook) || Array.isArray(raw.eventPool);
-  if (native && raw.version !== undefined && raw.version !== 1) throw new Error('世界模块版本不受支持');
   const book = isRecord(card.character_book) ? card.character_book : card;
   const entries = native ? raw.lorebook ?? [] : book.entries ?? raw.entries;
   if (!native && entries === undefined && ![card.description, card.personality, card.scenario, card.first_mes].some((v) => text(v))) {
@@ -259,11 +313,13 @@ export function importWorldJson(raw: unknown): WorldModule {
   const hiddenBranches = native ? importHiddenBranches(raw.hiddenBranches) : undefined;
 
   return {
-    version: 1,
+    format: WORLD_CARD_FORMAT,
+    schemaVersion: WORLD_SCHEMA_VERSION,
+    contentVersion: 1,
     id: id && id !== 'cultivation' ? id : newWorldId(),
     name,
     description: native ? text(raw.description, 500) : description.slice(0, 120),
-    background: native ? text(raw.background) : background.slice(0, 8000) || `${name}的世界`,
+    background: native ? (text(raw.background) || `${name}的世界`) : background.slice(0, 8000) || `${name}的世界`,
     realms: native && realms.length >= 2 ? realms : [...DEFAULT_REALMS],
     ...(native && socialRanks.length >= 2 ? { socialRanks } : {}),
     playerName: native && text(raw.playerName, 80) || '无名旅人',
@@ -271,6 +327,7 @@ export function importWorldJson(raw: unknown): WorldModule {
     initialLifespan: Math.max(age + 1, numberIn(raw.initialLifespan, 1, 100000, 80)),
     initialStats: stats,
     traits: traits === undefined ? ['初入世界'] : splitList(traits),
+    attributes: defaultAttributes(),
     lorebook,
     ...(rankStyle ? { rankStyle } : {}),
     ...(worldRules ? { worldRules } : {}),
@@ -288,6 +345,125 @@ export function importWorldJson(raw: unknown): WorldModule {
         }]
       : [],
   };
+}
+
+function importWorldCardV2(raw: Record<string, unknown>): WorldModule {
+  const realms = (raw.realms as unknown[]).map((value) => text(value, 60)).filter(Boolean);
+  const socialRanks = Array.isArray(raw.socialRanks)
+    ? raw.socialRanks.map((value) => text(value, 60)).filter(Boolean) : [];
+  const attributes: AttributeDef[] = (raw.attributes as unknown[]).filter(isRecord).map((item) => ({
+    key: item.key as AttributeDef['key'],
+    label: text(item.label, 40),
+    ...(text(item.description, 160) ? { description: text(item.description, 160) } : {}),
+  }));
+  const initialStats: Stats = { ...defaultStatsMap() };
+  const rawStats = isRecord(raw.initialStats) ? raw.initialStats : {};
+  for (const key of STAT_KEYS) {
+    if (rawStats[key] !== undefined) initialStats[key] = numberIn(rawStats[key], 0, 100, initialStats[key]);
+  }
+  const traits = splitList(raw.traits);
+  const lorebook = importLoreEntries(raw.lorebook);
+  const eventPool = importEvents(raw.eventPool, realms.length);
+  const worldRules = raw.worldRules !== undefined ? importWorldRules(raw.worldRules) : undefined;
+  const hiddenBranches = raw.hiddenBranches !== undefined ? importHiddenBranches(raw.hiddenBranches) : undefined;
+  const npcs = importNpcs(raw.npcs);
+  const startingFlags = Array.isArray(raw.startingFlags) ? splitList(raw.startingFlags) : [];
+  const dependencies = Array.isArray(raw.dependencies) ? splitList(raw.dependencies).slice(0, 10) : [];
+  const author = text(raw.author, 100);
+  const lifespanLabel = text(raw.lifespanLabel, 20);
+  const rankStyle = ['ancient', 'cultivation', 'fantasy', 'modern'].includes(String(raw.rankStyle))
+    ? (String(raw.rankStyle) as WorldModule['rankStyle']) : undefined;
+  return {
+    format: WORLD_CARD_FORMAT,
+    schemaVersion: WORLD_SCHEMA_VERSION,
+    contentVersion: Number(raw.contentVersion),
+    id: String(raw.id),
+    name: text(raw.name, 100),
+    description: text(raw.description, 500),
+    ...(author ? { author } : {}),
+    background: text(raw.background, 8000),
+    realms,
+    ...(socialRanks.length >= 2 ? { socialRanks } : {}),
+    attributes,
+    playerName: text(raw.playerName, 80) || '无名旅人',
+    initialAge: numberIn(raw.initialAge, 0, 100000, 16),
+    initialLifespan: numberIn(raw.initialLifespan, 1, 1000000, 80),
+    initialStats,
+    traits,
+    lorebook,
+    eventPool,
+    ...(rankStyle ? { rankStyle } : {}),
+    ...(worldRules ? { worldRules } : {}),
+    ...(hiddenBranches ? { hiddenBranches } : {}),
+    ...(startingFlags.length ? { startingFlags } : {}),
+    ...(raw.allowBreakthrough === true || raw.allowBreakthrough === false
+      ? { allowBreakthrough: raw.allowBreakthrough } : {}),
+    ...(lifespanLabel ? { lifespanLabel } : {}),
+    ...(npcs.length ? { npcs } : {}),
+    ...(dependencies.length ? { dependencies } : {}),
+  };
+}
+
+function importNpcs(raw: unknown): WorldNpcDef[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRecord).map((item) => ({
+    id: String(item.id),
+    name: text(item.name, 100),
+    age: numberIn(item.age, 0, 100000, 20),
+    goal: text(item.goal, 300),
+    ...(item.affinity !== undefined ? { affinity: numberIn(item.affinity, 0, 100, 50) } : {}),
+    ...(Array.isArray(item.traits) ? { traits: splitList(item.traits) } : {}),
+    ...(text(item.lastAction, 300) ? { lastAction: text(item.lastAction, 300) } : {}),
+  }));
+}
+
+/** 从当前 Scenario 生成可序列化快照；旧存档/内置剧本没有卡时使用 builtin 降级。 */
+export function snapshotForScenario(scenario: Scenario): WorldSnapshot {
+  if (scenario.worldCard) {
+    return {
+      schemaVersion: scenario.worldCard.schemaVersion,
+      contentVersion: scenario.worldCard.contentVersion,
+      source: 'card',
+      scenarioId: scenario.id,
+      module: structuredClone(scenario.worldCard),
+    };
+  }
+  return {
+    schemaVersion: WORLD_SCHEMA_VERSION,
+    contentVersion: 1,
+    source: 'builtin',
+    scenarioId: scenario.id,
+  };
+}
+
+/** 存档中的快照必须能重新通过同一套世界卡校验；无效快照返回 undefined。 */
+export function decodeWorldSnapshot(raw: unknown): WorldSnapshot | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (raw.schemaVersion !== WORLD_SCHEMA_VERSION) return undefined;
+  if (!Number.isInteger(raw.contentVersion) || (raw.contentVersion as number) < 1) return undefined;
+  if (raw.source !== 'builtin' && raw.source !== 'card') return undefined;
+  if (!safeId(raw.scenarioId)) return undefined;
+  const scenarioId = String(raw.scenarioId);
+  const contentVersion = Number(raw.contentVersion);
+  if (raw.source === 'builtin') {
+    return { schemaVersion: WORLD_SCHEMA_VERSION, contentVersion, source: 'builtin', scenarioId };
+  }
+  if (!isRecord(raw.module)) return undefined;
+  try {
+    const module = importWorldJson(raw.module);
+    if (module.id !== scenarioId || module.schemaVersion !== raw.schemaVersion || module.contentVersion !== contentVersion) {
+      return undefined;
+    }
+    return {
+      schemaVersion: module.schemaVersion,
+      contentVersion: module.contentVersion,
+      source: 'card',
+      scenarioId,
+      module,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 function importLoreEntries(rawEntries: unknown): LoreEntry[] {
@@ -346,6 +522,25 @@ function importEffect(input: unknown): ChoiceEffect {
     }
     effect.society = society;
   }
+  if (typeof input.setStage === 'number' && Number.isFinite(input.setStage)) {
+    effect.setStage = numberIn(input.setStage, 0, 99, 0);
+  }
+  if (Array.isArray(input.npcEffects)) {
+    const npcEffects: NpcEffect[] = [];
+    for (const item of input.npcEffects.slice(0, 6)) {
+      if (!isRecord(item)) continue;
+      const npcId = text(item.npcId, 100);
+      if (!npcId) continue;
+      const npcEffect: NpcEffect = { npcId };
+      if (typeof item.affinity === 'number' && Number.isFinite(item.affinity)) {
+        npcEffect.affinity = numberIn(item.affinity, -20, 20, 0);
+      }
+      if (text(item.memory, 120)) npcEffect.memory = text(item.memory, 120);
+      if (text(item.lastAction, 120)) npcEffect.lastAction = text(item.lastAction, 120);
+      npcEffects.push(npcEffect);
+    }
+    effect.npcEffects = npcEffects;
+  }
   return effect;
 }
 
@@ -383,10 +578,13 @@ function importWorldRules(raw: unknown): WorldRules | undefined {
   if (!isRecord(raw)) return undefined;
   const taboo = splitList(raw.taboo).map((t) => t.slice(0, 300)).slice(0, 30);
   const constraints: WorldRules['constraints'] = [];
+  const constraintIds = new Set<string>();
   if (Array.isArray(raw.constraints)) {
     for (const item of raw.constraints.slice(0, 40)) {
       if (!isRecord(item)) continue;
       const id = text(item.id, 80) || `rule-${constraints.length + 1}`;
+      if (constraintIds.has(id)) throw new Error(`铁律 ID 重复：${id}`);
+      constraintIds.add(id);
       const description = text(item.description, 200);
       const message = text(item.message, 300);
       if (!description || !message) continue;
@@ -406,9 +604,12 @@ function importWorldRules(raw: unknown): WorldRules | undefined {
 function importHiddenBranches(raw: unknown): HiddenBranch[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out: HiddenBranch[] = [];
+  const branchIds = new Set<string>();
   for (const item of raw.slice(0, 60)) {
     if (!isRecord(item)) continue;
     const id = text(item.id, 80) || `branch-${out.length + 1}`;
+    if (branchIds.has(id)) throw new Error(`隐藏分支 ID 重复：${id}`);
+    branchIds.add(id);
     const title = text(item.title, 120);
     const narration = text(item.narration, 800);
     if (!title || !narration) continue;
@@ -455,6 +656,12 @@ function importEvents(pool: unknown, realmCount: number): ScenarioEvent[] {
     };
     if (raw.minRealm != null) event.minRealm = numberIn(raw.minRealm, 0, realmCount - 1, 0);
     if (text(raw.requiredFlag)) event.requiredFlag = text(raw.requiredFlag, 40);
+    if (text(raw.excludedFlag)) event.excludedFlag = text(raw.excludedFlag, 40);
+    if (raw.once === true) event.once = true;
+    if (raw.requirement !== undefined) {
+      const requirement = importRequirement(raw.requirement);
+      if (requirement) event.requirement = requirement;
+    }
     return event;
   });
 }

@@ -4,8 +4,9 @@ import {
   loadGameResult, saveGame,
 } from './engine.js';
 import { adjudicateAction } from './free-action.js';
+import { snapshotForScenario } from './world-module.js';
 import type { KeyValueStorage, StorageReadStatus, StorageWriteResult } from './storage.js';
-import type { ActionRecord, AutoTurnResult, GameMode, Scenario, WorldState } from './types.js';
+import type { ActionRecord, AutoTurnResult, GameMode, Scenario, WorldSnapshot, WorldState } from './types.js';
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
 
@@ -27,7 +28,7 @@ export interface SessionSnapshot {
 export interface GameSessionDeps {
   storage: KeyValueStorage;
   saveKey: string;
-  resolveScenario: (worldId: string) => Scenario;
+  resolveScenario: (worldId: string, snapshot?: WorldSnapshot) => Scenario;
   initialWorldId: string;
   createDriver: (mode: GameMode) => ModeDriver;
   /** 单局状态写入后触发，用于局外奖励等联动；不应在这里修改单局状态。 */
@@ -52,12 +53,17 @@ export class GameSession {
 
   constructor(private readonly deps: GameSessionDeps) {
     const restored = loadGameResult(deps.storage, deps.saveKey);
-    this.state = restored.value;
     this.loadStatus = restored.status;
     this.warning = restored.error ?? '';
-    this.scenario = restored.value
-      ? deps.resolveScenario(restored.value.scenarioId)
-      : deps.resolveScenario(deps.initialWorldId);
+    if (restored.value) {
+      this.scenario = deps.resolveScenario(restored.value.scenarioId, restored.value.worldSnapshot);
+      this.state = restored.value.worldSnapshot
+        ? restored.value
+        : { ...restored.value, worldSnapshot: snapshotForScenario(this.scenario) };
+    } else {
+      this.scenario = deps.resolveScenario(deps.initialWorldId);
+      this.state = null;
+    }
   }
 
   getSnapshot(): SessionSnapshot {

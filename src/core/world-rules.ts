@@ -111,7 +111,7 @@ export function checkHiddenEnding(state: WorldState, scenario: Scenario): string
   return `【${branch.title}】${branch.narration}`;
 }
 
-export function applyHiddenBranch(state: WorldState, branch: HiddenBranch): { news: string[] } {
+export function applyHiddenBranch(state: WorldState, branch: HiddenBranch, scenario?: Scenario): { news: string[] } {
   const player = state.characters[state.playerId];
   if (!state.flags.includes(`secret:${branch.id}`)) state.flags.push(`secret:${branch.id}`);
   if (branch.reward.stats) {
@@ -124,5 +124,17 @@ export function applyHiddenBranch(state: WorldState, branch: HiddenBranch): { ne
   for (const f of branch.reward.setFlags ?? []) if (!state.flags.includes(f)) state.flags.push(f);
   if (branch.reward.addMemory) player.memory.push(`第${state.year}年：${branch.reward.addMemory}`);
   if (branch.reward.lifespan) player.lifespan = Math.max(1, player.lifespan + branch.reward.lifespan);
+  for (const npcEffect of branch.reward.npcEffects ?? []) {
+    const npc = state.characters[npcEffect.npcId];
+    if (!npc || npc.id === player.id) continue;
+    if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
+      npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
+    }
+    if (npcEffect.memory) npc.memory.push(`第${state.year}年：${npcEffect.memory}`);
+    if (npcEffect.lastAction) npc.lastAction = npcEffect.lastAction;
+  }
+  if (scenario && typeof branch.reward.setStage === 'number' && Number.isFinite(branch.reward.setStage)) {
+    player.realmIndex = Math.max(0, Math.min(scenario.realms.length - 1, Math.round(branch.reward.setStage)));
+  }
   return { news: [`隐藏机缘「${branch.title}」已解锁：${branch.reward.addMemory ?? '命运轨迹悄然改变'}`] };
 }

@@ -6,6 +6,8 @@ import {
   formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
 } from './time.js';
 import { createRandomId } from './talents.js';
+import { attributeLabel, lifespanLabel } from './attributes.js';
+import { snapshotForScenario } from './world-module.js';
 import {
   applyHiddenBranch, applyRulesToChoice, checkRequirement, matchHiddenBranch,
 } from './world-rules.js';
@@ -21,12 +23,13 @@ export function createGame(
   seed = Date.now() >>> 0,
 ): WorldState {
   const state = scenario.createInitialState(mode, seed);
-  return { ...state, runId: state.runId ?? createRandomId('run') };
+  return {
+    ...state,
+    runId: state.runId ?? createRandomId('run'),
+    worldSnapshot: state.worldSnapshot ?? snapshotForScenario(scenario),
+  };
 }
 
-const STAT_LABELS: Record<keyof Stats | 'lifespan', string> = {
-  health: '气血', spirit: '灵力', comprehension: '悟性', mindset: '心性', lifespan: '寿元',
-};
 const statKeys = ['health', 'spirit', 'comprehension', 'mindset'] as const;
 
 function dateLabel(state: WorldState): string {
@@ -34,16 +37,20 @@ function dateLabel(state: WorldState): string {
 }
 
 /** 比较本次推进的净变化，涵盖事件、同行者援助、突破和数值上限。 */
-function changes(before: Character, after: Character): StatDelta[] {
+function changes(before: Character, after: Character, scenario: Scenario): StatDelta[] {
   const deltas: StatDelta[] = [];
-  for (const key of [...statKeys, 'lifespan'] as const) {
-    const delta = key === 'lifespan' ? after.lifespan - before.lifespan : after.stats[key] - before.stats[key];
-    if (delta) deltas.push({ key, label: STAT_LABELS[key], delta });
+  for (const key of statKeys) {
+    const delta = after.stats[key] - before.stats[key];
+    if (delta) deltas.push({ key, label: attributeLabel(scenario, key), delta });
   }
+  const lifespanDelta = after.lifespan - before.lifespan;
+  if (lifespanDelta) deltas.push({ key: 'lifespan', label: lifespanLabel(scenario), delta: lifespanDelta });
+  const stageDelta = after.realmIndex - before.realmIndex;
+  if (stageDelta) deltas.push({ key: 'stage', label: '成长阶段', delta: stageDelta });
   return deltas;
 }
 
-function applyEffects(state: WorldState, effect: ChoiceEffect): void {
+function applyEffects(state: WorldState, effect: ChoiceEffect, scenario: Scenario): void {
   const player = state.characters[state.playerId];
   for (const key of statKeys) {
     const delta = effect.stats?.[key];
@@ -51,6 +58,9 @@ function applyEffects(state: WorldState, effect: ChoiceEffect): void {
   }
   if (effect.lifespan && Number.isFinite(effect.lifespan)) {
     player.lifespan = Math.max(1, Math.round(player.lifespan + effect.lifespan));
+  }
+  if (typeof effect.setStage === 'number' && Number.isFinite(effect.setStage)) {
+    player.realmIndex = Math.max(0, Math.min(scenario.realms.length - 1, Math.round(effect.setStage)));
   }
   if (effect.setFlag && !state.flags.includes(effect.setFlag)) state.flags.push(effect.setFlag);
   for (const flag of effect.setFlags ?? []) if (!state.flags.includes(flag)) state.flags.push(flag);
@@ -154,7 +164,7 @@ function settleYear(
   if (rolledYear) {
     player.age++;
   }
-  applyEffects(state, result.effect);
+  applyEffects(state, result.effect, scenario);
   const social = applySocialImpact(state, scenario, result.effect.society);
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);
@@ -170,7 +180,7 @@ function settleYear(
     // 隐藏分支：满足线索/境界/属性条件时自动解锁，可能直接迎来隐藏结局。
     const branch = matchHiddenBranch(state, scenario);
     if (branch) {
-      const applied = applyHiddenBranch(state, branch);
+      const applied = applyHiddenBranch(state, branch, scenario);
       secret = branch.title;
       news.push(...applied.news);
       if (branch.reward.society) {
@@ -186,7 +196,7 @@ function settleYear(
     if (unlocked) secret = unlocked.title;
   }
   const { title, narration, eventId } = result;
-  const deltas = changes(current.characters[current.playerId], player);
+  const deltas = changes(current.characters[current.playerId], player, scenario);
   state.timeline.push({
     year: state.year, month: state.month, week: state.week, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
@@ -205,7 +215,7 @@ export function checkEnding(state: WorldState, scenario: Scenario): void {
     (b) => b.ending === 'immediate' && checkRequirement(state, b.requirement).ok,
   );
   if (hidden) {
-    if (!state.flags.includes(`secret:${hidden.id}`)) applyHiddenBranch(state, hidden);
+    if (!state.flags.includes(`secret:${hidden.id}`)) applyHiddenBranch(state, hidden, scenario);
     state.ending = `【${hidden.title}】${hidden.narration}`;
   } else if (player.stats.health <= 0) {
     state.ending = `【陨落】${dateLabel(state)}，${player.name} 气血耗尽，旅途终止。`;
@@ -220,7 +230,7 @@ export function checkEnding(state: WorldState, scenario: Scenario): void {
   delete state.pending;
   // 结算前解锁仍可触发的普通隐藏分支（如抵达至高境界触发的专属称号）。
   const branch = matchHiddenBranch(state, scenario);
-  if (branch) applyHiddenBranch(state, branch);
+  if (branch) applyHiddenBranch(state, branch, scenario);
   state.endingRank = evaluateEnding(state, scenario);
 }
 
@@ -247,6 +257,7 @@ export function attemptBreakthrough(
   scenario: Scenario,
 ): { state: WorldState; success: boolean } {
   if (current.status === 'ended') throw new Error('Game already ended');
+  if (scenario.allowBreakthrough === false) throw new Error('当前世界不支持突破。');
   const player = current.characters[current.playerId];
   if (player.realmIndex >= scenario.realms.length - 1) throw new Error('Already at the highest realm');
   if (player.stats.spirit < 30) return { state: current, success: false };

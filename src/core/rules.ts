@@ -31,6 +31,9 @@ export function sanitizeEffect(raw: unknown): ChoiceEffect {
   if (Array.isArray(raw.setFlags)) {
     effect.setFlags = raw.setFlags.filter((f): f is string => typeof f === 'string' && f.length <= 40).slice(0, 8);
   }
+  if (typeof raw.setStage === 'number' && Number.isFinite(raw.setStage)) {
+    effect.setStage = Math.max(0, Math.min(99, Math.round(raw.setStage)));
+  }
   if (isRecord(raw.society)) {
     const society: Partial<SocietyMetrics> = {};
     for (const key of ['stability', 'prosperity'] as const) {
