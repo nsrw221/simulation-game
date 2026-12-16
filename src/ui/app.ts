@@ -11,13 +11,16 @@ import {
 import {
   applyLoadoutToState,
   claimReward,
+  deleteMeta,
   emptyMeta,
-  generatePendingReward,
-  loadMeta,
+  ensurePendingReward,
+  getCurrentPendingReward,
+  isRewardClaimed,
   loadMetaResult,
   saveMeta,
   type MetaProgress,
 } from '../core/meta.js';
+import type { StorageReadResult, StorageReadStatus, StorageWriteResult } from '../core/storage.js';
 import { TALENT_CATEGORIES, getTalentDef, type TalentScope } from '../core/talents.js';
 import { RARITY_NAMES, SLOT_NAMES, getEquipmentDef } from '../core/equipment.js';
 import { mountMetaPanel } from './meta-panel.js';
@@ -66,6 +69,7 @@ export function mountApp(root: HTMLElement): void {
   const restoredMeta = loadMetaResult(localStorage);
   let meta: MetaProgress = restoredMeta.value ?? emptyMeta();
   let metaWarning = restoredMeta.error ?? '';
+  let metaStorageStatus: StorageReadStatus = restoredMeta.status;
 
   let speed = 1;
   let timerId: number | undefined;
@@ -90,23 +94,44 @@ export function mountApp(root: HTMLElement): void {
     return resolveRankStyle(session.getScenario()) as TalentScope;
   }
 
-  function commitMeta(next: MetaProgress): void {
-    meta = next;
+  function commitMeta(next: MetaProgress): StorageWriteResult {
     const saved = saveMeta(localStorage, next);
-    metaWarning = saved.ok ? '' : (saved.error ?? '局外成长写入失败');
+    if (saved.ok) {
+      meta = next;
+      metaStorageStatus = 'ok';
+      metaWarning = '';
+    } else {
+      metaWarning = saved.error ?? '局外成长写入失败';
+    }
+    return saved;
   }
 
-  /** 每局结束自动生成一次待领取奖励（读档刷新不重抽）。 */
-  function ensurePendingReward(target: WorldState | null): void {
-    if (!target || target.status !== 'ended' || !target.endingRank) return;
-    const runKey = `${target.scenarioId}:${target.seed}:${target.turn}:${target.mode}`;
-    if (meta.claimedRunKeys?.includes(runKey)) return;
-    if (meta.pendingReward?.runKey === runKey) return;
+  function reloadMetaFromStorage(): StorageReadResult<MetaProgress> {
+    const loaded = loadMetaResult(localStorage);
+    metaStorageStatus = loaded.status;
+    meta = loaded.value ?? emptyMeta();
+    metaWarning = loaded.error ?? '';
+    return loaded;
+  }
+
+  /** 结局奖励先写 meta 队列；失败时由调用方阻止本局状态提交。 */
+  function prepareEndingReward(target: WorldState | null): StorageWriteResult {
+    if (!target || target.status !== 'ended' || !target.endingRank) return { ok: true };
+    if (!target.runId) return { ok: false, error: '结局缺少稳定 runId，无法记录奖励。' };
+    if (metaStorageStatus === 'corrupted') {
+      return { ok: false, error: '局外档案损坏，请先重置局外档案。' };
+    }
+    const hadPending = getCurrentPendingReward(meta) !== undefined;
     try {
-      commitMeta({ ...meta, pendingReward: generatePendingReward(target.endingRank.rank, scopeForScenario(), runKey) });
-      rewardSelection = [];
+      const ensured = ensurePendingReward(meta, target.endingRank.rank, scopeForScenario(), target.runId);
+      if (!ensured.created) return { ok: true };
+      const saved = commitMeta(ensured.meta);
+      if (saved.ok && !hadPending) rewardSelection = [];
+      return saved;
     } catch (error) {
-      metaWarning = error instanceof Error ? error.message : '奖励生成失败，当前单局存档不受影响。';
+      const message = error instanceof Error ? error.message : '奖励生成失败，当前单局存档不受影响。';
+      metaWarning = message;
+      return { ok: false, error: message };
     }
   }
 
@@ -136,7 +161,9 @@ export function mountApp(root: HTMLElement): void {
     scenario = next.scenario;
     busy = next.activity === 'turn' || next.activity === 'action';
     autoBusy = next.activity === 'auto';
-    if (next.state?.status === 'ended') ensurePendingReward(next.state);
+    if (next.state?.status === 'ended' && metaStorageStatus !== 'corrupted') {
+      prepareEndingReward(next.state);
+    }
     render();
     scheduleAuto();
   }
@@ -147,9 +174,7 @@ export function mountApp(root: HTMLElement): void {
     resolveScenario,
     initialWorldId,
     createDriver: getDriver,
-    onStateCommitted: (next) => {
-      if (next?.status === 'ended') ensurePendingReward(next);
-    },
+    onBeforeEndingCommit: (ended) => prepareEndingReward(ended),
   });
   snapshot = session.getSnapshot();
   state = snapshot.state;
@@ -160,20 +185,45 @@ export function mountApp(root: HTMLElement): void {
   session.subscribe(applySnapshot);
 
   function start(mode: GameMode, autoPlay = false): void {
-    meta = loadMeta(localStorage);
+    if (snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted') {
+      render();
+      return;
+    }
+    const loaded = loadMetaResult(localStorage);
+    metaStorageStatus = loaded.status;
+    if (loaded.status === 'corrupted') {
+      meta = emptyMeta();
+      metaWarning = loaded.error ?? '局外档案损坏，请重置局外档案。';
+      render();
+      return;
+    }
+    meta = loaded.value ?? emptyMeta();
+    metaWarning = loaded.error ?? '';
     actionDraft = '';
     void session.start(mode, autoPlay, (next) =>
       applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta));
+  }
+
+  function storageWarningHtml(warningText: string): string {
+    if (!warningText) return '';
+    const buttons: string[] = [];
+    if (snapshot.loadStatus === 'corrupted') {
+      buttons.push('<button class="btn" data-action="reset-corrupted-save">重置损坏存档</button>');
+    }
+    if (metaStorageStatus === 'corrupted') {
+      buttons.push('<button class="btn" data-action="reset-corrupted-meta">重置局外档案</button>');
+    }
+    return `<div class="panel storage-warning" role="alert">${esc(warningText)}${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}</div>`;
   }
 
   function render(): void {
     if (showMeta) {
       clearTimer();
       mountMetaPanel(root, scopeForScenario(), () => {
-        meta = loadMeta(localStorage);
+        reloadMetaFromStorage();
         showMeta = false;
         refreshUi();
-      });
+      }, { initialMeta: meta, commitMeta });
       return;
     }
     if (showWorlds) {
@@ -186,11 +236,13 @@ export function mountApp(root: HTMLElement): void {
       });
       return;
     }
-    const warning = [snapshot.warning, metaWarning].filter(Boolean).join(' ');
+    const warning = [...new Set([snapshot.warning, metaWarning].filter((text): text is string => Boolean(text)))].join(' ');
+    const storageBlocked = snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted';
+    const metaBlocked = metaStorageStatus === 'corrupted';
     if (!state) {
       root.innerHTML = `
         <div class="wrap">
-          ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
+          ${storageWarningHtml(warning)}
           <h1>${esc(scenario.title)}</h1>
           <div class="sub">规则为基石，双模式驱动的文字人生模拟器</div>
           <div class="panel">
@@ -205,11 +257,11 @@ export function mountApp(root: HTMLElement): void {
             <div class="sub" style="margin:6px 0 0">当前：每次行动推进${TIME_UNIT_COSTS[selectedTimeUnit]}</div>
           </div>
           <div class="mode-grid">
-            <button class="mode-card" data-action="start-local">
+            <button class="mode-card" data-action="start-local" ${storageBlocked ? 'disabled' : ''}>
               <strong>本地随机模式（免 Key）</strong>
               <span>从手写事件池中加权抽取剧情，每回合亲自抉择，规则结算。</span>
             </button>
-            <button class="mode-card" data-action="start-api">
+            <button class="mode-card" data-action="start-api" ${storageBlocked ? 'disabled' : ''}>
               <strong>API 驱动模式</strong>
               <span>由大模型按当前属性与世界状态生成剧情，服务异常时自动回退本地事件。</span>
             </button>
@@ -217,14 +269,14 @@ export function mountApp(root: HTMLElement): void {
               <strong>看海模式 · 岁月自动流转</strong>
               <span>无需逐回合点选，剧情与属性变化按所选节奏自动浮现，静观一生起落。</span>
               <div class="row">
-                <button class="btn primary" data-action="start-auto-local">本地看海</button>
-                <button class="btn" data-action="start-auto-api">API 看海</button>
+                <button class="btn primary" data-action="start-auto-local" ${storageBlocked ? 'disabled' : ''}>本地看海</button>
+                <button class="btn" data-action="start-auto-api" ${storageBlocked ? 'disabled' : ''}>API 看海</button>
               </div>
             </div>
           </div>
           <div class="row">
             <button class="btn primary" data-action="worlds">世界观 / 剧情模块</button>
-            <button class="btn" data-action="inventory">天赋与装备</button>
+            <button class="btn" data-action="inventory" ${metaBlocked ? 'disabled' : ''}>天赋与装备</button>
             <button class="btn" data-action="settings">API 设置</button>
           </div>
         </div>`;
@@ -328,7 +380,7 @@ export function mountApp(root: HTMLElement): void {
       const canBreak = state.status === 'playing' && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
       root.innerHTML = `
         <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
-          ${warning ? `<div class="panel storage-warning" role="alert">${esc(warning)}</div>` : ''}
+          ${storageWarningHtml(warning)}
           ${headerHtml}
           ${scene}
           ${!state.autoPlay ? renderHistory(state) : ''}
@@ -342,7 +394,7 @@ export function mountApp(root: HTMLElement): void {
               <div class="more-body">
                 ${state.status === 'playing' ? `<button class="btn" data-action="toggle-mode">${state.autoPlay ? '回到手动抉择' : '切换看海模式'}</button>` : ''}
                 <button class="btn" data-action="restart">重开一局</button>
-                <button class="btn" data-action="inventory">天赋与装备</button>
+                <button class="btn" data-action="inventory" ${metaBlocked ? 'disabled' : ''}>天赋与装备</button>
                 <button class="btn" data-action="settings">API 设置</button>
               </div>
             </details>
@@ -354,6 +406,26 @@ export function mountApp(root: HTMLElement): void {
     root.querySelector('[data-action="start-api"]')?.addEventListener('click', () => start('api'));
     root.querySelector('[data-action="start-auto-local"]')?.addEventListener('click', () => start('local', true));
     root.querySelector('[data-action="start-auto-api"]')?.addEventListener('click', () => start('api', true));
+    root.querySelector('[data-action="reset-corrupted-save"]')?.addEventListener('click', () => {
+      clearTimer();
+      const removed = session.restart();
+      if (!removed.ok) window.alert(removed.error ?? '重置损坏存档失败');
+      render();
+    });
+    root.querySelector('[data-action="reset-corrupted-meta"]')?.addEventListener('click', () => {
+      const removed = deleteMeta(localStorage);
+      if (!removed.ok) {
+        metaWarning = removed.error ?? '重置局外档案失败';
+        render();
+        return;
+      }
+      meta = emptyMeta();
+      metaStorageStatus = 'empty';
+      metaWarning = '';
+      rewardSelection = [];
+      if (state?.status === 'ended') prepareEndingReward(state);
+      render();
+    });
     root.querySelectorAll<HTMLButtonElement>('[data-action="set-time-unit"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const unit = btn.dataset.unit as TimeUnit;
@@ -422,7 +494,7 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelectorAll<HTMLInputElement>('[data-reward-id]').forEach((el) => {
       el.addEventListener('change', () => {
-        const pending = meta.pendingReward;
+        const pending = getCurrentPendingReward(meta);
         if (!pending) return;
         const id = el.dataset.rewardId!;
         if (el.checked) {
@@ -436,14 +508,21 @@ export function mountApp(root: HTMLElement): void {
       });
     });
     root.querySelector('[data-action="claim-reward"]')?.addEventListener('click', () => {
-      if (!meta.pendingReward) return;
+      const pending = getCurrentPendingReward(meta);
+      if (!pending) return;
+      if (isRewardClaimed(meta, pending.runId)) {
+        rewardSelection = [];
+        render();
+        return;
+      }
       try {
-        const runKey = meta.pendingReward.runKey;
-        const claimed = claimReward(meta, rewardSelection);
-        commitMeta({
-          ...claimed,
-          claimedRunKeys: [...(meta.claimedRunKeys ?? []).filter((k) => k !== runKey), runKey].slice(-100),
-        });
+        const claimed = claimReward(meta, rewardSelection, pending.runId);
+        const saved = commitMeta(claimed);
+        if (!saved.ok) {
+          window.alert(saved.error ?? '奖励保存失败，请重试。');
+          render();
+          return;
+        }
         rewardSelection = [];
         render();
       } catch (err) {
@@ -550,12 +629,14 @@ export function mountApp(root: HTMLElement): void {
         <div class="ending-society">天下局势：秩序 ${society.stability} · 民生 ${society.prosperity}</div>
         ${rank ? `<div class="ending-reason">评定：${esc(rank.reason)}</div>` : ''}
       </div>
-      ${renderRewardPanel()}`;
+      ${renderRewardPanel(currentState)}`;
   }
 
-  function renderRewardPanel(): string {
-    const pending = meta.pendingReward;
+  function renderRewardPanel(currentState: WorldState): string {
+    const pending = getCurrentPendingReward(meta);
     if (!pending) return '';
+    const queuedCount = meta.pendingRewards?.length ?? 0;
+    const extraRewards = Math.max(0, queuedCount - 1);
     const candidates = pending.candidateIds
       .map((id) => getTalentDef(id))
       .filter((d): d is NonNullable<typeof d> => Boolean(d));
@@ -564,8 +645,8 @@ export function mountApp(root: HTMLElement): void {
     return `
       <div class="panel reward-panel">
         <div class="meta">
-          <strong>本局机缘 · ${esc(pending.rank)} 级</strong>
-          <span class="badge">${candidates.length} 选 ${pending.pickCount}</span>
+          <strong>${pending.runId === currentState.runId ? '本局机缘' : '往期未领机缘'} · ${esc(pending.rank)} 级</strong>
+          <span class="badge">${candidates.length} 选 ${pending.pickCount}${extraRewards > 0 ? ` · 另有 ${extraRewards} 份` : ''}</span>
         </div>
         <div class="sub" style="margin:8px 0">从下列天赋中选出 ${pending.pickCount} 个带入局外仓库（已选 ${rewardSelection.length}/${pending.pickCount}）</div>
         <div class="reward-list">

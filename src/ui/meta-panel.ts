@@ -15,12 +15,14 @@ import {
   toggleLoadoutTalent,
   type MetaProgress,
 } from '../core/meta.js';
+import type { StorageWriteResult } from '../core/storage.js';
 import {
   TALENT_CATEGORIES,
   checkSynthesis,
   effectiveTalentStats,
   getTalentDef,
   synthesizeTalents,
+  synthesisFailureStardust,
   type TalentInstance,
   type TalentScope,
 } from '../core/talents.js';
@@ -45,8 +47,20 @@ function starsText(stars: number): string {
   return '★'.repeat(stars) + '☆'.repeat(Math.max(0, 5 - stars));
 }
 
-export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: () => void): void {
-  let meta: MetaProgress = loadMeta(localStorage);
+export interface MetaPanelOptions {
+  initialMeta?: MetaProgress;
+  /** 由应用层统一提交，返回明确成功/失败；失败时面板不得静默更新内存状态。 */
+  commitMeta?: (next: MetaProgress) => StorageWriteResult;
+}
+
+export function mountMetaPanel(
+  root: HTMLElement,
+  scope: TalentScope,
+  onExit: () => void,
+  options: MetaPanelOptions = {},
+): void {
+  let meta: MetaProgress = options.initialMeta ?? loadMeta(localStorage);
+  const commit = options.commitMeta ?? ((next: MetaProgress) => saveMeta(localStorage, next));
   let synthSelected: string[] = [];
   let notice = '';
 
@@ -67,10 +81,11 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
       const da = getTalentDef(a.defId);
       const db = getTalentDef(b.defId);
       if (check.ok) {
+        const failureStardust = synthesisFailureStardust(a.stars);
         synthHtml = `
           <p class="sub">${esc(da?.name ?? '')} + ${esc(db?.name ?? '')} → 同类（${esc(TALENT_CATEGORIES[check.category!])}）★${check.nextStars} 天赋</p>
           <p class="synth-rate">成功率 <b>${Math.round((check.rate ?? 0) * 100)}%</b></p>
-          <p class="synth-warn">⚠ 失败时主天赋与材料天赋将全部消失，化为星尘。</p>`;
+          <p class="synth-warn">⚠ 将消耗「${esc(da?.name ?? '')}」与「${esc(db?.name ?? '')}」两颗天赋；失败时全部消失，获得 ${failureStardust} 星尘。</p>`;
       } else {
         synthHtml = `<p class="sub">无法合成：${esc(check.reason ?? '')}</p>`;
       }
@@ -145,7 +160,12 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
       </div>`;
 
     root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      saveMeta(localStorage, meta);
+      const saved = commit(meta);
+      if (!saved.ok) {
+        notice = saved.error ?? '保存失败，请重试。';
+        render();
+        return;
+      }
       onExit();
     });
     root.querySelector('[data-action="clear-synth"]')?.addEventListener('click', () => {
@@ -160,16 +180,25 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
       if (!a || !b) return;
       const check = checkSynthesis(a, b);
       if (!check.ok) return;
-      if (!window.confirm(`合成成功率 ${Math.round((check.rate ?? 0) * 100)}%。\n失败时两颗天赋将全部消失并化为星尘，确定合成？`)) return;
+      const da = getTalentDef(a.defId);
+      const db = getTalentDef(b.defId);
+      const failureStardust = synthesisFailureStardust(a.stars);
+      if (!window.confirm(`合成成功率 ${Math.round((check.rate ?? 0) * 100)}%。\n将消耗：${da?.name ?? a.defId}（★${a.stars}） + ${db?.name ?? b.defId}（★${b.stars}）\n失败结果：两颗天赋全部消失，获得 ${failureStardust} 星尘。\n确定合成？`)) return;
       try {
         const { inventory, result } = synthesizeTalents(meta.talents, a.uid, b.uid);
-        meta = {
+        const next: MetaProgress = {
           ...meta,
           talents: inventory,
           stardust: meta.stardust + result.stardustGained,
           loadout: { ...meta.loadout, talentUids: meta.loadout.talentUids.filter((u) => u !== a.uid && u !== b.uid) },
         };
-        saveMeta(localStorage, meta);
+        const saved = commit(next);
+        if (!saved.ok) {
+          notice = saved.error ?? '保存失败，请重试。';
+          render();
+          return;
+        }
+        meta = next;
         synthSelected = [];
         if (result.success && result.result) {
           const def = getTalentDef(result.result.defId);
@@ -185,8 +214,9 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
     root.querySelector('[data-action="buy-talent"]')?.addEventListener('click', () => {
       const { meta: next, talent } = buyTalentWithStardust(meta, scope);
       if (!talent) { notice = '星尘不足'; render(); return; }
+      const saved = commit(next);
+      if (!saved.ok) { notice = saved.error ?? '保存失败，请重试。'; render(); return; }
       meta = next;
-      saveMeta(localStorage, meta);
       const def = getTalentDef(talent.defId);
       notice = `兑换成功：${def?.name ?? '天赋'}（★1）。`;
       render();
@@ -194,8 +224,9 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
     root.querySelector('[data-action="buy-equipment"]')?.addEventListener('click', () => {
       const { meta: next, equipment } = buyEquipmentWithStardust(meta, scope);
       if (!equipment) { notice = '星尘不足'; render(); return; }
+      const saved = commit(next);
+      if (!saved.ok) { notice = saved.error ?? '保存失败，请重试。'; render(); return; }
       meta = next;
-      saveMeta(localStorage, meta);
       const def = getEquipmentDef(equipment.defId);
       notice = `兑换成功：${def?.name ?? '装备'}。`;
       render();
@@ -207,9 +238,13 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
         if (next === meta) {
           notice = meta.loadout.talentUids.includes(uid) ? '' : '最多携带 3 个天赋';
         } else {
-          meta = next;
-          saveMeta(localStorage, meta);
-          notice = '';
+          const saved = commit(next);
+          if (saved.ok) {
+            meta = next;
+            notice = '';
+          } else {
+            notice = saved.error ?? '保存失败，请重试。';
+          }
         }
         render();
       });
@@ -232,8 +267,9 @@ export function mountMetaPanel(root: HTMLElement, scope: TalentScope, onExit: ()
       el.addEventListener('click', () => {
         const uid = el.dataset.loadoutEquip!;
         const next = setLoadoutEquipment(meta, meta.loadout.equipmentUid === uid ? undefined : uid);
-        meta = next;
-        saveMeta(localStorage, meta);
+        const saved = commit(next);
+        if (saved.ok) meta = next;
+        else notice = saved.error ?? '保存失败，请重试。';
         render();
       });
     });

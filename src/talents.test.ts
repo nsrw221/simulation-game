@@ -136,7 +136,13 @@ test('loadout carries talents and equipment into the next run', () => {
   // 存档往返
   const storage = memoryStorage();
   saveMeta(storage, meta);
-  assert.deepEqual(loadMeta(storage), meta);
+  const loaded = loadMeta(storage);
+  assert.equal(loaded.version, 2);
+  assert.deepEqual(loaded.talents, meta.talents);
+  assert.deepEqual(loaded.equipment, meta.equipment);
+  assert.deepEqual(loaded.loadout, meta.loadout);
+  assert.deepEqual(loaded.pendingRewards, []);
+  assert.deepEqual(loaded.claimedRunIds, []);
 });
 
 test('loadout caps carried talents at three', () => {

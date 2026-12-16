@@ -220,6 +220,8 @@ export interface TimelineEntry {
 export interface WorldState {
   version: 2;
   scenarioId: string;
+  /** 稳定局标识；旧存档缺少时由读取层按旧 runKey 规则补齐。 */
+  runId?: string;
   mode: GameMode;
   autoPlay: boolean;
   paused?: boolean;

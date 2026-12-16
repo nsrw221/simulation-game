@@ -5,6 +5,7 @@ import { applySocialImpact } from './society.js';
 import {
   formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
 } from './time.js';
+import { createRandomId } from './talents.js';
 import {
   applyHiddenBranch, applyRulesToChoice, checkRequirement, matchHiddenBranch,
 } from './world-rules.js';
@@ -19,7 +20,8 @@ export function createGame(
   mode: GameMode,
   seed = Date.now() >>> 0,
 ): WorldState {
-  return scenario.createInitialState(mode, seed);
+  const state = scenario.createInitialState(mode, seed);
+  return { ...state, runId: state.runId ?? createRandomId('run') };
 }
 
 const STAT_LABELS: Record<keyof Stats | 'lifespan', string> = {

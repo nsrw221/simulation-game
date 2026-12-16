@@ -228,6 +228,8 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || month === null || week === null || turn === null || !isRecord(raw.characters)) {
     return null;
   }
+  const explicitRunId = raw.runId === undefined ? undefined : text(raw.runId, 240, false);
+  if (raw.runId !== undefined && !explicitRunId) return null;
   const entries = Object.entries(raw.characters).slice(0, 200);
   const characters: Record<string, Character> = {};
   for (const [id, value] of entries) {
@@ -244,6 +246,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   return {
     version: 2,
     scenarioId,
+    runId: explicitRunId ?? `${scenarioId}:${seed}:${turn}:${mode}`,
     mode,
     autoPlay: raw.autoPlay === true,
     seed,

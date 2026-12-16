@@ -4,7 +4,7 @@ import {
   loadGameResult, saveGame,
 } from './engine.js';
 import { adjudicateAction } from './free-action.js';
-import type { KeyValueStorage } from './storage.js';
+import type { KeyValueStorage, StorageReadStatus, StorageWriteResult } from './storage.js';
 import type { ActionRecord, AutoTurnResult, GameMode, Scenario, WorldState } from './types.js';
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
@@ -21,6 +21,7 @@ export interface SessionSnapshot {
   activity: SessionActivity;
   busy: boolean;
   warning: string;
+  loadStatus: StorageReadStatus;
 }
 
 export interface GameSessionDeps {
@@ -31,6 +32,8 @@ export interface GameSessionDeps {
   createDriver: (mode: GameMode) => ModeDriver;
   /** 单局状态写入后触发，用于局外奖励等联动；不应在这里修改单局状态。 */
   onStateCommitted?: (state: WorldState | null) => void;
+  /** 结局状态写入单局存档前调用；用于先幂等持久化奖励队列，失败则中止本次提交。 */
+  onBeforeEndingCommit?: (state: WorldState) => StorageWriteResult;
 }
 
 /**
@@ -41,6 +44,7 @@ export class GameSession {
   private state: WorldState | null;
   private scenario: Scenario;
   private warning: string;
+  private loadStatus: StorageReadStatus;
   private activity: SessionActivity = 'idle';
   private epoch = 0;
   private controller: AbortController | undefined;
@@ -49,6 +53,7 @@ export class GameSession {
   constructor(private readonly deps: GameSessionDeps) {
     const restored = loadGameResult(deps.storage, deps.saveKey);
     this.state = restored.value;
+    this.loadStatus = restored.status;
     this.warning = restored.error ?? '';
     this.scenario = restored.value
       ? deps.resolveScenario(restored.value.scenarioId)
@@ -62,6 +67,7 @@ export class GameSession {
       activity: this.activity,
       busy: this.activity !== 'idle',
       warning: this.warning,
+      loadStatus: this.loadStatus,
     };
   }
 
@@ -83,12 +89,37 @@ export class GameSession {
     for (const listener of [...this.listeners]) listener(snapshot);
   }
 
-  private commitState(next: WorldState): void {
-    this.state = next;
+  private commitState(next: WorldState): SessionResult {
+    if (next.status === 'ended') {
+      let prepared: StorageWriteResult;
+      try {
+        prepared = this.deps.onBeforeEndingCommit?.(next) ?? { ok: true };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '结局奖励写入失败，已保留本局状态。';
+        this.warning = message;
+        this.emit();
+        return { ok: false, error: message };
+      }
+      if (!prepared.ok) {
+        const message = prepared.error ?? '结局奖励写入失败，已保留本局状态。';
+        this.warning = message;
+        this.emit();
+        return { ok: false, error: message };
+      }
+    }
     const saved = saveGame(this.deps.storage, this.deps.saveKey, next);
-    this.warning = saved.ok ? '' : (saved.error ?? '存档写入失败');
+    if (!saved.ok) {
+      const message = saved.error ?? '存档写入失败，请重试。';
+      this.warning = message;
+      this.emit();
+      return { ok: false, error: message };
+    }
+    this.state = next;
+    this.loadStatus = 'ok';
+    this.warning = '';
     this.deps.onStateCommitted?.(next);
     this.emit();
+    return { ok: true };
   }
 
   private cancelCurrent(): void {
@@ -135,7 +166,8 @@ export class GameSession {
     const driver = this.deps.createDriver(state.mode);
     const { presentation, nextRngState } = await driver.presentTurn(state, this.scenario, { signal });
     if (epoch !== this.epoch) return;
-    this.commitState({ ...state, rngState: nextRngState, pending: presentation });
+    const committed = this.commitState({ ...state, rngState: nextRngState, pending: presentation });
+    if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
   }
 
   async start(
@@ -143,12 +175,16 @@ export class GameSession {
     autoPlay = false,
     prepare?: (state: WorldState) => WorldState,
   ): Promise<SessionResult> {
+    if (this.loadStatus === 'corrupted') {
+      return { ok: false, error: '存档损坏，请先重置损坏存档后再开始新游戏。' };
+    }
     this.cancelCurrent();
     const base = createGame(this.scenario, mode);
     base.autoPlay = autoPlay;
     const prepared = prepare ? prepare(base) : base;
     prepared.autoPlay = autoPlay;
-    this.commitState(prepared);
+    const committed = this.commitState(prepared);
+    if (!committed.ok) return committed;
     if (!autoPlay && prepared.status === 'playing') {
       return this.execute('turn', (epoch, signal) => this.requestPresentation(epoch, signal));
     }
@@ -173,7 +209,8 @@ export class GameSession {
       const selected = pending.choices.find((choice) => choice.id === choiceId);
       if (!selected) throw new Error('该选项不属于当前回合。');
       const next = applyChoice(state, selected, state.rngState, this.scenario);
-      this.commitState(next);
+      const committed = this.commitState(next);
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
       if (next.status === 'playing') await this.requestPresentation(epoch, signal);
     });
   }
@@ -206,7 +243,8 @@ export class GameSession {
         action,
       };
       const next = applyFreeActionResult(state, result, nextRngState, this.scenario);
-      this.commitState(next);
+      const committed = this.commitState(next);
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
       if (next.status === 'playing') await this.requestPresentation(epoch, signal);
     });
   }
@@ -222,8 +260,7 @@ export class GameSession {
       return { ok: false, error: error instanceof Error ? error.message : '无法突破。' };
     }
     if (result.state === state) return { ok: false, error: '灵力不足，无法突破。' };
-    this.commitState(result.state);
-    return { ok: true };
+    return this.commitState(result.state);
   }
 
   async stepAuto(): Promise<SessionResult> {
@@ -234,7 +271,8 @@ export class GameSession {
       const driver = this.deps.createDriver(state.mode);
       const { result, nextRngState } = await driver.presentAutoTurn(state, this.scenario, { signal });
       if (epoch !== this.epoch) return;
-      this.commitState(applyAutoTurn(state, result, nextRngState, this.scenario));
+      const committed = this.commitState(applyAutoTurn(state, result, nextRngState, this.scenario));
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
     });
   }
 
@@ -244,15 +282,15 @@ export class GameSession {
     if (!state || state.status === 'ended') return { ok: false, error: '本局已结束。' };
     if (!state.autoPlay) return { ok: false, error: '当前不是看海模式。' };
     if (Boolean(state.paused) === paused) return { ok: true };
-    this.commitState({ ...state, paused });
-    return { ok: true };
+    return this.commitState({ ...state, paused });
   }
 
   async setAutoPlay(autoPlay: boolean): Promise<SessionResult> {
     if (this.activity !== 'idle') return { ok: false, error: '正在处理上一回合，请稍候。' };
     const state = this.state;
     if (!state || state.status === 'ended') return { ok: false, error: '本局已结束。' };
-    this.commitState({ ...state, autoPlay, paused: false });
+    const committed = this.commitState({ ...state, autoPlay, paused: false });
+    if (!committed.ok) return committed;
     if (!autoPlay) {
       return this.execute('turn', (epoch, signal) => this.requestPresentation(epoch, signal));
     }
@@ -269,12 +307,19 @@ export class GameSession {
 
   restart(): SessionResult {
     this.cancelCurrent();
-    this.state = null;
-    this.warning = '';
     const removed = deleteGame(this.deps.storage, this.deps.saveKey);
+    if (!removed.ok) {
+      const message = removed.error ?? '存档删除失败';
+      this.warning = message;
+      this.emit();
+      return { ok: false, error: message };
+    }
+    this.state = null;
+    this.loadStatus = 'empty';
+    this.warning = '';
     this.deps.onStateCommitted?.(null);
     this.emit();
-    return removed.ok ? { ok: true } : { ok: false, error: removed.error };
+    return { ok: true };
   }
 
   dispose(): void {

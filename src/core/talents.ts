@@ -59,6 +59,11 @@ export const SYNTHESIS_RATES: Record<Exclude<TalentStars, 5>, number> = {
   4: 0.15,
 };
 
+/** 失败时两颗同星天赋全部化为星尘：每颗按星级 × 20，两颗合计。 */
+export function synthesisFailureStardust(stars: TalentStars): number {
+  return stars * 20 * 2;
+}
+
 export const TALENT_DEFS: TalentDef[] = [
   { id: 'sword-bone', name: '剑骨天成', category: 'sword', scope: 'general', description: '天生亲近剑器，悟性略高。', baseStats: { comprehension: 4, health: 2 } },
   { id: 'sword-azure', name: '青云剑意', category: 'sword', scope: 'cultivation', description: '曾观剑修演武，灵台留有剑意。', baseStats: { comprehension: 5, spirit: 3 } },
@@ -164,7 +169,7 @@ export function synthesizeTalents(
 
   if (!success) {
     // 全损机制：两颗天赋全部化为星尘。
-    const stardustGained = stars * 20 * 2;
+    const stardustGained = synthesisFailureStardust(a.stars);
     return {
       inventory: rest,
       result: { success: false, rate, category: check.category!, consumed: [a, b], stardustGained },

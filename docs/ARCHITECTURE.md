@@ -9,7 +9,7 @@
   └─ 局外成长面板：奖励、仓库、合成、商店
           ↓
 应用服务（src/core/session.ts）
-  └─ GameSession：命令串行化、请求代次、AbortController、待选回合持久化
+  └─ GameSession：命令串行化、请求代次、AbortController、待选回合持久化、读取/写入状态
           ↓
 规则与内容（src/core、src/scenarios）
   ├─ engine：按周/月/季/年推进的状态迁移、pending 回合、结局判定
@@ -54,6 +54,13 @@ API 模式下自由行动目前需要一次意图解析和一次结果叙述请�
 - 旧存档缺少 `month` / `week` / `timeUnit` 时按 1 月、第 1 周、月推进兼容。
 - 同行者之间有 `relationships` 关系值（0–100），每年在跨年演化中缓慢变化，达到阈值会产生关系动态；每年还有概率涌现新的同行者并被写入人物列表。
 
+## 跨局奖励与 runId
+
+- 每局开局由 `createGame()` 生成稳定 `runId` 并随单局存档持久化；旧存档缺少 `runId` 时按旧 `scenarioId:seed:turn:mode` 规则补齐，不报错也不清档。
+- `MetaProgress.version` 当前写入版本 2，使用 `pendingRewards[]` 未领取队列和 `claimedRunIds[]` 幂等键；读取旧版 `version: 1` 的 `pendingReward` / `runKey` / `claimedRunKeys` 时迁移到新字段。
+- 结局提交顺序：`GameSession` 在写入结局单局存档前调用 `onBeforeEndingCommit`；应用层先按 `runId` 幂等写入 meta 队列并确认成功，再允许写入单局存档。任一阶段失败都会保留当前可重试状态。
+- 领取奖励按 `runId` 幂等处理，重复刷新不重抽候选，重复领取不重复发放；未领取的旧局奖励保留在队列中，新局不会覆盖。
+
 ## 社会层级与事件驱动影响
 
 - 天下指标保存在 `WorldState.society`（`stability`、`prosperity`，0–100）。
@@ -66,6 +73,10 @@ API 模式下自由行动目前需要一次意图解析和一次结果叙述请�
 `VersionedStorage` 写入 `{format, envelopeVersion, savedAt, payload}`。写入主档前把上一版主档复制到 `<key>:backup`；备份写失败则不覆盖主档。读取时依次尝试主档、备份和旧的裸 JSON 格式。
 
 单局存档和局外成长分别在写入、读取时做白名单及数值校验。损坏的主档会尝试恢复上一版备份，并在界面显示提示。
+
+`StorageReadResult.status` 明确区分 `ok` / `empty` / `corrupted`。主档损坏但备份可用时返回 `ok` 并提示已恢复；主档和备份都不可用或主档不可读时返回 `corrupted`，不会静默当成无存档。界面据此显示损坏提示，并允许重置损坏的单局存档或局外档案。
+
+所有写入接口返回成功或失败结果（失败必须带 `error`）；UI 必须检查结果，失败时不得静默更新内存状态，并显示可重试提示。`meta-panel` 的合成、商店、携带和返回操作都通过统一提交回调处理失败。
 
 ## 后续优先级建议
 

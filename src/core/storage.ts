@@ -14,12 +14,14 @@ interface StorageEnvelope<T> {
   payload: T;
 }
 
-export interface StorageWriteResult {
-  ok: boolean;
-  error?: string;
-}
+export type StorageWriteResult =
+  | { ok: true; error?: undefined }
+  | { ok: false; error: string };
+
+export type StorageReadStatus = 'ok' | 'empty' | 'corrupted';
 
 export interface StorageReadResult<T> {
+  status: StorageReadStatus;
   value: T | null;
   source: 'empty' | 'primary' | 'backup' | 'legacy';
   recovered: boolean;
@@ -54,10 +56,11 @@ export class VersionedStorage<T> {
       primaryError = error;
     }
 
-    if (primaryRaw) {
+    if (primaryRaw !== null) {
       const value = this.decodeText(primaryRaw);
-      if (value) {
+      if (value !== null) {
         return {
+          status: 'ok',
           value,
           source: this.isEnvelopeText(primaryRaw) ? 'primary' : 'legacy',
           recovered: false,
@@ -65,27 +68,41 @@ export class VersionedStorage<T> {
       }
     }
 
+    let backupRaw: string | null = null;
+    let backupError: unknown;
     try {
-      const backupRaw = this.storage.getItem(this.backupKey);
-      if (backupRaw) {
-        const value = this.decodeText(backupRaw);
-        if (value) {
-          return {
-            value,
-            source: 'backup',
-            recovered: true,
-            error: '主存档不可用，已恢复上一版备份。',
-          };
-        }
-      }
+      backupRaw = this.storage.getItem(this.backupKey);
     } catch (error) {
-      return { value: null, source: 'empty', recovered: false, error: this.errorMessage(error) };
+      backupError = error;
+    }
+    if (backupRaw !== null) {
+      const value = this.decodeText(backupRaw);
+      if (value !== null) {
+        return {
+          status: 'ok',
+          value,
+          source: 'backup',
+          recovered: true,
+          error: '主存档不可用，已恢复上一版备份。',
+        };
+      }
     }
 
-    if (primaryError) {
-      return { value: null, source: 'empty', recovered: false, error: this.errorMessage(primaryError) };
+    const issues: string[] = [];
+    if (primaryError) issues.push(`主存档读取失败：${this.errorMessage(primaryError)}`);
+    else if (primaryRaw !== null) issues.push('主存档损坏');
+    if (backupError) issues.push(`备份读取失败：${this.errorMessage(backupError)}`);
+    else if (backupRaw !== null) issues.push('备份也损坏');
+    if (issues.length > 0) {
+      return {
+        status: 'corrupted',
+        value: null,
+        source: 'empty',
+        recovered: false,
+        error: `存档损坏且没有可用备份：${issues.join('；')}。请重置损坏存档或导入可用存档。`,
+      };
     }
-    return { value: null, source: 'empty', recovered: false };
+    return { status: 'empty', value: null, source: 'empty', recovered: false };
   }
 
   save(value: T): StorageWriteResult {

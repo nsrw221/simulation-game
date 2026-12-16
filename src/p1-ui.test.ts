@@ -1,0 +1,256 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { mountApp } from './ui/app.js';
+import { mountMetaPanel } from './ui/meta-panel.js';
+import { createGame } from './core/engine.js';
+import { saveGame } from './core/save.js';
+import {
+  emptyMeta,
+  generatePendingReward,
+  loadMeta,
+  loadMetaResult,
+  saveMeta,
+} from './core/meta.js';
+import { makeTalentInstance } from './core/talents.js';
+import type { KeyValueStorage } from './core/storage.js';
+import type { WorldState } from './core/types.js';
+import { cultivationScenario } from './scenarios/cultivation.js';
+
+function setupDom(storageOverride?: KeyValueStorage) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+    url: 'http://localhost/',
+  });
+  const win = dom.window;
+  const storage = storageOverride ?? (win.localStorage as unknown as KeyValueStorage);
+  const globals: Record<string, unknown> = {
+    window: win,
+    document: win.document,
+    localStorage: storage,
+    FormData: win.FormData,
+    Event: win.Event,
+    HTMLElement: win.HTMLElement,
+    HTMLButtonElement: win.HTMLButtonElement,
+    HTMLTextAreaElement: win.HTMLTextAreaElement,
+    HTMLInputElement: win.HTMLInputElement,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  win.alert = () => undefined;
+  return { dom, win, root: win.document.getElementById('app')!, storage };
+}
+
+function memoryStorage(): KeyValueStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+  };
+}
+
+function endedState(seed = 42): WorldState {
+  const state = createGame(cultivationScenario, 'local', seed);
+  return {
+    ...state,
+    status: 'ended',
+    ending: '测试结局：你在山门前坐化。',
+    endingRank: { rank: 'B', score: 50, title: '测试称号', reason: '测试评定' },
+  };
+}
+
+const wait = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(predicate: () => boolean, timeout = 2000): Promise<void> {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await wait();
+  }
+  throw new Error('UI condition timed out');
+}
+
+test('UI shows corrupted-save warning, blocks starting and supports reset', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    win.localStorage.setItem('simulation-game:save:v1', '{broken');
+    mountApp(root);
+    const warning = root.querySelector('.storage-warning');
+    assert.ok(warning);
+    assert.match(warning?.textContent ?? '', /损坏/);
+    assert.ok(root.querySelector('[data-action="reset-corrupted-save"]'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, true);
+
+    root.querySelector<HTMLButtonElement>('[data-action="reset-corrupted-save"]')!.click();
+    assert.equal(root.querySelector('.storage-warning'), null);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, false);
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1'), null);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI reports a game save failure instead of silently continuing', async () => {
+  const fake = memoryStorage();
+  const failing: KeyValueStorage = {
+    getItem: (key) => fake.getItem(key),
+    setItem: () => { throw new Error('quota exceeded'); },
+    removeItem: (key) => fake.removeItem(key),
+  };
+  const { dom, root } = setupDom(failing);
+  try {
+    mountApp(root);
+    root.querySelector<HTMLButtonElement>('[data-action="start-local"]')!.click();
+    await waitFor(() => Boolean(root.querySelector('.storage-warning')));
+    assert.match(root.querySelector('.storage-warning')?.textContent ?? '', /写入失败|quota/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI shows corrupted-meta warning and supports resetting the meta archive', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    win.localStorage.setItem('simulation-game:meta:v1', '{broken');
+    mountApp(root);
+    assert.match(root.querySelector('.storage-warning')?.textContent ?? '', /损坏/);
+    assert.ok(root.querySelector('[data-action="reset-corrupted-meta"]'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, true);
+
+    root.querySelector<HTMLButtonElement>('[data-action="reset-corrupted-meta"]')!.click();
+    assert.equal(root.querySelector('.storage-warning'), null);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, false);
+    assert.equal(win.localStorage.getItem('simulation-game:meta:v1'), null);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('starting a new run does not clear an unclaimed old reward', async () => {
+  const { dom, win, root } = setupDom();
+  try {
+    const oldReward = generatePendingReward('C', 'cultivation', 'old-run', () => 0.1);
+    assert.equal(saveMeta(win.localStorage, { ...emptyMeta(), pendingRewards: [oldReward] }).ok, true);
+    mountApp(root);
+    root.querySelector<HTMLButtonElement>('[data-action="start-local"]')!.click();
+    await waitFor(() => root.querySelectorAll('[data-choice]').length > 0);
+    const meta = loadMeta(win.localStorage);
+    assert.deepEqual(meta.pendingRewards, [oldReward]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('meta panel reports save failure and does not apply the change', () => {
+  const { dom, root } = setupDom();
+  try {
+    let calls = 0;
+    let exited = false;
+    const meta = { ...emptyMeta(), talents: [makeTalentInstance('sword-bone', 1, 't1')] };
+    mountMetaPanel(root, 'cultivation', () => { exited = true; }, {
+      initialMeta: meta,
+      commitMeta: () => {
+        calls++;
+        return { ok: false, error: '局外成长写入失败' };
+      },
+    });
+    root.querySelector<HTMLButtonElement>('[data-loadout-talent="t1"]')!.click();
+    assert.equal(calls, 1);
+    assert.equal(exited, false);
+    assert.match(root.querySelector('.notice')?.textContent ?? '', /写入失败/);
+    assert.match(root.querySelector('[data-loadout-talent="t1"]')?.textContent ?? '', /携带（下一局）/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('synthesis UI shows cost, failure outcome and requires confirmation', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    let commitCalls = 0;
+    let confirmMessage = '';
+    win.confirm = (message?: string) => {
+      confirmMessage = String(message ?? '');
+      return false;
+    };
+    const meta = {
+      ...emptyMeta(),
+      talents: [
+        makeTalentInstance('sword-bone', 1, 't1'),
+        makeTalentInstance('sword-azure', 1, 't2'),
+      ],
+    };
+    mountMetaPanel(root, 'cultivation', () => undefined, {
+      initialMeta: meta,
+      commitMeta: () => {
+        commitCalls++;
+        return { ok: true };
+      },
+    });
+    root.querySelector<HTMLButtonElement>('[data-synth-pick="t1"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-synth-pick="t2"]')!.click();
+    assert.match(root.textContent ?? '', /75%/);
+    assert.match(root.textContent ?? '', /获得 40 星尘/);
+    root.querySelector<HTMLButtonElement>('[data-action="synthesize"]')!.click();
+    assert.match(confirmMessage, /75%/);
+    assert.match(confirmMessage, /两颗天赋全部消失/);
+    assert.match(confirmMessage, /40 星尘/);
+    assert.equal(commitCalls, 0);
+    assert.equal(root.querySelectorAll('.talent-card').length, 2);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('ended run reward is persisted once and survives a remount without rerolling', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    const ended = endedState(42);
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', ended).ok, true);
+    mountApp(root);
+    const first = loadMetaResult(win.localStorage);
+    assert.equal(first.status, 'ok');
+    const firstPending = first.value?.pendingRewards?.[0];
+    assert.ok(firstPending);
+    assert.equal(firstPending?.runId, ended.runId);
+
+    const secondRoot = win.document.createElement('div');
+    win.document.body.appendChild(secondRoot);
+    mountApp(secondRoot);
+    const second = loadMetaResult(win.localStorage);
+    assert.deepEqual(second.value?.pendingRewards, first.value?.pendingRewards);
+    assert.equal(second.value?.pendingRewards?.length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('duplicate claim clicks do not grant the same run reward twice', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    const ended = endedState(43);
+    const reward = generatePendingReward('C', 'cultivation', ended.runId!, () => 0.1);
+    assert.equal(saveMeta(win.localStorage, { ...emptyMeta(), pendingRewards: [reward] }).ok, true);
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', ended).ok, true);
+    mountApp(root);
+
+    const checkbox = root.querySelector<HTMLInputElement>('[data-reward-id]');
+    assert.ok(checkbox);
+    checkbox!.click();
+    const claimButton = root.querySelector<HTMLButtonElement>('[data-action="claim-reward"]')!;
+    assert.equal(claimButton.disabled, false);
+    claimButton.click();
+
+    const claimed = loadMeta(win.localStorage);
+    assert.equal(claimed.talents.length, reward.pickCount);
+    assert.equal(claimed.claimedRunIds?.includes(ended.runId!), true);
+    assert.equal(claimed.pendingRewards?.length, 0);
+
+    claimButton.click();
+    const after = loadMeta(win.localStorage);
+    assert.equal(after.talents.length, reward.pickCount);
+    assert.equal(after.claimedRunIds?.filter((id) => id === ended.runId).length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
