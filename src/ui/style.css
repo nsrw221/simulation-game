@@ -172,3 +172,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .society-line { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #2a3340; color: #b6bdc7; font-size: 0.82rem; }
 .tl-social { margin: 4px 0; font-size: 0.84rem; color: #c8b98a; }
 .ending-society { margin-top: 8px; font-size: 0.84rem; color: #b6bdc7; }
+.echo-panel {
+  background: linear-gradient(180deg, #141a21 0%, #11161d 100%);
+  border: 1px solid #26313d;
+  border-left: 2px solid #6f9bd8;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.echo-label { font-size: 0.74rem; letter-spacing: 0.16em; color: #7f8b99; margin-bottom: 6px; }
+.echo-title { color: #d8c39a; font-weight: 600; margin-bottom: 6px; }
+.echo-outcome, .echo-narration { margin: 0 0 6px; line-height: 1.9; color: #ddd9cf; font-size: 0.96rem; font-family: "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif CJK SC", serif; }
+.echo-check { color: #9aa4b2; font-size: 0.8rem; margin-bottom: 4px; }
+.echo-social { color: #c8b98a; font-size: 0.84rem; margin-top: 4px; }
+.echo-news { color: #8fb4a0; font-size: 0.82rem; margin-top: 6px; line-height: 1.7; }
+.narration h2 { font-family: "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif CJK SC", serif; letter-spacing: 0.04em; }

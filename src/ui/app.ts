@@ -226,7 +226,7 @@ export function mountApp(root: HTMLElement): void {
         ? renderEndingCard(state)
         : state.autoPlay
           ? renderAutoScene()
-          : `<div class="panel narration">
+          : `${renderLastEcho(state)}<div class="panel narration">
               <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
               <p>${busy ? manualText : esc(presentation?.narration ?? '')}</p>
             </div>
@@ -438,6 +438,23 @@ export function mountApp(root: HTMLElement): void {
         </div>
         <div class="sub" style="margin:6px 0 0">行动会消耗一年，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
       </div>`;
+  }
+
+  function renderLastEcho(currentState: WorldState): string {
+    const last = currentState.timeline[currentState.timeline.length - 1];
+    if (!last) return '';
+    const body = last.action
+      ? `<p class="echo-narration">${esc(last.narration)}</p><div class="echo-check">${esc(last.outcome ?? '')}</div>`
+      : `<p class="echo-outcome">${esc(last.outcome ?? last.narration)}</p>`;
+    return `
+      <section class="echo-panel">
+        <div class="echo-label">上回余波</div>
+        <div class="echo-title">${esc(last.title)}</div>
+        ${body}
+        ${last.social ? `<div class="echo-social">🏛 ${esc(last.social.summary)}</div>` : ''}
+        ${last.deltas.length > 0 ? `<div class="deltas">${last.deltas.map((d) => `<span class="delta ${d.delta > 0 ? 'plus' : 'minus'}">${esc(d.label)} ${d.delta > 0 ? '+' : ''}${d.delta}</span>`).join('')}</div>` : ''}
+        ${last.news?.length ? `<div class="echo-news">${last.news.map((n) => `<div>🍃 ${esc(n)}</div>`).join('')}</div>` : ''}
+      </section>`;
   }
 
   function renderEndingCard(currentState: WorldState): string {

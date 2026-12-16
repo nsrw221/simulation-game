@@ -45,6 +45,7 @@ test('UI starts a local game, selects a choice and submits a free action', async
       const input = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
       return Boolean(button && !button.disabled && input && !input.disabled);
     });
+    assert.ok(root.querySelector('.echo-panel'), 'previous choice outcome should remain visible');
 
     const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
     textarea.value = '寻找山中的线索';
