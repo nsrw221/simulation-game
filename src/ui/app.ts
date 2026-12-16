@@ -230,6 +230,7 @@ export function mountApp(root: HTMLElement): void {
               <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
               <p>${busy ? manualText : esc(presentation?.narration ?? '')}</p>
             </div>
+            ${renderFateLog(state)}
             <div class="choices">
               ${(presentation?.choices ?? []).map((c) => `<button class="choice" data-choice="${esc(c.id)}" ${busy ? 'disabled' : ''}>${esc(c.label)}</button>`).join('')}
             </div>
@@ -310,11 +311,6 @@ export function mountApp(root: HTMLElement): void {
             <button class="btn" data-action="inventory">天赋与装备</button>
             <button class="btn" data-action="settings">API 设置</button>
           </div>
-          ${!state.autoPlay ? `
-            <div class="panel" style="margin-top:16px">
-              <div class="sub" style="margin:0 0 6px">命运长卷</div>
-              <div class="log">${[...state.log].reverse().map((l) => `<div>[第${l.year}年] ${esc(l.text)}</div>`).join('')}</div>
-            </div>` : ''}
         </div>`;
     }
 
@@ -455,6 +451,14 @@ export function mountApp(root: HTMLElement): void {
         ${last.deltas.length > 0 ? `<div class="deltas">${last.deltas.map((d) => `<span class="delta ${d.delta > 0 ? 'plus' : 'minus'}">${esc(d.label)} ${d.delta > 0 ? '+' : ''}${d.delta}</span>`).join('')}</div>` : ''}
         ${last.news?.length ? `<div class="echo-news">${last.news.map((n) => `<div>🍃 ${esc(n)}</div>`).join('')}</div>` : ''}
       </section>`;
+  }
+
+  function renderFateLog(currentState: WorldState): string {
+    return `
+      <div class="panel fate-panel">
+        <div class="sub" style="margin:0 0 6px">命运长卷</div>
+        <div class="log">${[...currentState.log].reverse().map((l) => `<div>[第${l.year}年] ${esc(l.text)}</div>`).join('')}</div>
+      </div>`;
   }
 
   function renderEndingCard(currentState: WorldState): string {

@@ -187,3 +187,5 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .echo-social { color: #c8b98a; font-size: 0.84rem; margin-top: 4px; }
 .echo-news { color: #8fb4a0; font-size: 0.82rem; margin-top: 6px; line-height: 1.7; }
 .narration h2 { font-family: "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif CJK SC", serif; letter-spacing: 0.04em; }
+.fate-panel { margin-top: 0; }
+.fate-panel .log { max-height: 150px; }
