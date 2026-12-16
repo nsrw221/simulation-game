@@ -4,6 +4,7 @@ import { LocalDriver } from '../core/local-driver.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
 import type { GameMode, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
+import { getSociety, getSocialStanding } from '../core/society.js';
 import {
   applyLoadoutToState,
   claimReward,
@@ -236,6 +237,8 @@ export function mountApp(root: HTMLElement): void {
 
       const paused = state.paused ?? false;
       const playIcon = autoBusy ? '…' : paused ? '▶' : '⏸';
+      const standing = getSocialStanding(state, scenario);
+      const society = getSociety(state);
       const headerHtml = state.autoPlay
         ? `<header class="hero-header">
             <div class="hero-top">
@@ -259,6 +262,7 @@ export function mountApp(root: HTMLElement): void {
               <span>心性 <b>${p.stats.mindset}</b></span>
             </div>
             <div class="hero-sub">⏳ 寿元 ${p.lifespan} · 第 ${state.year} 年 · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''}</div>
+            <div class="hero-sub">🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
           </header>`
         : `<div class="meta">
             <span>《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
@@ -273,6 +277,7 @@ export function mountApp(root: HTMLElement): void {
               <div class="stat"><b>${p.stats.comprehension}</b><small>悟性</small></div>
               <div class="stat"><b>${p.stats.mindset}</b><small>心性</small></div>
             </div>
+            <div class="society-line">🏛 ${esc(standing.name)} · 天下秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
           </div>`;
 
       const current = state;
@@ -437,6 +442,7 @@ export function mountApp(root: HTMLElement): void {
 
   function renderEndingCard(currentState: WorldState): string {
     const rank = currentState.endingRank;
+    const society = getSociety(currentState);
     const rankClass = rank ? `rank-${rank.rank.toLowerCase()}` : '';
     return `
       <div class="panel ending-card ${rankClass}">
@@ -449,6 +455,7 @@ export function mountApp(root: HTMLElement): void {
           </div>
         </div>
         <p class="ending">${esc(currentState.ending ?? '本局已结束')}</p>
+        <div class="ending-society">天下局势：秩序 ${society.stability} · 民生 ${society.prosperity}</div>
         ${rank ? `<div class="ending-reason">评定：${esc(rank.reason)}</div>` : ''}
       </div>
       ${renderRewardPanel()}`;
@@ -507,6 +514,7 @@ export function mountApp(root: HTMLElement): void {
               <div class="tl-title">${esc(entry.title)}</div>
               <p>${esc(entry.narration)}</p>
               ${entry.outcome ? `<p class="tl-outcome">${esc(entry.outcome)}</p>` : ''}
+              ${entry.social ? `<div class="tl-social">🏛 ${esc(entry.social.summary)}</div>` : ''}
               ${entry.secret ? `<div class="tl-secret">✨ 隐藏分支「${esc(entry.secret)}」</div>` : ''}
               ${entry.news?.length ? `<div class="tl-news">${entry.news.map((n) => `<div>🍃 ${esc(n)}</div>`).join('')}</div>` : ''}
               ${entry.deltas.length > 0 ? `<div class="deltas">${entry.deltas.map((d) => `<span class="delta ${d.delta > 0 ? 'plus' : 'minus'}">${esc(d.label)} ${d.delta > 0 ? '+' : ''}${d.delta}</span>`).join('')}</div>` : ''}

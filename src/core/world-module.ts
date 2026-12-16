@@ -21,6 +21,8 @@ export interface WorldModule {
   description: string;
   background: string;
   realms: string[];
+  /** 社会层级名称；省略时沿用 realms。 */
+  socialRanks?: string[];
   playerName: string;
   initialAge: number;
   initialLifespan: number;
@@ -121,6 +123,7 @@ export function compileWorldModule(input: WorldModule): Scenario {
       title: mod.name,
       description: mod.description || '自定义世界观剧本',
       realms: safeRealms,
+      ...(mod.socialRanks?.length ? { socialRanks: mod.socialRanks } : {}),
       rankStyle: mod.rankStyle,
       ...(mod.worldRules ? { worldRules: mod.worldRules } : {}),
       ...(mod.hiddenBranches ? { hiddenBranches: mod.hiddenBranches } : {}),
@@ -151,6 +154,7 @@ export function compileWorldModule(input: WorldModule): Scenario {
         flags: [],
         log: [{ turn: 0, year: 1, text: mod.background.slice(0, 80) || `你踏入了${mod.name}。` }],
         timeline: [],
+        society: { stability: 50, prosperity: 50 },
         status: 'playing',
       };
     },
@@ -235,6 +239,7 @@ export function importWorldJson(raw: unknown): WorldModule {
   const background = [text(card.scenario), description].filter(Boolean).join('\n');
   const firstMes = text(card.first_mes);
   const realms = splitList(raw.realms);
+  const socialRanks = splitList(raw.socialRanks);
   const age = numberIn(raw.initialAge, 0, 99999, 16);
   const stats = { ...DEFAULT_STATS };
   if (native && isRecord(raw.initialStats)) {
@@ -257,6 +262,7 @@ export function importWorldJson(raw: unknown): WorldModule {
     description: native ? text(raw.description, 500) : description.slice(0, 120),
     background: native ? text(raw.background) : background.slice(0, 8000) || `${name}的世界`,
     realms: native && realms.length >= 2 ? realms : [...DEFAULT_REALMS],
+    ...(native && socialRanks.length >= 2 ? { socialRanks } : {}),
     playerName: native && text(raw.playerName, 80) || '无名旅人',
     initialAge: age,
     initialLifespan: Math.max(age + 1, numberIn(raw.initialLifespan, 1, 100000, 80)),
@@ -328,6 +334,15 @@ function importEffect(input: unknown): ChoiceEffect {
   if (text(input.addMemory)) effect.addMemory = text(input.addMemory, 120);
   if (text(input.setFlag)) effect.setFlag = text(input.setFlag, 40);
   if (Array.isArray(input.setFlags)) effect.setFlags = splitList(input.setFlags).slice(0, 8);
+  if (isRecord(input.society)) {
+    const society: NonNullable<ChoiceEffect['society']> = {};
+    for (const key of ['stability', 'prosperity'] as const) {
+      if (typeof input.society[key] === 'number' && Number.isFinite(input.society[key])) {
+        society[key] = numberIn(input.society[key], -100, 100, 0);
+      }
+    }
+    effect.society = society;
+  }
   return effect;
 }
 
@@ -350,6 +365,14 @@ function importRequirement(raw: unknown): ChoiceRequirement | undefined {
   if (Array.isArray(raw.requiredFlags)) req.requiredFlags = splitList(raw.requiredFlags).slice(0, 20);
   if (Array.isArray(raw.excludedFlags)) req.excludedFlags = splitList(raw.excludedFlags).slice(0, 20);
   if (Array.isArray(raw.requiredTraits)) req.requiredTraits = splitList(raw.requiredTraits).slice(0, 20);
+  if (isRecord(raw.society)) {
+    req.society = {};
+    for (const key of ['stability', 'prosperity'] as const) {
+      if (typeof raw.society[key] === 'number' && Number.isFinite(raw.society[key])) {
+        req.society[key] = numberIn(raw.society[key], 0, 100, 0);
+      }
+    }
+  }
   return req;
 }
 

@@ -14,6 +14,7 @@
 规则与内容（src/core、src/scenarios）
   ├─ engine：年度状态迁移、pending 回合、结局判定
   ├─ free-action：自由行动解析、属性判定、规则表结算
+  ├─ society：社会层级倍率、天下指标（秩序/民生）与事件影响结算
   ├─ world-rules：前置条件、铁律、隐藏分支
   ├─ talents / equipment / meta：局外成长与携带配置
   └─ local-driver / api-driver：同一驱动契约的两种实现
@@ -44,6 +45,13 @@
 4. `applyFreeActionResult()` 复用年度结算，把输入、意图、属性判定、掷骰值与结果写入 `timeline[].action`，界面可复盘。
 
 API 模式下自由行动目前需要一次意图解析和一次结果叙述请求；失败时不会推进年份，存档状态保持不变。
+
+## 社会层级与事件驱动影响
+
+- 天下指标保存在 `WorldState.society`（`stability`、`prosperity`，0–100）。
+- 事件选项的 `effect.society` 或自由行动规则表给出**影响基数**，`applySocialImpact()` 按玩家当前层级倍率缩放后写入天下指标和 `timeline[].social`。
+- 层级来自成长阶段下标；世界可用 `socialRanks` 覆盖展示名称。最低层级倍率为 0（人微言轻），最高层级为 10 倍（一言兴邦/倾国）。
+- 事件触发条件可通过 `requirement.society` 读取秩序/民生阈值，实现局势驱动的后续剧情。
 
 ## 存档协议
 

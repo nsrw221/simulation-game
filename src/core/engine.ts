@@ -1,6 +1,7 @@
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { clampStat } from './rules.js';
+import { applySocialImpact } from './society.js';
 import {
   applyHiddenBranch, applyRulesToChoice, checkRequirement, matchHiddenBranch,
 } from './world-rules.js';
@@ -103,6 +104,7 @@ function settleYear(
   state.year++;
   player.age++;
   applyEffects(state, result.effect);
+  const social = applySocialImpact(state, scenario, result.effect.society);
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);
   let news: string[] = [];
@@ -120,6 +122,10 @@ function settleYear(
       const applied = applyHiddenBranch(state, branch);
       secret = branch.title;
       news.push(...applied.news);
+      if (branch.reward.society) {
+        const branchImpact = applySocialImpact(state, scenario, branch.reward.society);
+        if (branchImpact) news.push(branchImpact.summary);
+      }
     }
     checkEnding(state, scenario);
   } else {
@@ -134,8 +140,9 @@ function settleYear(
     year: state.year, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
     ...(secret && { secret }), ...(result.action && { action: result.action }),
+    ...(social && { social }),
   });
-  const text = [`${title}：${outcome ?? narration}`, ...news].join(' ');
+  const text = [`${title}：${outcome ?? narration}`, ...news, ...(social ? [social.summary] : [])].join(' ');
   state.log.push({ turn: state.turn, year: state.year, text });
   return state;
 }

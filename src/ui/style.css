@@ -169,3 +169,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .synth-warn { color: #e39a9a; font-size: 0.82rem; margin: 4px 0; }
 .free-action-panel textarea { margin-top: 8px; min-height: 60px; }
 .free-action-panel .meta { align-items: baseline; }
+.society-line { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #2a3340; color: #b6bdc7; font-size: 0.82rem; }
+.tl-social { margin: 4px 0; font-size: 0.84rem; color: #c8b98a; }
+.ending-society { margin-top: 8px; font-size: 0.84rem; color: #b6bdc7; }

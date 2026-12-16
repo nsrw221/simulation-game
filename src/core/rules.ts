@@ -1,4 +1,4 @@
-import type { ChoiceEffect, Stats } from './types.js';
+import type { ChoiceEffect, SocietyMetrics, Stats } from './types.js';
 
 export function clampStat(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -30,6 +30,16 @@ export function sanitizeEffect(raw: unknown): ChoiceEffect {
   if (typeof raw.setFlag === 'string' && raw.setFlag.length <= 40) effect.setFlag = raw.setFlag;
   if (Array.isArray(raw.setFlags)) {
     effect.setFlags = raw.setFlags.filter((f): f is string => typeof f === 'string' && f.length <= 40).slice(0, 8);
+  }
+  if (isRecord(raw.society)) {
+    const society: Partial<SocietyMetrics> = {};
+    for (const key of ['stability', 'prosperity'] as const) {
+      const value = raw.society[key];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        society[key] = Math.max(-20, Math.min(20, Math.round(value)));
+      }
+    }
+    effect.society = society;
   }
   return effect;
 }

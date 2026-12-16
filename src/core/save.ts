@@ -1,8 +1,8 @@
 import { clampStat, sanitizeEffect } from './rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import type {
-  ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, StatDelta, Stats, TimelineEntry,
-  TurnPresentation, WorldState,
+  ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
+  StatDelta, Stats, TimelineEntry, TurnPresentation, WorldState,
 } from './types.js';
 import type { KeyValueStorage } from './storage.js';
 
@@ -123,7 +123,33 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     ...(text(raw.secret, 200) !== null ? { secret: text(raw.secret, 200)! } : {}),
     ...(Array.isArray(raw.news) ? { news: stringList(raw.news, 1000) } : {}),
     ...(decodeActionRecord(raw.action) ? { action: decodeActionRecord(raw.action)! } : {}),
+    ...(decodeSocialImpact(raw.social) ? { social: decodeSocialImpact(raw.social)! } : {}),
   };
+}
+
+function decodeSociety(raw: unknown): SocietyMetrics | undefined {
+  if (!isRecord(raw)) return undefined;
+  const stability = numberValue(raw.stability, 0, 100);
+  const prosperity = numberValue(raw.prosperity, 0, 100);
+  if (stability === null || prosperity === null) return undefined;
+  return { stability, prosperity };
+}
+
+function decodeSocialImpact(raw: unknown): SocialImpact | undefined {
+  if (!isRecord(raw)) return undefined;
+  const rankIndex = integer(raw.rankIndex, 0, 999);
+  const rankName = text(raw.rankName, 100, false);
+  const multiplier = numberValue(raw.multiplier, 0, 100);
+  const summary = text(raw.summary, 500, false);
+  if (rankIndex === null || !rankName || multiplier === null || !summary) return undefined;
+  const changes: Partial<SocietyMetrics> = {};
+  if (isRecord(raw.changes)) {
+    for (const key of ['stability', 'prosperity'] as const) {
+      const value = numberValue(raw.changes[key], -100, 100);
+      if (value !== null) changes[key] = value;
+    }
+  }
+  return { rankIndex, rankName, multiplier, changes, summary };
 }
 
 function decodeActionRecord(raw: unknown): ActionRecord | undefined {
@@ -205,6 +231,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     flags: stringList(raw.flags, 80),
     log,
     timeline,
+    society: decodeSociety(raw.society) ?? { stability: 50, prosperity: 50 },
     status: raw.status === 'ended' ? 'ended' : 'playing',
     ...(raw.paused === true ? { paused: true } : {}),
     ...(pending ? { pending } : {}),

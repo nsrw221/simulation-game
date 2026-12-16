@@ -1,5 +1,21 @@
 export type GameMode = 'local' | 'api';
 
+export interface SocietyMetrics {
+  /** 秩序：0–100 */
+  stability: number;
+  /** 民生：0–100 */
+  prosperity: number;
+}
+
+/** 一次行动/事件对天下局势产生的实际影响记录。 */
+export interface SocialImpact {
+  rankIndex: number;
+  rankName: string;
+  multiplier: number;
+  changes: Partial<SocietyMetrics>;
+  summary: string;
+}
+
 /** 自由行动的分类：规则层据此决定判定属性、难度和后果。 */
 export type ActionCategory = 'cultivate' | 'explore' | 'social' | 'fight' | 'travel' | 'rest' | 'other';
 
@@ -46,6 +62,8 @@ export interface ChoiceRequirement {
   /** 仅当角色气血归零（已死）时满足。 */
   dead?: boolean;
   stats?: Partial<Stats>;
+  /** 触发所需的最低天下指标。 */
+  society?: Partial<SocietyMetrics>;
   requiredFlags?: string[];
   excludedFlags?: string[];
   requiredTraits?: string[];
@@ -116,6 +134,8 @@ export interface ChoiceEffect {
   addMemory?: string;
   setFlag?: string;
   setFlags?: string[];
+  /** 事件的社会影响基数，由规则按玩家社会层级缩放后落到天下指标。 */
+  society?: Partial<SocietyMetrics>;
 }
 
 export interface Choice {
@@ -168,6 +188,8 @@ export interface TimelineEntry {
   secret?: string;
   /** 自由行动的判定记录。 */
   action?: ActionRecord;
+  /** 本回合对天下局势的影响记录。 */
+  social?: SocialImpact;
   year: number;
   age: number;
   title: string;
@@ -193,6 +215,8 @@ export interface WorldState {
   flags: string[];
   log: LogEntry[];
   timeline: TimelineEntry[];
+  /** 天下局势指标；旧存档缺省时按 50/50 处理。 */
+  society?: SocietyMetrics;
   status: 'playing' | 'ended';
   ending?: string;
   endingRank?: {
@@ -213,6 +237,8 @@ export interface Scenario {
   title: string;
   description: string;
   realms: string[];
+  /** 社会层级名称，与领域阶段一一对应；缺省沿用 realms。 */
+  socialRanks?: string[];
   createInitialState(mode: GameMode, seed: number): WorldState;
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */

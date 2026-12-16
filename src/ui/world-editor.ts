@@ -128,6 +128,8 @@ export function mountWorldManager(
             <textarea data-field="background" rows="4">${escapeHtml(w.background)}</textarea>
             <label>境界 / 成长阶段（用逗号分隔，至少 2 个）</label>
             <input data-field="realms" value="${escapeHtml(w.realms.join('，'))}" />
+            <label>社会层级（可选，逗号分隔；留空则沿用成长阶段）</label>
+            <input data-field="socialRanks" value="${escapeHtml((w.socialRanks ?? []).join('，'))}" />
             <label>结局评级体系</label>
             <select data-field="rankStyle">
               ${RANK_STYLE_OPTIONS.map((opt) => `<option value="${opt.value}" ${w.rankStyle === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
@@ -202,7 +204,13 @@ export function mountWorldManager(
         }
         return;
       }
-      if (key === 'realms' || key === 'traits') {
+      if (key === 'realms' || key === 'traits' || key === 'socialRanks') {
+        if (key === 'socialRanks') {
+          const ranks = el.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+          if (ranks.length >= 2) w.socialRanks = ranks;
+          else delete w.socialRanks;
+          return;
+        }
         w[key] = el.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
       } else if (key === 'initialAge' || key === 'initialLifespan') {
         w[key] = Math.max(1, Number(el.value) || 1);

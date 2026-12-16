@@ -1,4 +1,5 @@
 import { clampStat } from './rules.js';
+import { getSociety } from './society.js';
 import type {
   Choice, ChoiceEffect, ChoiceRequirement, HiddenBranch, Scenario, Stats, WorldRules, WorldState,
 } from './types.js';
@@ -26,6 +27,14 @@ export function checkRequirement(state: WorldState, req?: ChoiceRequirement): Ru
   for (const trait of req.requiredTraits ?? []) if (!player.traits.includes(trait)) reasons.push(`需要特质：${trait}`);
   for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
     if (req.stats?.[key] !== undefined && player.stats[key] < req.stats[key]) reasons.push(`${key} 低于 ${req.stats[key]}`);
+  }
+  if (req.society) {
+    const society = getSociety(state);
+    for (const key of ['stability', 'prosperity'] as const) {
+      if (req.society[key] !== undefined && society[key] < req.society[key]!) {
+        reasons.push(`${key === 'stability' ? '秩序' : '民生'}低于 ${req.society[key]}`);
+      }
+    }
   }
   return { ok: reasons.length === 0, reasons };
 }
@@ -80,6 +89,7 @@ export function applyRulesToChoice(
     effect: {
       stats: penalty.stats ? { ...penalty.stats } : {},
       ...(penalty.lifespan !== undefined ? { lifespan: penalty.lifespan } : {}),
+      ...(penalty.society ? { society: { ...penalty.society } } : {}),
       addMemory: penalty.addMemory ?? choice.effect.addMemory,
     },
     outcomeText: `${choice.outcomeText}\n\n【触犯铁律】${c.message}`,

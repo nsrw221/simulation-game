@@ -171,6 +171,7 @@ export const cultivationScenario: Scenario = {
       flags: [],
       log: [{ turn: 0, year: 1, text: '你带着半卷残破功法，踏入修仙界。' }],
       timeline: [],
+      society: { stability: 50, prosperity: 50 },
       status: 'playing',
     };
   },
@@ -211,7 +212,7 @@ export const cultivationScenario: Scenario = {
           id: 'join',
           label: '拜入宗门，领取月例资源',
           outcomeText: '得授基础吐纳法，灵力渐稳，寿命亦有所增。',
-          effect: { stats: { spirit: 12, mindset: 5 }, lifespan: 5, setFlag: 'sect-member' },
+          effect: { stats: { spirit: 12, mindset: 5 }, lifespan: 5, setFlag: 'sect-member', society: { stability: 2 } },
         },
         {
           id: 'refuse',
@@ -296,7 +297,7 @@ export const cultivationScenario: Scenario = {
           id: 'listen',
           label: '远赴东方聆听大道之音',
           outcomeText: '道韵洗礼神魂，悟性大增。',
-          effect: { stats: { comprehension: 12, spirit: 8 } },
+          effect: { stats: { comprehension: 12, spirit: 8 }, society: { prosperity: 3 } },
         },
         {
           id: 'cultivate',
@@ -367,7 +368,7 @@ export const cultivationScenario: Scenario = {
           id: 'face',
           label: '依传承法门硬抗天雷',
           outcomeText: '九道紫雷劈落，你浴雷而立，道基愈发凝实。',
-          effect: { stats: { health: -15, spirit: 20, mindset: 8 }, setFlag: 'thunder-tempered' },
+          effect: { stats: { health: -15, spirit: 20, mindset: 8 }, setFlag: 'thunder-tempered', society: { stability: 3 } },
         },
         {
           id: 'array',
