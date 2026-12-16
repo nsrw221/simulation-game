@@ -188,7 +188,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .echo-news { color: #8fb4a0; font-size: 0.82rem; margin-top: 6px; line-height: 1.7; }
 .narration h2 { font-family: "LXGW WenKai", "KaiTi", "STKaiti", "Noto Serif CJK SC", serif; letter-spacing: 0.04em; }
 .fate-panel { margin-top: 0; margin-bottom: 12px; padding: 10px 14px; }
-.fate-panel .log { max-height: 120px; }
+.fate-head { display: flex; justify-content: space-between; align-items: baseline; color: #8b929c; font-size: 0.8rem; margin-bottom: 6px; }
+.fate-more { color: #6b7280; font-size: 0.72rem; }
+.compact-log { font-size: 0.78rem; color: #8f98a5; line-height: 1.6; }
+.compact-log div {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-bottom: none; padding: 1px 0;
+}
+.compact-log b { color: #6f7f93; font-weight: 600; margin-right: 4px; }
 .compact-status { margin-bottom: 12px; padding: 10px 14px; }
 .compact-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
 .compact-title { color: #d8c39a; font-size: 0.9rem; font-weight: 600; }

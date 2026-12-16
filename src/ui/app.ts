@@ -454,10 +454,13 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function renderFateLog(currentState: WorldState): string {
+    // 最新一条已在「上回余波」完整展示，长卷只呈现更早的简要记录。
+    const recent = currentState.log.slice(0, -1).slice(-5).reverse();
+    const olderCount = Math.max(0, currentState.log.length - 1 - recent.length);
     return `
       <div class="panel fate-panel">
-        <div class="sub" style="margin:0 0 6px">命运长卷</div>
-        <div class="log">${[...currentState.log].reverse().map((l) => `<div>[第${l.year}年] ${esc(l.text)}</div>`).join('')}</div>
+        <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
+        <div class="log compact-log">${recent.map((l) => `<div><b>${l.year}</b> ${esc(l.text)}</div>`).join('')}</div>
       </div>`;
   }
 
