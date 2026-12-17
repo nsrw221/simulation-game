@@ -1,6 +1,6 @@
 # Simulation Game 内容待办与候选剧情链
 
-- **基线 commit**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
+- **基线 commit**：`1be2e2e2a93f94d7a1394a31167a5e8e31e28f79`
 - **性质**：内容规划建议，不是已批准事件、不是自动实现承诺。
 - **重要口径**：`docs/C0_EVENT_LIBRARY_AUDIT.md` 是历史审计；其中都市当时是 6 个事件、`networked` 未消费。当前源码已到都市 `contentVersion: 2`、8 个事件，`networked` 已用于内推路线。本文件以当前源码为准。
 
@@ -20,7 +20,7 @@
 
 - **共享传承后续已补第一步**：`cave-return:share` → `inheritance-study`（青灯拆篇，要求苏晚晴存活且未坐化）；后续“外门风声”与“分道或同契”仍未实现，且分别依赖信息来源与关系/契约模型。
 - **宗门当职标记无后续**：`sect-duty` 的三个选择分别产生 `sect-strict`、`sect-kind`、`heard-poor-disciple`；目前只有即时属性和文本，无后续事件/关系变化。
-- **宗门大比标记无后续**：`sect-exam:fight` 产生 `sect-tournament`，无后续读取；大比结果没有真正影响之后的关系或机会。
+- **宗门大比标记已补一条后续**：`sect-tournament` 现被 `su-sparring-note`（晚晴约战帖）读取；`sect-strict`、`sect-kind`、`heard-poor-disciple`、`thunder-tempered`、`inheritance-studied` 仍无消费者。
 - **`thunder-tempered` 只有约束消费者**：`tribulation:face` 写入后，只在 `forbidden-tribulation` 约束中出现，没有正向后续事件。
 - **洞府/雷劫链可发现性不足**：`ancient-cave:seal` 是进入 `cave-return` 的必要选择；`explore` 虽然探索了洞府，却不产生入口 flag。`cave-return` 和 `tribulation` 都是 `once`，玩家容易看见“事件很多”却无法再次获得关键路线。
 - **人物关系仍偏薄**：初始苏晚晴/莫老樵关系值是 55；`inheritance-study` 已首次为苏晚晴加入事件级 `npcEffects`（好感/记忆/最近行动），但其他修仙事件仍没有 NPC 效果。
@@ -38,7 +38,7 @@
 
 1. **共享传承后续第二/三步（C2 候选）**：`inheritance-study` 已实现第一步“青灯拆篇”；“外门风声”必须先明确信息如何外泄（目前无知识/传闻系统），“分道或同契”需先评估关系/契约表达，不要直接批量添加固定事件。
 2. **当职选择的政治后果**：`sect-strict` / `sect-kind` / `heard-poor-disciple` 各自产生一条小后续，最好用同一个后续事件的不同条件分支或三个独立 `once` 事件。需要明确是否能和 `sect-duty` 的重复触发共存，避免无限刷 flag。
-3. **大比之后的同门关系**：`sect-tournament` → `rival-duel`/宗门声望/苏晚晴互动；当前没有宗门声望资源，可用 flag 或已有属性承载，不能添加“宗门声望数值”。
+3. **大比之后的同门关系（部分已落地）**：`sect-tournament` → `su-sparring-note` 已实现苏晚晴互动后续；如仍需宗门声望等更复杂表达，当前没有资源系统，可用 flag 或已有属性承载，不能添加“宗门声望数值”。
 4. **雷劫后的道基**：`thunder-tempered` → 一次后续境界/道基事件；注意现有 `forbidden-tribulation` 把该 flag 用在禁止标记中，新增内容不能破坏该规则语义。
 5. **洞府线索可发现性**：在 `ancient-cave` 之前或同时提供更清楚的文本提示/替代表达，但不新增“地图标记”系统；若需要“记得位置”之外的结构化线索，先检查 `cave-secret` 是否已足够。
 

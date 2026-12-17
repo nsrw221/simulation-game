@@ -1,7 +1,7 @@
 # 《都市浮沉》内容资料
 
 - **世界 ID**：`urban-life`
-- **基线 commit**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
+- **基线 commit**：`1be2e2e2a93f94d7a1394a31167a5e8e31e28f79`
 - **当前实现**：世界卡编译世界，`schemaVersion: 2`，`contentVersion: 2`。
 - **源码位置**：`src/scenarios/urban.ts`
 - **当前普通事件**：8；**选项**：18；**隐藏分支**：2（均为 immediate 隐藏结局）

@@ -1,10 +1,11 @@
 # 《缥缈仙途》内容资料
 
 - **世界 ID**：`cultivation`
-- **基线 commit**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
+- **基线 commit**：`1be2e2e2a93f94d7a1394a31167a5e8e31e28f79`
 - **当前实现**：内置代码世界，不是世界卡编译产物；当前没有独立 `worldCard`，也没有 `worldRules` 之外的世界书。
 - **源码位置**：`src/scenarios/cultivation.ts`、`src/scenarios/cultivation-events.ts`
-- **当前普通事件**：16；**选项**：39；**隐藏分支**：3（其中 1 个 immediate 隐藏结局）
+- **当前普通事件**：40（手写）+ 1 个组合式事件原型「同道求助」；**选项**：103；**隐藏分支**：3（其中 1 个 immediate 隐藏结局）
+- **事件调度**：本地驱动按时间线动态加权——未经历事件 ×1.6，同一事件按出现次数递减（1/(1+0.6n)），最近 3/6/10 回合分别 ×0.1/0.35/0.7；`sect-invite` 加入宗门后（`sect-member`）不再重复出现。
 
 > 新增内容提案应尊重当前事件 ID、人物 ID、flag 和既有路线。此文件记录当前真实内容，不代表所有 `CONTENT_PLAN.md` 的理想机制已经实现。
 
@@ -118,10 +119,10 @@ taboo（提示性禁忌，不等于自动规则）：
 
 | 事件 ID | 必须存活的 NPC |
 |---|---|
-| `old-friend` | `npc_mo`（莫老樵） |
-| `rival-duel` / `cave-return` / `sect-exam` / `inheritance-study` | `npc_su`（苏晚晴） |
+| `old-friend` / `old-friend-letter` | `npc_mo`（莫老樵） |
+| `rival-duel` / `cave-return` / `sect-exam` / `inheritance-study` / `su-sparring-note` | `npc_su`（苏晚晴） |
 
-注意：`inner-demon` 是回忆片段，`sect-invite` 为避免锁死宗门主线而保留；已呈现给玩家的 `pending` 回合仍可正常结算。世界卡 JSON **不支持**该门槛字段。
+注意：`inner-demon` 是回忆片段；`sect-invite` 使用 `excludedFlag: sect-member`（加入宗门后不再出现，拒绝后可再遇到），避免身份转换被重复触发；已呈现给玩家的 `pending` 回合仍可正常结算。世界卡 JSON **不支持**该门槛字段。
 
 **创作限制**：要写“苏晚晴后来提供线索”，不能直接写 `requiredRelationship`/`requiresNpcFlag` 等不存在的字段；当前可用的是 `shared-inheritance`、`sect-member` 等 flag、阶段、属性或 NPC 好感/记忆经年度演化的间接结果。若需要直接读取 `relationships`/NPC 阶段，应记录为引擎需求而不是伪字段。
 
@@ -251,6 +252,75 @@ taboo（提示性禁忌，不等于自动规则）：
 - `listen`（什么也不做，闭上眼去听那声剑鸣）— 悟性 +4、心性 +2。
 - `draw`（伸手握住剑柄，起身查看）— 气血 +2、悟性 +2、心性 +1；记忆“夜半闻剑鸣”。
 
+## 5.1 后续扩充事件（本轮新增 24 个）
+
+以下事件按内容方向分组，全部使用现有字段（`weight`/`minRealm`/`requiredFlag`/`requirement`/`once`），未伪造货币、物品、地图或组织系统。
+
+### 凡人与初入
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `mortal-labor` | 帮工换米 | w3 | `work` 气血-4 心性+4 记忆；`ask-else` 悟性+3 |
+| `roadside-tomb` | 路旁孤坟 | w1 | `offer` 心性+4 记忆；`pass` 心性+1 |
+| `beggar-alms` | 遇乞者 | w2 | `share` 气血-2 心性+5 记忆；`teach-water` 心性+3 悟性+1；`ignore` 心性-1 |
+| `broken-umbrella` | 破伞共渡 | w2 | `share-umbrella` 心性+3 悟性+1 记忆；`wait-alone` 心性+2 |
+
+### 修炼与悟道
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `bottleneck` | 瓶颈困顿 | w3，minRealm1 | `push` 气血-8 灵力+4 心性-2；`slow-down` 心性+5 悟性+3；`ask-friend` 心性+3 悟性+2 记忆 |
+| `night-cold-pond` | 寒潭洗髓 | w1，minRealm1，once | `dive` 气血-12 灵力+18 心性+6 记忆；`step-back` 心性+3 |
+| `dream-wander` | 梦入旧山 | w1，minRealm1 | `write-home` 心性+5 记忆；`meditate-dream` 心性+3 悟性+3 |
+| `sword-rust` | 磨洗旧剑 | w1 | `polish` 悟性+3 心性+2 记忆；`sheath` 心性+3 |
+
+### 散修、游历与坊市
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `caravan-escort` | 护送商队 | w2 | `escort` 气血-5 灵力+6 心性+2 记忆；`decline-escort` 心性+1 |
+| `wolf-trail` | 山狼踪迹 | w2 | `track-wolf` 气血-8 灵力+6 心性+3 记忆；`warn-village` 心性+2 悟性+2、社会 秩序+1；`detour` 心性+1 |
+| `ferry-crossing` | 渡口风波 | w2 | `row-her` 气血-4 心性+5 记忆；`wait-tide` 心性+2 |
+| `traveler-news` | 行脚商消息 | w2 | `listen-close` 悟性+4、社会 秩序-1；`buy-tea` 悟性+3 心性+1 记忆 |
+
+### 宗门日常（均需 `sect-member`）
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `sect-meal` | 伙房闲话 | w2，minRealm1 | `join-talk` 心性+3 悟性+2 记忆；`quiet-meal` 悟性+3 |
+| `sect-night-watch` | 值夜巡逻 | w2，minRealm1 | `check` 气血-2 心性+3 悟性+2 记忆；`drowse` 心性-1 悟性+1 |
+| `sect-library` | 藏经阁抄书 | w2，minRealm2 | `copy-carefully` 悟性+5 心性+2 记忆；`peek-forbidden` 心性-2 悟性+3 |
+| `sect-rival-taunt` | 同门挑衅 | w1，minRealm1 | `fight-back` 气血-6 心性+4 悟性+2 记忆；`laugh-off` 心性+2 悟性+1 |
+| `sect-elder-advice` | 执事点拨 | w1，minRealm1 | `ask-humbly` 悟性+5 心性+2 记忆；`own-way` 灵力+3 心性-1 |
+
+### 人际往来（代码侧存活门槛）
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `old-friend-letter` | 故人书信 | w1，minRealm1，莫老樵存活 | `reply` 心性+3；莫老樵好感+3/记忆/最近行动；`keep-quiet` 心性+2 灵力+2 |
+| `su-sparring-note` | 晚晴约战帖 | w1，minRealm2 + `sect-member` + `sect-tournament`，苏晚晴存活 | `accept-spar` 气血-5 悟性+5 心性+2；苏晚晴好感+4/记忆/最近行动；`decline-spar` 心性+1；苏晚晴好感-2/记忆 |
+
+### 探索机缘
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `beast-cub` | 受伤幼兽 | w1，minRealm1 | `release` 心性+5 记忆；`bandage` 灵力-3 心性+4 悟性+1 记忆；`hunt` 灵力+5 悟性+2 心性-3 记忆 |
+| `spirit-vein` | 灵脉泉眼 | w1，minRealm1，once | `draw` 灵力+20 悟性+5 气血-4 记忆；`share` 灵力+6 心性+4 记忆 |
+| `hermit-hut` | 山中隐者 | w1，minRealm2，once | `ask-dao` 悟性+8 心性+6 记忆；`ask-sword` 气血-6 悟性+6 心性+3 记忆 |
+
+### 局势与岁月
+
+| ID | 标题 | 触发 | 选项与主要效果 |
+|---|---|---|---|
+| `bandit-raid` | 劫修掠道 | w1，minRealm1 | `intervene` 气血-8 心性+5 灵力+3、社会 秩序+2 记忆；`report-fast` 气血-3 心性+3 悟性+2、社会 秩序+1；`bypass` 心性-2 |
+| `aging-mortal` | 岁月感怀 | w1，`requirement: minAge 40` | `accept-age` 心性+6 悟性+2 记忆；`fight-age` 灵力+8 气血-6 心性+2 |
+
+### 组合式事件原型（代码侧，不属于世界卡 JSON）
+
+| 原型 ID | 标题 | 触发 | 说明 |
+|---|---|---|---|
+| `companion-request` | 同道求助 · {参与者名} | w2.5；存在存活且有目标的同行者（含守山类）时进入事件池；参与者已故或不可参与时不出现 | 按好感加权确定性抽取参与者，按目标类别生成动机/选项/后果：修炼→讨教心得（倾囊/点到为止/婉拒）；探索→结伴探路（同行/先行/婉拒）；寻亲→打听消息（应下/婉拒）；经营→守铺一日（帮忙/婉拒）；守山→门槛闲话（坐下/推辞）。婉拒写入 NPC 记忆与好感变化，但不阻止其年度目标行动。`timeline[].eventId` 记录原型 ID，`title` 记录具体情境；实例化结果进 `pending`，读档不重抽 |
+
 ## 6. 隐藏分支与隐藏结局
 
 | ID | 标题 | 条件 | 奖励/性质 |
@@ -290,7 +360,7 @@ taboo（提示性禁忌，不等于自动规则）：
 | `sect-strict` | `sect-duty:report` | **当前无消费者** |
 | `sect-kind` | `sect-duty:let-go` | **当前无消费者** |
 | `heard-poor-disciple` | `sect-duty:inspect` | **当前无消费者** |
-| `sect-tournament` | `sect-exam:fight` | **当前无消费者** |
+| `sect-tournament` | `sect-exam:fight` | `su-sparring-note` 的 `requirement` |
 | `sword-heart` | 隐藏分支 `sword-heart` | 记录/隐藏分支标记，当前无事件消费者 |
 | `reincarnated` | 隐藏分支 `reincarnate` | 结局记录标记 |
 | `ascended` | 隐藏分支 `ascend` | 结局/飞升记录标记 |
@@ -300,7 +370,7 @@ taboo（提示性禁忌，不等于自动规则）：
 ### 7.3 当前内容缺口（详见 CONTENT_BACKLOG）
 
 - `shared-inheritance` 已有后续 `inheritance-study`（青灯拆篇）；外部草案中的“外门风声”需先定义真实信息传播来源，“分道或同契”需评估关系/契约模型，尚未实现。
-- `sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament` 只有即时记录，没有后续分支。
+- `sect-strict`、`sect-kind`、`heard-poor-disciple` 只有即时记录，没有后续分支（`sect-tournament` 已被 `su-sparring-note` 消费）。
 - 洞府/雷劫线对选择敏感：`ancient-cave:explore` 与 `seal` 是不同入口，`cave-return` 的 `once` 以及 `tribulation` 的 `once` 使关键路线容易错过；内容提示/替代表达需要设计。
 - 16 个事件中大量是独立重复事件；`inheritance-study` 已加入事件级 NPC 互动，其余人物关系仍主要靠年度演化。
 - 代码侧 `Scenario.canPresentEvent` 可检查指定 NPC 存活（如 `npc_su`），但**世界卡 JSON 不支持该字段**；外部作者不能在世界卡里声明 NPC 存活/好感条件。

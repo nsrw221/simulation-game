@@ -1,6 +1,6 @@
 # Simulation Game 离线内容创作总文档（Gemini 独立上下文）
 
-- **源码基线**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
+- **源码基线**：`1be2e2e2a93f94d7a1394a31167a5e8e31e28f79`
 - **资料日期**：2026-12-18
 - **用途**：本文件可单独上传给无法访问 Git 仓库的外部模型。它整合产品定位、当前字段规范、三个世界的完整事件库存/人物/路线和内容待办。
 - **边界**：只用于提出内容草案；不能直接发布、改引擎、改权威规则或改写已有 ID/flag 语义。资料以基线源码为准，未来变化必须同步维护。
@@ -18,6 +18,8 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - 本地与 API 双模式；`local` 可独立完成一局；API 失败回退本地。
 - 固定四维属性、寿命、阶段、flags、记忆、NPC 好感/目标/最近行动。
 - 本地事件池前置条件、权重、`once`、近期避重、事件与选项效果。
+- 基于时间线的动态事件权重（未经历优先、重复递减、近期降权），`sect-invite` 加入宗门后不再重复触发。
+- 组合式事件原型「同道求助」（代码侧 `buildDynamicEvents`/`resolveDynamicEvent`）：从存活同行者中按目标类别生成不同动机、选项与后果，pending 读档不重抽。
 - 隐藏分支/immediate 隐藏结局、世界规则、社会指标与按身份缩放的社会影响。
 - 修仙静态人物模板与运行时状态隔离、生命周期一致性（已故/寿终人物不再破境回血或被效果覆盖死亡状态）、组合式人物生成（`core/character-gen.ts`，固定 5 次抽样 + 权重/兼容校验，4 位固定涌现人物后可生成 1 名游历散修）、目标/性格效用驱动的年度行动（`proposeCompanionYearlyAction`）和代码侧运行时事件参与门槛（`Scenario.canPresentEvent`）；苏晚晴共享传承后续事件「青灯拆篇」（`inheritance-study`）。
 - 时间单位周/月/季/年，看海自动推进/暂停/倍速，手动待选持久化。
@@ -151,6 +153,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - `sect-exam`（宗门大比，w1，minRealm2 + `sect-member`，once）：`fight` 气血-10/悟性+5/心性+5 + `sect-tournament`；`watch` 悟性+6。
 - `refugees`（流民入城，w2）：`help` 气血-3/心性+3 + 社会民生+3/稳定+2 + 记忆；`call` 悟性+2 + 社会稳定+3/民生+1；`leave` 心性-1。
 - `night-sword`（夜半剑鸣，w1，minRealm1）：`listen` 悟性+4/心性+2；`draw` 气血+2/悟性+2/心性+1 + 记忆。
+- 后续扩充 24 个（凡人 `mortal-labor`/`roadside-tomb`/`beggar-alms`/`broken-umbrella`；修炼 `bottleneck`/`night-cold-pond`/`dream-wander`/`sword-rust`；游历 `caravan-escort`/`wolf-trail`/`ferry-crossing`/`traveler-news`；宗门 `sect-meal`/`sect-night-watch`/`sect-library`/`sect-rival-taunt`/`sect-elder-advice`；人际 `old-friend-letter`（莫老樵存活）/`su-sparring-note`（苏晚晴存活，消费 `sect-tournament`）；机缘 `beast-cub`/`spirit-vein`（once）/`hermit-hut`（once）；局势 `bandit-raid`；岁月 `aging-mortal`（minAge40））。另有动态原型 `companion-request`（同道求助，按参与者目标类别实例化）。
 
 ### 4.3 修仙隐藏分支与 flag
 
@@ -164,7 +167,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - `cave-secret` → cave-return。
 - `inheritance` → tribulation；同时是 forbidden-tribulation 禁止 flag。
 - `thunder-tempered` → forbidden-tribulation 禁止 flag（无正向后续）。
-- `shared-inheritance` → `inheritance-study`；`inheritance-studied`（来自互校/分篇）、`sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament`、`sword-heart`、`reincarnated`、`ascended` 当前无普通事件消费者（多为记录/隐藏分支标记）。
+- `shared-inheritance` → `inheritance-study`；`sect-tournament` → `su-sparring-note`；`inheritance-studied`、`sect-strict`、`sect-kind`、`heard-poor-disciple`、`sword-heart`、`reincarnated`、`ascended` 当前无普通事件消费者（多为记录/隐藏分支标记）。
 
 ### 4.4 修仙主要路线与缺口
 
