@@ -17,6 +17,11 @@ interface ValidationContext {
   attributeKeys: Set<StatKey>;
   traits: Set<string>;
   npcIds: Set<string>;
+  /** 属性变化下限：外部世界卡固定 -20，内置内容单独容纳既有的 -25 反噬。 */
+  minEffectStat: number;
+  /** 内置内容快照不冻结 traits/npcs，只校验引用格式而不检查注册表引用。 */
+  checkTraitRefs: boolean;
+  checkNpcRefs: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -107,8 +112,10 @@ function validateRequirement(
     if (raw[key] !== undefined) checkStringArray(raw[key], `${path}.${key}`, errors, 0, 20);
   }
   if (raw.requiredTraits !== undefined && checkStringArray(raw.requiredTraits, `${path}.requiredTraits`, errors, 0, 20)) {
-    for (const trait of raw.requiredTraits) {
-      if (!ctx.traits.has(trait)) errors.push(`${path}.requiredTraits 引用不存在标签：${trait}`);
+    if (ctx.checkTraitRefs) {
+      for (const trait of raw.requiredTraits) {
+        if (!ctx.traits.has(trait)) errors.push(`${path}.requiredTraits 引用不存在标签：${trait}`);
+      }
     }
   }
 }
@@ -126,7 +133,7 @@ function validateEffect(
           errors.push(`${path}.stats 引用未定义属性：${key}`);
           continue;
         }
-        checkNumber(value, `${path}.stats.${key}`, errors, -20, 20);
+        checkNumber(value, `${path}.stats.${key}`, errors, ctx.minEffectStat, 20);
       }
     }
   }
@@ -155,7 +162,7 @@ function validateEffect(
         if (!isRecord(item)) { errors.push(`${itemPath} 必须是对象`); return; }
         checkKeys(item, ['npcId', 'affinity', 'memory', 'lastAction'], itemPath, errors);
         if (!isSafeId(item.npcId)) errors.push(`${itemPath}.npcId 无效`);
-        else if (!ctx.npcIds.has(item.npcId)) errors.push(`${itemPath}.npcId 引用不存在 NPC：${item.npcId}`);
+        else if (ctx.checkNpcRefs && !ctx.npcIds.has(item.npcId)) errors.push(`${itemPath}.npcId 引用不存在 NPC：${item.npcId}`);
         if (item.affinity !== undefined) checkNumber(item.affinity, `${itemPath}.affinity`, errors, -20, 20);
         if (item.memory !== undefined) checkString(item.memory, `${itemPath}.memory`, errors, 0, 120);
         if (item.lastAction !== undefined) checkString(item.lastAction, `${itemPath}.lastAction`, errors, 0, 120);
@@ -422,9 +429,56 @@ export function validateWorldCardV2(raw: unknown): string[] {
     attributeKeys,
     traits: new Set(traits),
     npcIds,
+    minEffectStat: -20,
+    checkTraitRefs: true,
+    checkNpcRefs: true,
   };
   validateLore(raw.lorebook, errors);
   validateEvents(raw.eventPool, ctx, errors);
+  if (raw.worldRules !== undefined) validateWorldRules(raw.worldRules, ctx, errors);
+  if (raw.hiddenBranches !== undefined) validateHiddenBranches(raw.hiddenBranches, ctx, errors);
+  return errors;
+}
+
+const BUILTIN_CONTENT_KEYS = [
+  'title', 'description', 'realms', 'eventPool', 'worldRules', 'hiddenBranches', 'rankStyle', 'autoBreakthrough',
+] as const;
+
+/** 校验内置世界冻结的纯数据内容；复用世界卡校验器，仅内置内容允许既有的 -25 反噬。 */
+export function validateBuiltinWorldContent(raw: unknown): string[] {
+  const errors: string[] = [];
+  if (!isRecord(raw)) return ['内置世界内容快照必须是对象'];
+  checkKeys(raw, BUILTIN_CONTENT_KEYS, 'content', errors);
+  checkString(raw.title, 'content.title', errors, 1, 120);
+  checkString(raw.description, 'content.description', errors, 0, 500);
+  let stages = 0;
+  if (!Array.isArray(raw.realms) || raw.realms.length < 2 || raw.realms.length > 12) {
+    errors.push('content.realms 成长阶段必须是 2–12 个字符串');
+  } else {
+    stages = raw.realms.length;
+    raw.realms.forEach((realm, index) => {
+      if (typeof realm !== 'string' || !realm.trim() || realm.length > 60) {
+        errors.push(`content.realms[${index}] 无效`);
+      }
+    });
+  }
+  if (raw.rankStyle !== undefined && !RANK_STYLES.includes(raw.rankStyle as (typeof RANK_STYLES)[number])) {
+    errors.push('content.rankStyle 枚举不合法');
+  }
+  if (raw.autoBreakthrough !== undefined && typeof raw.autoBreakthrough !== 'boolean') {
+    errors.push('content.autoBreakthrough 必须是布尔值');
+  }
+  if (raw.eventPool === undefined) errors.push('content.eventPool 必填');
+  const ctx: ValidationContext = {
+    stages,
+    attributeKeys: new Set<StatKey>(STAT_KEYS),
+    traits: new Set<string>(),
+    npcIds: new Set<string>(),
+    minEffectStat: -25,
+    checkTraitRefs: false,
+    checkNpcRefs: false,
+  };
+  if (raw.eventPool !== undefined) validateEvents(raw.eventPool, ctx, errors);
   if (raw.worldRules !== undefined) validateWorldRules(raw.worldRules, ctx, errors);
   if (raw.hiddenBranches !== undefined) validateHiddenBranches(raw.hiddenBranches, ctx, errors);
   return errors;

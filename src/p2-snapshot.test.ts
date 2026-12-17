@@ -99,9 +99,10 @@ test('old saves without a world snapshot are loaded and fill a snapshot without 
   session.dispose();
 });
 
-test('cultivation runs keep a builtin snapshot marker', () => {
+test('cultivation runs keep a builtin content snapshot', () => {
   const state = createGame(cultivationScenario, 'local', 1);
   assert.equal(state.worldSnapshot?.source, 'builtin');
   assert.equal(state.worldSnapshot?.scenarioId, 'cultivation');
   assert.equal(state.worldSnapshot?.schemaVersion, 2);
+  assert.equal(state.worldSnapshot?.content?.title, cultivationScenario.title);
 });

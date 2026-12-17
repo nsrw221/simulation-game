@@ -121,7 +121,7 @@ export class VersionedStorage<T> {
 
     try {
       const previous = this.storage.getItem(this.key);
-      if (previous) {
+      if (previous !== null && this.decodeText(previous) !== null) {
         // 备份失败时不覆盖主存档，宁可报告失败也不冒丢档风险。
         this.storage.setItem(this.backupKey, previous);
       }

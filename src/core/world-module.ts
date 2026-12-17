@@ -2,6 +2,7 @@ import type {
   Choice,
   ChoiceEffect,
   ChoiceRequirement,
+  BuiltinWorldContent,
   HiddenBranch,
   LoreEntry,
   NpcEffect,
@@ -18,10 +19,10 @@ import type {
 } from './types.js';
 import { nextRandom } from './rng.js';
 import { defaultAttributes, defaultStatsMap, STAT_KEYS } from './attributes.js';
-import { MAX_WORLD_CARD_CHARS, validateWorldCardV2 } from './world-schema.js';
+import { MAX_WORLD_CARD_CHARS, validateBuiltinWorldContent, validateWorldCardV2 } from './world-schema.js';
 import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from './types.js';
 
-export type { WorldModule, WorldSnapshot, AttributeDef, WorldNpcDef } from './types.js';
+export type { WorldModule, WorldSnapshot, AttributeDef, WorldNpcDef, BuiltinWorldContent } from './types.js';
 export { WORLD_SCHEMA_VERSION, WORLD_CARD_FORMAT } from './types.js';
 export { MAX_WORLD_CARD_CHARS } from './world-schema.js';
 
@@ -417,7 +418,7 @@ function importNpcs(raw: unknown): WorldNpcDef[] {
   }));
 }
 
-/** 从当前 Scenario 生成可序列化快照；旧存档/内置剧本没有卡时使用 builtin 降级。 */
+/** 从当前 Scenario 生成可序列化快照；卡世界保存完整模块，内置世界保存白名单纯数据内容。 */
 export function snapshotForScenario(scenario: Scenario): WorldSnapshot {
   if (scenario.worldCard) {
     return {
@@ -428,11 +429,26 @@ export function snapshotForScenario(scenario: Scenario): WorldSnapshot {
       module: structuredClone(scenario.worldCard),
     };
   }
+  const content: BuiltinWorldContent = {
+    title: scenario.title,
+    description: scenario.description,
+    realms: [...scenario.realms],
+    eventPool: structuredClone(scenario.eventPool),
+    ...(scenario.worldRules ? { worldRules: structuredClone(scenario.worldRules) } : {}),
+    ...(scenario.hiddenBranches ? { hiddenBranches: structuredClone(scenario.hiddenBranches) } : {}),
+    ...(scenario.rankStyle ? { rankStyle: scenario.rankStyle } : {}),
+    ...(typeof scenario.autoBreakthrough === 'boolean' ? { autoBreakthrough: scenario.autoBreakthrough } : {}),
+  };
+  const errors = validateBuiltinWorldContent(content);
+  if (errors.length > 0) {
+    throw new Error(`内置世界内容校验失败：${errors.slice(0, 8).join('；')}`);
+  }
   return {
     schemaVersion: WORLD_SCHEMA_VERSION,
     contentVersion: 1,
     source: 'builtin',
     scenarioId: scenario.id,
+    content,
   };
 }
 
@@ -446,7 +462,21 @@ export function decodeWorldSnapshot(raw: unknown): WorldSnapshot | undefined {
   const scenarioId = String(raw.scenarioId);
   const contentVersion = Number(raw.contentVersion);
   if (raw.source === 'builtin') {
-    return { schemaVersion: WORLD_SCHEMA_VERSION, contentVersion, source: 'builtin', scenarioId };
+    if (raw.content === undefined) {
+      return { schemaVersion: WORLD_SCHEMA_VERSION, contentVersion, source: 'builtin', scenarioId };
+    }
+    if (validateBuiltinWorldContent(raw.content).length > 0) return undefined;
+    try {
+      return {
+        schemaVersion: WORLD_SCHEMA_VERSION,
+        contentVersion,
+        source: 'builtin',
+        scenarioId,
+        content: cloneBuiltinContent(raw.content as BuiltinWorldContent),
+      };
+    } catch {
+      return undefined;
+    }
   }
   if (!isRecord(raw.module)) return undefined;
   try {
@@ -464,6 +494,43 @@ export function decodeWorldSnapshot(raw: unknown): WorldSnapshot | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** 只复制白名单内的纯数据字段，不携带任何函数或额外属性。 */
+function cloneBuiltinContent(content: BuiltinWorldContent): BuiltinWorldContent {
+  return {
+    title: content.title,
+    description: content.description,
+    realms: [...content.realms],
+    eventPool: structuredClone(content.eventPool),
+    ...(content.worldRules ? { worldRules: structuredClone(content.worldRules) } : {}),
+    ...(content.hiddenBranches ? { hiddenBranches: structuredClone(content.hiddenBranches) } : {}),
+    ...(content.rankStyle ? { rankStyle: content.rankStyle } : {}),
+    ...(typeof content.autoBreakthrough === 'boolean' ? { autoBreakthrough: content.autoBreakthrough } : {}),
+  };
+}
+
+/** 将内置快照中冻结的纯数据字段按白名单覆盖当前注册表剧本，保留内置函数。 */
+export function restoreBuiltinScenario(scenario: Scenario, snapshot: WorldSnapshot): Scenario {
+  if (snapshot.source !== 'builtin' || !snapshot.content) return scenario;
+  if (validateBuiltinWorldContent(snapshot.content).length > 0) return scenario;
+  const content = snapshot.content;
+  const restored: Scenario = {
+    ...scenario,
+    title: content.title,
+    description: content.description,
+    realms: [...content.realms],
+    eventPool: structuredClone(content.eventPool),
+  };
+  if (content.worldRules) restored.worldRules = structuredClone(content.worldRules);
+  else delete restored.worldRules;
+  if (content.hiddenBranches) restored.hiddenBranches = structuredClone(content.hiddenBranches);
+  else delete restored.hiddenBranches;
+  if (content.rankStyle) restored.rankStyle = content.rankStyle;
+  else delete restored.rankStyle;
+  if (typeof content.autoBreakthrough === 'boolean') restored.autoBreakthrough = content.autoBreakthrough;
+  else delete restored.autoBreakthrough;
+  return restored;
 }
 
 function importLoreEntries(rawEntries: unknown): LoreEntry[] {

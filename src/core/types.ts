@@ -381,4 +381,18 @@ export interface WorldSnapshot {
   source: 'builtin' | 'card';
   scenarioId: string;
   module?: WorldModule;
+  /** 内置世界开局冻结的纯数据内容；旧 builtin 标记缺少该字段时回退当前注册表。 */
+  content?: BuiltinWorldContent;
+}
+
+/** 内置世界可冻结的纯数据内容：只含白名单字段，不含任何函数或初始状态逻辑。 */
+export interface BuiltinWorldContent {
+  title: string;
+  description: string;
+  realms: string[];
+  eventPool: ScenarioEvent[];
+  worldRules?: WorldRules;
+  hiddenBranches?: HiddenBranch[];
+  rankStyle?: RankStyle;
+  autoBreakthrough?: boolean;
 }

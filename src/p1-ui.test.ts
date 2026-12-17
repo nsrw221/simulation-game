@@ -90,6 +90,64 @@ test('UI shows corrupted-save warning, blocks starting and supports reset', () =
   }
 });
 
+test('UI shows a no-backup warning for a corrupted world snapshot and keeps the primary save untouched', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    const state = createGame(cultivationScenario, 'local', 42);
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', state).ok, true);
+    const raw = win.localStorage.getItem('simulation-game:save:v1');
+    assert.ok(raw);
+    const envelope = JSON.parse(raw) as { payload: { worldSnapshot: { schemaVersion: number } } };
+    envelope.payload.worldSnapshot.schemaVersion = 999;
+    const corruptedRaw = JSON.stringify(envelope);
+    win.localStorage.setItem('simulation-game:save:v1', corruptedRaw);
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1:backup'), null);
+
+    mountApp(root);
+    const warning = root.querySelector('.storage-warning');
+    assert.ok(warning);
+    assert.match(warning?.textContent ?? '', /损坏/);
+    assert.match(warning?.textContent ?? '', /没有可用备份/);
+    assert.ok(root.querySelector('[data-action="reset-corrupted-save"]'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, true);
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1'), corruptedRaw);
+
+    root.querySelector<HTMLButtonElement>('[data-action="reset-corrupted-save"]')!.click();
+    assert.equal(root.querySelector('.storage-warning'), null);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="start-local"]')?.disabled, false);
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1'), null);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI reports a valid backup recovery without offering corrupted-save reset', () => {
+  const { dom, win, root } = setupDom();
+  try {
+    const stateA = endedState(42);
+    const stateB = endedState(43);
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', stateA).ok, true);
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', stateB).ok, true);
+    assert.ok(win.localStorage.getItem('simulation-game:save:v1:backup'));
+
+    const raw = win.localStorage.getItem('simulation-game:save:v1');
+    assert.ok(raw);
+    const envelope = JSON.parse(raw) as { payload: { worldSnapshot: { schemaVersion: number } } };
+    envelope.payload.worldSnapshot.schemaVersion = 999;
+    const corruptedRaw = JSON.stringify(envelope);
+    win.localStorage.setItem('simulation-game:save:v1', corruptedRaw);
+
+    mountApp(root);
+    const warning = root.querySelector('.storage-warning');
+    assert.ok(warning);
+    assert.match(warning?.textContent ?? '', /备份/);
+    assert.equal(root.querySelector('[data-action="reset-corrupted-save"]'), null);
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1'), corruptedRaw);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('UI reports a game save failure instead of silently continuing', async () => {
   const fake = memoryStorage();
   const failing: KeyValueStorage = {

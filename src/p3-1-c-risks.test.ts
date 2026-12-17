@@ -6,7 +6,7 @@ import { LocalDriver } from './core/local-driver.js';
 import { loadGameResult, saveGame } from './core/save.js';
 import { GameSession } from './core/session.js';
 import type { KeyValueStorage } from './core/storage.js';
-import type { Scenario, ScenarioEvent, WorldSnapshot } from './core/types.js';
+import type { Scenario, ScenarioEvent, WorldSnapshot, WorldState } from './core/types.js';
 import {
   compileWorldModule,
   decodeWorldSnapshot,
@@ -56,6 +56,32 @@ function builtinVariant(title: string, eventTitle: string): Scenario {
   return {
     ...cultivationScenario,
     title,
+    description: `${title}的旧版描述`,
+    realms: ['旧凡', '旧炼', '旧筑', '旧金', '旧婴', '旧神'],
+    rankStyle: 'ancient',
+    autoBreakthrough: false,
+    worldRules: {
+      taboo: ['旧版禁忌'],
+      constraints: [
+        {
+          id: 'old-builtin-rule',
+          description: '旧版铁律',
+          forbiddenKeywords: ['旧版禁术'],
+          unless: { minRealm: 2 },
+          penalty: { stats: { health: -25, mindset: -8 }, addMemory: '旧版铁律反噬' },
+          message: '旧版铁律反噬。',
+        },
+      ],
+    },
+    hiddenBranches: [
+      {
+        id: 'old-builtin-branch',
+        title: '旧版隐藏分支',
+        narration: '这是旧版内置内容的隐藏分支。',
+        requirement: { minRealm: 1 },
+        reward: { stats: { comprehension: 5 } },
+      },
+    ],
     eventPool: [
       {
         id: 'builtin-version-probe',
@@ -63,7 +89,7 @@ function builtinVariant(title: string, eventTitle: string): Scenario {
         narration: `${title}的版本探针事件。`,
         weight: 1,
         choices: [
-          { id: 'probe-a', label: '继续', outcomeText: '继续前行。', effect: {} },
+          { id: 'probe-a', label: '继续', outcomeText: '继续前行。', effect: { stats: { health: -25 } } },
           { id: 'probe-b', label: '停留', outcomeText: '原地停留。', effect: {} },
         ],
       },
@@ -71,11 +97,21 @@ function builtinVariant(title: string, eventTitle: string): Scenario {
   };
 }
 
-test('[A-04][RISK] builtin cultivation old save must keep old content after builtin content changes', (t) => {
+test('[A-04][CONTRACT] builtin cultivation content freezes across normal save/load and keeps builtin functions', (t) => {
   const oldScenario = builtinVariant(OLD_BUILTIN_TITLE, '旧版事件');
   const storage = memoryStorage();
   const state = createGame(oldScenario, 'local', SEED);
+  assert.equal(state.worldSnapshot?.source, 'builtin');
+  assert.equal(state.worldSnapshot?.scenarioId, 'cultivation');
+  const frozen = state.worldSnapshot?.content;
+  assert.ok(frozen);
+  assert.equal(frozen.title, OLD_BUILTIN_TITLE);
+  assert.equal(Object.prototype.hasOwnProperty.call(frozen, 'evolveYear'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(frozen, 'createInitialState'), false);
   assert.equal(saveGame(storage, 'save', state).ok, true);
+  const loaded = loadGameResult(storage, 'save');
+  assert.equal(loaded.status, 'ok');
+  assert.equal(loaded.value?.worldSnapshot?.content?.title, OLD_BUILTIN_TITLE);
 
   const session = new GameSession({
     storage,
@@ -88,11 +124,78 @@ test('[A-04][RISK] builtin cultivation old save must keep old content after buil
   t.after(() => session.dispose());
   assert.equal(session.getState()?.runId, state.runId);
   const restored = session.getScenario();
-  if (restored.title === cultivationScenario.title &&
-      restored.eventPool[0]?.title === cultivationScenario.eventPool[0]?.title) {
-    t.todo('A-04 内置修仙旧局恢复成当前注册表内容');
-  }
-  assert.deepEqual([restored.title, restored.eventPool[0]?.title], [OLD_BUILTIN_TITLE, '旧版事件']);
+  assert.equal(restored.id, 'cultivation');
+  assert.notEqual(restored.title, cultivationScenario.title);
+  assert.equal(restored.title, OLD_BUILTIN_TITLE);
+  assert.equal(restored.description, oldScenario.description);
+  assert.deepEqual(restored.realms, oldScenario.realms);
+  assert.deepEqual(restored.eventPool, oldScenario.eventPool);
+  assert.deepEqual(restored.worldRules, oldScenario.worldRules);
+  assert.deepEqual(restored.hiddenBranches, oldScenario.hiddenBranches);
+  assert.equal(restored.rankStyle, 'ancient');
+  assert.equal(restored.autoBreakthrough, false);
+  assert.equal(restored.evolveYear, cultivationScenario.evolveYear);
+  assert.equal(restored.createInitialState, cultivationScenario.createInitialState);
+  const probe = structuredClone(session.getState());
+  assert.ok(probe);
+  assert.ok(Array.isArray(restored.evolveYear?.(probe, {})));
+});
+
+test('[A-04][RISK] corrupted builtin content snapshot is rejected instead of falling back', () => {
+  const state = createGame(cultivationScenario, 'local', SEED);
+  assert.ok(state.worldSnapshot?.content);
+
+  const extraField = structuredClone(state.worldSnapshot);
+  (extraField.content as unknown as Record<string, unknown>).evolveYear = 'stored-code';
+  assert.equal(decodeWorldSnapshot(extraField), undefined);
+
+  const outOfRange = structuredClone(state.worldSnapshot);
+  outOfRange.content!.eventPool[0].choices[0].effect.stats = { health: -26 };
+  assert.equal(decodeWorldSnapshot(outOfRange), undefined);
+
+  const storage = memoryStorage();
+  assert.equal(saveGame(storage, 'save', state).ok, true);
+  const raw = storage.map.get('save');
+  assert.ok(raw);
+  const envelope = JSON.parse(raw) as { payload: { worldSnapshot: WorldSnapshot } };
+  const savedContent = envelope.payload.worldSnapshot.content;
+  assert.ok(savedContent);
+  savedContent.title = 123 as unknown as string;
+  storage.map.set('save', JSON.stringify(envelope));
+
+  const loaded = loadGameResult(storage, 'save');
+  assert.equal(loaded.status, 'corrupted');
+  assert.equal(loaded.value, null);
+  assert.match(loaded.error ?? '', /损坏/);
+});
+
+test('[A-04][COMPAT] legacy builtin marker without content still restores the current registry scenario', (t) => {
+  const storage = memoryStorage();
+  const state = createGame(cultivationScenario, 'local', SEED);
+  const legacySnapshot: WorldSnapshot = {
+    schemaVersion: 2,
+    contentVersion: 1,
+    source: 'builtin',
+    scenarioId: 'cultivation',
+  };
+  assert.equal(saveGame(storage, 'save', { ...state, worldSnapshot: legacySnapshot }).ok, true);
+  assert.equal(decodeWorldSnapshot(legacySnapshot)?.content, undefined);
+
+  const session = new GameSession({
+    storage,
+    saveKey: 'save',
+    initialWorldId: 'cultivation',
+    resolveScenario,
+    createDriver: () => new LocalDriver(),
+  });
+
+  t.after(() => session.dispose());
+  assert.equal(session.getSnapshot().loadStatus, 'ok');
+  const restored = session.getScenario();
+  assert.equal(restored.title, cultivationScenario.title);
+  assert.equal(restored.eventPool[0]?.title, cultivationScenario.eventPool[0]?.title);
+  assert.equal(restored.evolveYear, cultivationScenario.evolveYear);
+  assert.equal(session.getState()?.worldSnapshot?.source, 'builtin');
 });
 
 // A-05：损坏卡快照与旧档缺失分开验证。
@@ -130,7 +233,7 @@ test('[A-05][CONTRACT] old save without snapshot still loads compatibly and fill
   session.dispose();
 });
 
-test('[A-05][RISK] corrupted card snapshot must be surfaced instead of silently treated as a missing old save', (t) => {
+test('[A-05][RISK] corrupted card snapshot must be surfaced instead of silently treated as a missing old save', async (t) => {
   const card = customCard('p3-1-c-corrupt-snapshot-world', '损坏快照世界', 2);
   const customStorage = memoryStorage();
   const sessionStorage = memoryStorage();
@@ -147,7 +250,8 @@ test('[A-05][RISK] corrupted card snapshot must be surfaced instead of silently 
   assert.ok(storedSnapshot?.module, '前置条件：存档中应包含卡快照');
   storedSnapshot.schemaVersion = 999;
   assert.equal(decodeWorldSnapshot(storedSnapshot), undefined);
-  sessionStorage.map.set('save', JSON.stringify(envelope));
+  const corruptedRaw = JSON.stringify(envelope);
+  sessionStorage.map.set('save', corruptedRaw);
 
   const session = new GameSession({
     storage: sessionStorage,
@@ -159,14 +263,110 @@ test('[A-05][RISK] corrupted card snapshot must be surfaced instead of silently 
 
   t.after(() => session.dispose());
   const snapshot = session.getSnapshot();
-  if (snapshot.loadStatus === 'ok' && !snapshot.warning &&
-      session.getState()?.worldSnapshot?.module?.id === card.id) {
-    t.todo('A-05 损坏的卡快照被无提示替换为当前版本');
+  assert.equal(snapshot.loadStatus, 'corrupted');
+  assert.equal(snapshot.state, null);
+  assert.equal(session.getState(), null);
+  assert.match(snapshot.warning, /损坏/);
+  assert.match(snapshot.warning, /没有可用备份/);
+  assert.equal(sessionStorage.map.has('save:backup'), false);
+  assert.equal(sessionStorage.map.get('save'), corruptedRaw);
+
+  const started = await session.start('local');
+  assert.equal(started.ok, false);
+  assert.match(started.error ?? '', /损坏/);
+  assert.equal(sessionStorage.map.get('save'), corruptedRaw, '损坏状态不能覆盖原档');
+});
+
+test('[A-05][RISK] null or mismatched scenarioId snapshot is rejected instead of degrading to a missing snapshot', () => {
+  const card = customCard('p3-1-c-invalid-snapshot-world', '非法快照世界', 2);
+  const storage = memoryStorage();
+  const state = createGame(compileWorldModule(card), 'local', SEED);
+  assert.equal(saveGame(storage, 'save', state).ok, true);
+  const originalRaw = storage.map.get('save');
+  assert.ok(originalRaw);
+  assert.equal(storage.map.has('save:backup'), false);
+
+  const mutations: Array<{ name: string; mutate: (payload: Record<string, unknown>) => void }> = [
+    { name: 'null', mutate: (payload) => { payload.worldSnapshot = null; } },
+    { name: 'mismatched scenarioId', mutate: (payload) => { payload.scenarioId = 'p3-1-c-other-world'; } },
+  ];
+  for (const { name, mutate } of mutations) {
+    const envelope = JSON.parse(originalRaw) as { payload: Record<string, unknown> };
+    mutate(envelope.payload);
+    storage.map.set('save', JSON.stringify(envelope));
+    const loaded = loadGameResult(storage, 'save');
+    assert.equal(loaded.status, 'corrupted', `${name} 快照不能静默回退`);
+    assert.equal(loaded.value, null, `${name} 快照不能产生可用状态`);
+    assert.match(loaded.error ?? '', /损坏/);
   }
-  assert.ok(
-    snapshot.loadStatus === 'corrupted' || snapshot.warning.trim().length > 0,
-    '损坏的卡快照应产生可见警告或 corrupted 状态，不能静默回退',
-  );
+});
+
+test('[A-05][CONTRACT] invalid snapshot state cannot overwrite the existing save', () => {
+  const card = customCard('p3-1-c-save-guard-world', '写入保护世界', 2);
+  const storage = memoryStorage();
+  const state = createGame(compileWorldModule(card), 'local', SEED);
+  assert.equal(saveGame(storage, 'save', state).ok, true);
+  const originalRaw = storage.map.get('save');
+  assert.ok(originalRaw);
+  assert.ok(state.worldSnapshot);
+
+  const invalidStates: WorldState[] = [
+    { ...state, worldSnapshot: null as unknown as WorldSnapshot },
+    { ...state, worldSnapshot: { ...state.worldSnapshot, scenarioId: 'p3-1-c-mismatch' } },
+  ];
+  for (const invalid of invalidStates) {
+    const saved = saveGame(storage, 'save', invalid);
+    assert.equal(saved.ok, false);
+    assert.match(saved.error ?? '', /校验失败|阻止覆盖/);
+    assert.equal(storage.map.get('save'), originalRaw);
+    assert.equal(storage.map.has('save:backup'), false);
+  }
+});
+
+test('[A-05][CONTRACT] corrupted primary save recovers from a valid backup and reports the recovery', (t) => {
+  const card = customCard('p3-1-c-backup-world', '备份恢复世界', 2);
+  const customStorage = memoryStorage();
+  const storage = memoryStorage();
+  assert.equal(saveCustomWorldList(customStorage, [card]).ok, true);
+
+  const scenario = compileWorldModule(card);
+  const stateA = createGame(scenario, 'local', SEED);
+  const stateB = createGame(scenario, 'local', SEED + 1);
+  assert.equal(saveGame(storage, 'save', stateA).ok, true);
+  assert.equal(saveGame(storage, 'save', stateB).ok, true);
+
+  const backupRaw = storage.map.get('save:backup');
+  assert.ok(backupRaw);
+  const backupEnvelope = JSON.parse(backupRaw) as { payload: { seed: number } };
+  assert.equal(backupEnvelope.payload.seed, stateA.seed);
+
+  const envelope = JSON.parse(storage.map.get('save')!) as { payload: { worldSnapshot: WorldSnapshot } };
+  envelope.payload.worldSnapshot.schemaVersion = 999;
+  const corruptedRaw = JSON.stringify(envelope);
+  storage.map.set('save', corruptedRaw);
+
+  const loaded = loadGameResult(storage, 'save');
+  assert.equal(loaded.status, 'ok');
+  assert.equal(loaded.source, 'backup');
+  assert.equal(loaded.recovered, true);
+  assert.match(loaded.error ?? '', /备份/);
+  assert.equal(loaded.value?.seed, stateA.seed);
+  assert.equal(loaded.value?.worldSnapshot?.source, 'card');
+  assert.equal(storage.map.get('save'), corruptedRaw, '读取恢复不应覆盖损坏主档');
+
+  const session = new GameSession({
+    storage,
+    saveKey: 'save',
+    initialWorldId: card.id,
+    resolveScenario: resolveWithCurrentWorlds(customStorage),
+    createDriver: () => new LocalDriver(),
+  });
+  t.after(() => session.dispose());
+  const snapshot = session.getSnapshot();
+  assert.equal(snapshot.loadStatus, 'ok');
+  assert.match(snapshot.warning, /备份/);
+  assert.equal(snapshot.scenario.id, card.id);
+  assert.equal(session.getState()?.seed, stateA.seed);
 });
 
 // A-06：本地与模拟 ApiDriver 对同一受限事件的对照（手动与看海）。

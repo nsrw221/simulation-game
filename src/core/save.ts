@@ -3,7 +3,7 @@ import { VersionedStorage, type StorageReadResult, type StorageWriteResult } fro
 import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
-  StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldState,
+  StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldSnapshot, WorldState,
 } from './types.js';
 import type { KeyValueStorage } from './storage.js';
 
@@ -238,7 +238,11 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     if (character) characters[id] = character;
   }
   if (!characters[playerId]) return null;
-  const worldSnapshot = raw.worldSnapshot === undefined ? undefined : decodeWorldSnapshot(raw.worldSnapshot);
+  let worldSnapshot: WorldSnapshot | undefined;
+  if (raw.worldSnapshot !== undefined) {
+    worldSnapshot = decodeWorldSnapshot(raw.worldSnapshot);
+    if (!worldSnapshot || worldSnapshot.scenarioId !== scenarioId) return null;
+  }
   const pending = decodePending(raw.pending);
   const endingRank = decodeEndingRank(raw.endingRank);
   const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];

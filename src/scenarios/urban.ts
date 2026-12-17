@@ -1,11 +1,17 @@
-import type { WorldModule } from '../core/types.js';
+import type { Choice, WorldModule } from '../core/types.js';
 import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from '../core/types.js';
+
+// 两版调整共用结果标记，防止先留任、后团建时再经历一次合并。
+const restructureChoices: Choice[] = [
+  { id: 'accept-package', label: '接受补偿离开', outcomeText: '你签下协议，把工牌放进纸箱。', effect: { stats: { mindset: 2, health: 2 }, setFlags: ['laid-off', 'restructure-done'] } },
+  { id: 'stay', label: '申请留下', outcomeText: '你写下申请，继续留在原来的团队。', effect: { stats: { spirit: 1, mindset: -2 }, setFlags: ['restructure-done'] } },
+];
 
 /** 现实都市：职场生存与晋升。属性/阶段/事件/结局均由世界卡定义。 */
 export const urbanWorld: WorldModule = {
   format: WORLD_CARD_FORMAT,
   schemaVersion: WORLD_SCHEMA_VERSION,
-  contentVersion: 1,
+  contentVersion: 2,
   id: 'urban-life',
   name: '都市浮沉',
   description: '从职场新人到合伙人的城市生存模拟。',
@@ -94,11 +100,38 @@ export const urbanWorld: WorldModule = {
     },
     {
       id: 'urban-restructure', title: '部门调整', weight: 2, once: true,
-      requirement: { minRealm: 1 },
+      requirement: { minRealm: 1, excludedFlags: ['networked', 'restructure-done'] },
       narration: '公司宣布部门合并，人事把两份文件推到你面前：一份是补偿协议，一份是留任申请。',
+      choices: restructureChoices,
+    },
+    {
+      id: 'urban-restructure-referral', title: '并组之后', weight: 2, once: true,
+      requirement: { minRealm: 1, requiredFlags: ['networked'], excludedFlags: ['restructure-done'] },
+      narration: '部门合并，人事把补偿协议和留任申请推到你面前。手机亮了。团建时认识的产品组同事林岚发来消息：“我们组缺人，我提了你的名字。”她那晚借给你的充电宝还躺在抽屉里。',
       choices: [
-        { id: 'accept-package', label: '接受补偿离开', outcomeText: '你签下协议，把工牌放进纸箱。', effect: { stats: { mindset: 2, health: 2 }, setFlags: ['laid-off'] } },
-        { id: 'stay', label: '申请留下', outcomeText: '你写下申请，继续留在原来的团队。', effect: { stats: { spirit: 1, mindset: -2 } } },
+        ...restructureChoices,
+        {
+          id: 'apply-transfer', label: '请林岚内推，申请转组',
+          outcomeText: '人事收下申请，说还得等产品组点头。你把充电宝塞进包里，想着哪天顺路还她。',
+          effect: { setFlags: ['restructure-done', 'transfer-applied'], addMemory: '通过团建认识的林岚申请转去产品组，等候答复。' },
+        },
+      ],
+    },
+    {
+      id: 'urban-handover', title: '一张交接单', weight: 3, once: true,
+      requirement: { requiredFlags: ['transfer-applied'], excludedFlags: ['laid-off', 'partner', 'transfer-closed'] },
+      narration: '转组申请终于有了回音。林岚带来一张交接单，产品组要你从头接手一批积压的客户反馈。原组也给你留了位子。签名栏空着，笔搁在旁边。',
+      choices: [
+        {
+          id: 'take', label: '签字，接下积压的工作',
+          outcomeText: '你把充电宝还给林岚。她把椅子拉到你旁边，两个人挨条回拨客户电话，直到楼下的便利店熄了灯。',
+          effect: { stats: { health: -3, spirit: 2 }, setFlags: ['transfer-closed', 'joined-product'], addMemory: '转到产品组，和林岚接手了积压的客户反馈。' },
+        },
+        {
+          id: 'withdraw', label: '撤回申请，留在原组',
+          outcomeText: '你把撤回单交给人事，亲自去还充电宝。林岚收下了，笑着说：“下回团建记得带条线。”',
+          effect: { stats: { mindset: 2 }, setFlags: ['transfer-closed'], addMemory: '撤回转组申请，留在原组。' },
+        },
       ],
     },
   ],

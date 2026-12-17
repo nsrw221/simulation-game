@@ -13,9 +13,20 @@ function byId(choices: Choice[]): Map<string, Choice> {
   return new Map(choices.map((choice) => [choice.id, choice]));
 }
 
-function choiceFor(worldId: string, state: WorldState, presentation: TurnPresentation): Choice {
+function choiceFor(
+  worldId: string,
+  state: WorldState,
+  presentation: TurnPresentation,
+  overrides: Record<string, string> = {},
+): Choice {
   const eventId = presentation.eventId ?? '';
   const choices = byId(presentation.choices);
+  const override = overrides[eventId];
+  if (override) {
+    const chosen = choices.get(override);
+    if (chosen) return chosen;
+    throw new Error(`missing overridden choice ${eventId}:${override}`);
+  }
   const player = state.characters[state.playerId];
   if (worldId === 'urban-life') {
     const id = ({
@@ -25,6 +36,7 @@ function choiceFor(worldId: string, state: WorldState, presentation: TurnPresent
       'urban-lead': 'take',
       'urban-partner': 'accept',
       'urban-restructure': 'stay',
+      'urban-restructure-referral': 'stay',
       'quiet-interlude': 'rest',
     } as Record<string, string>)[eventId];
     const chosen = id ? choices.get(id) : undefined;
@@ -51,7 +63,12 @@ function choiceFor(worldId: string, state: WorldState, presentation: TurnPresent
   throw new Error(`unexpected event/choice in ${worldId}: ${eventId}`);
 }
 
-async function playNormalRoute(worldId: string, seed: number, maxTurns = 100) {
+async function playNormalRoute(
+  worldId: string,
+  seed: number,
+  overrides: Record<string, string> = {},
+  maxTurns = 100,
+) {
   const scenario = getBuiltinScenario(worldId);
   assert.ok(scenario, `missing builtin ${worldId}`);
   const driver = new LocalDriver();
@@ -60,7 +77,7 @@ async function playNormalRoute(worldId: string, seed: number, maxTurns = 100) {
 
   while (state.status === 'playing' && route.length < maxTurns) {
     const { presentation, nextRngState } = await driver.presentTurn(state, scenario);
-    const choice = choiceFor(worldId, state, presentation);
+    const choice = choiceFor(worldId, state, presentation, overrides);
     route.push(`${presentation.eventId ?? 'no-event'}:${choice.id}`);
     state = applyChoice(state, choice, nextRngState, scenario);
   }
@@ -193,7 +210,7 @@ test('[LEGACY] urban-life normal route reaches the partner ending through legal 
     'urban-dinner:join',
     'urban-overtime:stay',
     'urban-review:apply',
-    'urban-restructure:stay',
+    'urban-restructure-referral:stay',
     'urban-lead:take',
     'urban-overtime:stay',
     'urban-partner:accept',
@@ -206,6 +223,51 @@ test('[LEGACY] urban-life normal route reaches the partner ending through legal 
   });
   assert.deepEqual(state.flags.filter((flag) => flag.startsWith('secret:')), ['secret:urban-partner-ending']);
   assert.equal(scenario.id, 'urban-life');
+});
+
+test('[CONTRACT] urban-life networking unlocks a transfer and handover through legal local events', async () => {
+  const { state, route } = await playNormalRoute('urban-life', 1, {
+    'urban-restructure-referral': 'apply-transfer',
+    'urban-handover': 'take',
+  });
+  assert.deepEqual(route, [
+    'urban-dinner:join',
+    'urban-overtime:stay',
+    'urban-review:apply',
+    'urban-restructure-referral:apply-transfer',
+    'urban-handover:take',
+    'urban-overtime:stay',
+    'urban-lead:take',
+    'urban-partner:accept',
+  ]);
+  assert.equal(state.status, 'ended');
+  assert.match(state.ending ?? '', /^【合伙人之路】/);
+  assert.deepEqual(state.characters.player.stats, {
+    health: 52, spirit: 46, comprehension: 60, mindset: 56,
+  });
+  for (const flag of ['networked', 'restructure-done', 'transfer-applied', 'transfer-closed', 'joined-product']) {
+    assert.ok(state.flags.includes(flag), `missing ${flag}`);
+  }
+  assert.ok(state.characters.player.memory.some((entry) => entry.includes('通过团建认识的林岚')));
+  assert.ok(state.characters.player.memory.some((entry) => entry.includes('转到产品组')));
+  assert.equal(route.filter((entry) => entry.startsWith('urban-restructure')).length, 1);
+});
+
+test('[CONTRACT] urban-life without networking keeps the ordinary restructure route', async () => {
+  const { state, route } = await playNormalRoute('urban-life', 1, {
+    'urban-dinner': 'early',
+  }, 4);
+  assert.deepEqual(route, [
+    'urban-dinner:early',
+    'urban-overtime:stay',
+    'urban-review:apply',
+    'urban-restructure:stay',
+  ]);
+  assert.equal(state.status, 'playing');
+  assert.equal(state.flags.includes('networked'), false);
+  assert.equal(state.flags.includes('restructure-done'), true);
+  assert.equal(state.flags.includes('transfer-applied'), false);
+  assert.equal(route.some((entry) => entry.startsWith('urban-handover')), false);
 });
 
 test('[LEGACY] fantasy-adventure normal route reaches the captain ending through legal local events', async () => {

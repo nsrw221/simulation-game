@@ -77,3 +77,89 @@ test('new games receive distinct runIds and persisted saves preserve them', () =
   assert.equal(loaded.status, 'ok');
   assert.equal(loaded.value?.runId, first.runId);
 });
+
+test('re-saving after backup recovery keeps the valid backup instead of backing up the corrupted primary', () => {
+  const storage = memoryStorage();
+  const stateA = createGame(cultivationScenario, 'local', 41);
+  const stateB = createGame(cultivationScenario, 'local', 42);
+  assert.equal(saveGame(storage, 'save', stateA).ok, true);
+  assert.equal(saveGame(storage, 'save', stateB).ok, true);
+  const goodBackup = storage.map.get('save:backup');
+  assert.ok(goodBackup);
+  storage.map.set('save', '{broken');
+
+  const recovered = loadGameResult(storage, 'save');
+  assert.equal(recovered.status, 'ok');
+  assert.equal(recovered.source, 'backup');
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.value?.runId, stateA.runId);
+
+  const stateC = createGame(cultivationScenario, 'local', 43);
+  assert.equal(saveGame(storage, 'save', stateC).ok, true);
+  assert.equal(storage.map.get('save:backup'), goodBackup);
+  assert.equal(loadGameResult(storage, 'save').value?.runId, stateC.runId);
+
+  storage.map.set('save', '{broken-again');
+  const again = loadGameResult(storage, 'save');
+  assert.equal(again.status, 'ok');
+  assert.equal(again.source, 'backup');
+  assert.equal(again.value?.runId, stateA.runId);
+});
+
+test('re-saving after backup recovery keeps the valid backup when the primary write fails', () => {
+  const storage = memoryStorage();
+  const stateA = createGame(cultivationScenario, 'local', 41);
+  const stateB = createGame(cultivationScenario, 'local', 42);
+  assert.equal(saveGame(storage, 'save', stateA).ok, true);
+  assert.equal(saveGame(storage, 'save', stateB).ok, true);
+  const goodBackup = storage.map.get('save:backup');
+  assert.ok(goodBackup);
+  storage.map.set('save', '{broken');
+
+  const recovered = loadGameResult(storage, 'save');
+  assert.equal(recovered.status, 'ok');
+  assert.equal(recovered.source, 'backup');
+
+  const stateC = createGame(cultivationScenario, 'local', 43);
+  const failingPrimary: KeyValueStorage = {
+    getItem: (key) => storage.getItem(key),
+    setItem: (key, value) => {
+      if (key === 'save') throw new Error('primary write failed');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const saved = saveGame(failingPrimary, 'save', stateC);
+  assert.equal(saved.ok, false);
+  assert.match(saved.error ?? '', /写入失败|primary write failed/);
+  assert.equal(storage.map.get('save:backup'), goodBackup);
+  assert.equal(storage.map.get('save'), '{broken');
+
+  const after = loadGameResult(storage, 'save');
+  assert.equal(after.status, 'ok');
+  assert.equal(after.source, 'backup');
+  assert.equal(after.value?.runId, stateA.runId);
+});
+
+test('valid primary is not overwritten when backing it up fails', () => {
+  const storage = memoryStorage();
+  const stateA = createGame(cultivationScenario, 'local', 41);
+  const stateB = createGame(cultivationScenario, 'local', 42);
+  assert.equal(saveGame(storage, 'save', stateA).ok, true);
+  const originalPrimary = storage.map.get('save');
+  assert.ok(originalPrimary);
+
+  const failingBackup: KeyValueStorage = {
+    getItem: (key) => storage.getItem(key),
+    setItem: (key, value) => {
+      if (key === 'save:backup') throw new Error('backup write failed');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const saved = saveGame(failingBackup, 'save', stateB);
+  assert.equal(saved.ok, false);
+  assert.match(saved.error ?? '', /backup write failed/);
+  assert.equal(storage.map.get('save'), originalPrimary);
+  assert.equal(storage.map.has('save:backup'), false);
+});

@@ -4,6 +4,7 @@ import {
   compileWorldModule,
   importWorldJson,
   newWorldId,
+  restoreBuiltinScenario,
 } from '../core/world-module.js';
 import {
   clearCustomWorldList,
@@ -29,10 +30,10 @@ export function resolveScenario(worldId: string, snapshot?: WorldSnapshot) {
       if (snapshot.source === 'card' && snapshot.module) return compileWorldModule(snapshot.module);
       if (snapshot.source === 'builtin') {
         const builtin = getBuiltinWorld(snapshot.scenarioId);
-        if (builtin) return builtin.scenario;
+        if (builtin) return restoreBuiltinScenario(builtin.scenario, snapshot);
       }
     } catch {
-      // 损坏快照不能阻断启动；继续按当前注册表降级解析。
+      // 快照编译异常时保留启动降级；存档解码出的损坏快照会在读取阶段被拒绝。
     }
   }
   const builtin = getBuiltinWorld(worldId);

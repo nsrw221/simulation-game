@@ -67,7 +67,7 @@ API 模式下自由行动目前需要一次意图解析和一次结果叙述请�
 - 世界卡是纯 JSON 数据包：`world-schema` 校验大小、必填字段、枚举、数值范围、重复 ID、引用完整性（属性、成长阶段、标签、NPC、条件/效果字段）、依赖列表与未知字段；依赖 ID 在自定义世界存储注册时对照内置/已注册世界检查。拒绝未知 `schemaVersion`。不执行脚本、HTML 或任意正则运行时。
 - 内置注册表 `src/scenarios/registry.ts` 包含 `cultivation`、`urban-life`（都市浮沉）与 `fantasy-adventure`（边陲佣兵）；后两者完全由世界卡编译，不依赖修仙突破流程。`Scenario.attributes` 与 `lifespanLabel` 驱动界面/判定标签，`setStage` 效果负责条件成长阶段推进。
 - 自定义世界由 `world-store` 使用 `VersionedStorage` 持久化；旧版裸数组兼容读取，坏条目按条隔离并返回错误列表，整体损坏时报告 `corrupted` 而不崩溃。世界编辑器支持导入预览、校验错误提示、复制、编辑、导出、删除与损坏存储重置。
-- 新局由 `createGame()` 将规范化世界卡（或 builtin 标识）写入 `WorldState.worldSnapshot`；读档优先由快照重新编译世界，编辑或删除自定义世界不会改变进行中的对局。旧存档缺少快照时按 `scenarioId` 解析当前世界并在内存中补齐，不报错清档。
+- 新局由 `createGame()` 将规范化世界卡或内置世界的白名单纯数据内容写入 `WorldState.worldSnapshot`；读档优先由快照重新编译或恢复世界，编辑自定义世界或更新内置事件不会改变进行中的对局。内置快照只冻结标题、描述、成长阶段、事件、世界规则、隐藏分支、评级风格与自动突破开关，继续复用当前注册表的内置函数，不执行存档代码。旧存档缺少快照时按 `scenarioId` 解析当前世界并在内存中补齐，不报错清档；旧版 builtin 标记缺少内容时也按当前注册表兼容恢复。
 
 ## 社会层级与事件驱动影响
 
@@ -78,7 +78,7 @@ API 模式下自由行动目前需要一次意图解析和一次结果叙述请�
 
 ## 存档协议
 
-`VersionedStorage` 写入 `{format, envelopeVersion, savedAt, payload}`。写入主档前把上一版主档复制到 `<key>:backup`；备份写失败则不覆盖主档。读取时依次尝试主档、备份和旧的裸 JSON 格式。
+`VersionedStorage` 写入 `{format, envelopeVersion, savedAt, payload}`。写入主档前把上一份可正常解码的主档复制到 `<key>:backup`；备份写失败则不覆盖主档。若主档已损坏但备份可恢复，后续写入不会用损坏主档覆盖有效备份。读取时依次尝试主档、备份和旧的裸 JSON 格式。
 
 单局存档和局外成长分别在写入、读取时做白名单及数值校验。损坏的主档会尝试恢复上一版备份，并在界面显示提示。
 
