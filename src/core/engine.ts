@@ -3,7 +3,7 @@ import { evaluateEnding } from './ranking.js';
 import { clampStat, isCharacterDead } from './rules.js';
 import { applySocialImpact } from './society.js';
 import {
-  advanceWorldClock, formatDate, worldClockDate,
+  advanceWorldClock, formatGameDate, worldClockDate,
 } from './time.js';
 import { createRandomId } from './talents.js';
 import { attributeLabel, lifespanLabel } from './attributes.js';
@@ -33,8 +33,7 @@ export function createGame(
 const statKeys = ['health', 'spirit', 'comprehension', 'mindset'] as const;
 
 function dateLabel(state: WorldState): string {
-  const date = worldClockDate(state);
-  return formatDate(date.year, date.month, date.week, state.timeUnit);
+  return formatGameDate(worldClockDate(state), state.timeUnit);
 }
 
 /** 比较本次推进的净变化，涵盖事件、同行者援助、突破和数值上限。 */
@@ -149,6 +148,7 @@ function settleTurn(
   state.year = advanced.date.year;
   state.month = advanced.date.month;
   state.week = advanced.date.week;
+  state.day = advanced.date.day;
   const crossedYear = advanced.crossed.years > 0;
   if (crossedYear) {
     player.age++;
@@ -187,13 +187,13 @@ function settleTurn(
   const { title, narration, eventId } = result;
   const deltas = changes(current.characters[current.playerId], player, scenario);
   state.timeline.push({
-    year: state.year, month: state.month, week: state.week, age: player.age, title, narration, deltas,
+    year: state.year, month: state.month, week: state.week, day: state.day, age: player.age, title, narration, deltas,
     ...(eventId && { eventId }), ...(outcome && { outcome }), ...(news.length && { news }),
     ...(secret && { secret }), ...(result.action && { action: result.action }),
     ...(social && { social }),
   });
   const text = [`${title}：${outcome ?? narration}`, ...news, ...(social ? [social.summary] : [])].join(' ');
-  state.log.push({ turn: state.turn, year: state.year, month: state.month, week: state.week, text });
+  state.log.push({ turn: state.turn, year: state.year, month: state.month, week: state.week, day: state.day, text });
   return state;
 }
 

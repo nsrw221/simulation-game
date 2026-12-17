@@ -167,10 +167,17 @@ export function advanceWorldClock(state: WorldClockDate, unit: TimeUnit): Advanc
   return advanceByUnit(worldClockDate(state), unit);
 }
 
-export function formatDate(year: number, month?: number, week?: number, unit: TimeUnit = 'month'): string {
+export function formatDate(year: number, month?: number, week?: number, unit: TimeUnit = 'month', day?: number): string {
   if (!month) return `第 ${year} 年`;
   if (unit === 'year') return `第 ${year} 年`;
   if (unit === 'quarter') return `第 ${year} 年第 ${Math.ceil(month / 3)} 季`;
-  if (unit === 'week' && week) return `第 ${year} 年 ${month} 月第 ${week} 周`;
+  if (unit === 'week' && week) return `第 ${year} 年 ${month} 月第 ${week} 周${day ? `第 ${day} 日` : ''}`;
+  if (day !== undefined && day !== 1) return `第 ${year} 年 ${month} 月第 ${day} 日`;
   return `第 ${year} 年 ${month} 月`;
+}
+
+/** 统一日期格式化入口：使用同一历法坐标，按当前展示粒度呈现，包含已持久化的日级精度。 */
+export function formatGameDate(date: WorldClockDate, unit: TimeUnit = 'month'): string {
+  const d = normalizeGameDate(date);
+  return formatDate(d.year, d.month, d.week, unit, d.day);
 }

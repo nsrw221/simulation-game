@@ -162,7 +162,7 @@ export function compileWorldModule(input: WorldModule): Scenario {
           };
         }
       return {
-        version: 2,
+        version: 3,
         scenarioId: mod.id,
         mode,
         autoPlay: false,
@@ -171,12 +171,13 @@ export function compileWorldModule(input: WorldModule): Scenario {
         year: 1,
         month: 1,
         week: 1,
+        day: 1,
         timeUnit: 'month',
         turn: 0,
         playerId: 'player',
         characters,
         flags: [...(mod.startingFlags ?? [])],
-        log: [{ turn: 0, year: 1, text: mod.background.slice(0, 80) || `你踏入了${mod.name}。` }],
+        log: [{ turn: 0, year: 1, month: 1, week: 1, day: 1, text: mod.background.slice(0, 80) || `你踏入了${mod.name}。` }],
         timeline: [],
         society: { stability: 50, prosperity: 50 },
         worldSnapshot,

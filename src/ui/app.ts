@@ -8,7 +8,7 @@ import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
 import { lifespanLabel, scenarioAttributes } from '../core/attributes.js';
 import {
-  formatDate, TIME_UNIT_COSTS, TIME_UNIT_LABELS, TIME_UNITS,
+  formatGameDate, TIME_UNIT_COSTS, TIME_UNIT_LABELS, TIME_UNITS,
 } from '../core/time.js';
 import {
   applyLoadoutToState,
@@ -222,7 +222,7 @@ export function mountApp(root: HTMLElement): void {
       ...(target.choices ? { choices: target.choices } : {}),
       ...(target.outcome ? { outcome: target.outcome } : {}),
       ...(world ? { world: world.slice(0, 4000) } : {}),
-      time: formatDate(current.year, current.month, current.week, current.timeUnit ?? 'month'),
+      time: formatGameDate(current, current.timeUnit ?? 'month'),
       player: {
         name: player.name,
         age: player.age,
@@ -579,13 +579,13 @@ export function mountApp(root: HTMLElement): void {
             <details class="status-details">
               <summary>详细状态</summary>
               <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="hero-sub">⏳ ${esc(lifeLabel)} ${p.lifespan} · ${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+              <div class="hero-sub">⏳ ${esc(lifeLabel)} ${p.lifespan} · ${formatGameDate(state, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
             </details>
           </header>`
         : `<div class="panel compact-status">
             <div class="compact-top">
               <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-              <span class="compact-meta">${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / ${esc(lifeLabel)} ${p.lifespan}</span>
+              <span class="compact-meta">${formatGameDate(state, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / ${esc(lifeLabel)} ${p.lifespan}</span>
             </div>
             <div class="compact-stats compact-inline">
               ${statsBar}
@@ -843,7 +843,7 @@ export function mountApp(root: HTMLElement): void {
     return `
       <div class="fate-section">
         <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
-        <div class="log compact-log">${recent.map((l) => `<div><b>${formatDate(l.year, l.month, l.week, currentState.timeUnit ?? 'month')}</b> ${esc(l.text)}</div>`).join('')}</div>
+        <div class="log compact-log">${recent.map((l) => `<div><b>${formatGameDate(l, currentState.timeUnit ?? 'month')}</b> ${esc(l.text)}</div>`).join('')}</div>
       </div>`;
   }
 
@@ -854,7 +854,7 @@ export function mountApp(root: HTMLElement): void {
       ? last.deltas.map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(' · ')
       : '';
     const summary = last
-      ? `命运长卷 · ${formatDate(last.year, last.month, last.week, currentState.timeUnit ?? 'month')} · ${last.title}`
+      ? `命运长卷 · ${formatGameDate(last, currentState.timeUnit ?? 'month')} · ${last.title}`
       : '命运长卷';
     return `
       <details class="panel history-panel">
@@ -946,7 +946,7 @@ export function mountApp(root: HTMLElement): void {
             ? narrativeEnhancement.text : entry.narration;
           return `
             <article class="tl-item ${isCurrent ? 'current' : ''}">
-              <div class="tl-year">${formatDate(entry.year, entry.month, entry.week, timeUnit)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
+              <div class="tl-year">${formatGameDate(entry, timeUnit)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
               <div class="tl-title">${esc(entry.title)}</div>
               <p>${esc(narration)}</p>
               ${entry.outcome ? `<p class="tl-outcome">${esc(entry.outcome)}</p>` : ''}

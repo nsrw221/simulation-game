@@ -150,18 +150,22 @@ test('[COMPAT] mid-month/week save and legacy save without month/week round-trip
   assert.equal(loaded?.week, 4);
 
   const legacy = { ...state } as Record<string, unknown>;
+  legacy.version = 2;
   delete legacy.month;
   delete legacy.week;
+  delete legacy.day;
   delete legacy.timeUnit;
   storage.map.set('legacy', JSON.stringify(legacy));
   const restored = loadGameResult(storage, 'legacy').value;
   assert.equal(restored?.month, 1);
   assert.equal(restored?.week, 1);
+  assert.equal(restored?.day, 1);
   assert.equal(restored?.timeUnit, 'month');
   const next = applyChoice(restored!, waitChoice, restored!.rngState, cultivationScenario);
   assert.equal(next.year, 1);
   assert.equal(next.month, 2);
   assert.equal(next.week, 1);
+  assert.equal(next.day, 1);
 });
 
 test('[REGRESSION] clock layer rejects NaN, Infinity, fractional and unsafe integer inputs', () => {

@@ -707,7 +707,7 @@ export const cultivationScenario: Scenario = {
   createInitialState(mode, seed) {
     const companions = Object.fromEntries(INITIAL_COMPANIONS.map((template) => [template.id, makeCompanion(template)]));
     return {
-      version: 2,
+      version: 3,
       scenarioId: 'cultivation',
       mode,
       autoPlay: false,
@@ -716,6 +716,7 @@ export const cultivationScenario: Scenario = {
       year: 1,
       month: 1,
       week: 1,
+      day: 1,
       timeUnit: 'month',
       turn: 0,
       playerId: 'player',
@@ -733,7 +734,7 @@ export const cultivationScenario: Scenario = {
         ...companions,
       },
       flags: [],
-      log: [{ turn: 0, year: 1, text: '你带着半卷残破功法，在晨雾里回头看了一眼山村，踏上了求仙的山道。' }],
+      log: [{ turn: 0, year: 1, month: 1, week: 1, day: 1, text: '你带着半卷残破功法，在晨雾里回头看了一眼山村，踏上了求仙的山道。' }],
       timeline: [],
       society: { stability: 50, prosperity: 50 },
       status: 'playing',

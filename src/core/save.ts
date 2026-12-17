@@ -1,6 +1,7 @@
 import { clampStat, sanitizeEffect } from './rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import { decodeWorldSnapshot } from './world-module.js';
+import { DAYS_PER_WEEK, MONTHS_PER_YEAR, WEEKS_PER_MONTH } from './time.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
   StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldSnapshot, WorldState,
@@ -111,14 +112,16 @@ function decodeLog(raw: unknown): LogEntry | null {
   if (!isRecord(raw)) return null;
   const turn = integer(raw.turn, 0, 1000000);
   const year = integer(raw.year, 0, 1000000);
-  const month = raw.month === undefined ? undefined : integer(raw.month, 1, 12);
-  const week = raw.week === undefined ? undefined : integer(raw.week, 1, 4);
+  const month = raw.month === undefined ? undefined : integer(raw.month, 1, MONTHS_PER_YEAR);
+  const week = raw.week === undefined ? undefined : integer(raw.week, 1, WEEKS_PER_MONTH);
+  const day = raw.day === undefined ? 1 : integer(raw.day, 1, DAYS_PER_WEEK);
   const entryText = text(raw.text, 4000);
   if (turn === null || year === null || entryText === null) return null;
   return {
     turn, year,
     ...(month !== null && month !== undefined ? { month } : {}),
     ...(week !== null && week !== undefined ? { week } : {}),
+    ...(day !== null ? { day } : {}),
     text: entryText,
   };
 }
@@ -127,6 +130,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
   if (!isRecord(raw)) return null;
   const year = integer(raw.year, 0, 1000000);
   const age = integer(raw.age, 0, 100000);
+  const day = raw.day === undefined ? 1 : integer(raw.day, 1, DAYS_PER_WEEK);
   const title = text(raw.title, 200, false);
   const narration = text(raw.narration, 4000, false);
   if (year === null || age === null || !title || !narration) return null;
@@ -148,6 +152,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     ...(decodeSocialImpact(raw.social) ? { social: decodeSocialImpact(raw.social)! } : {}),
     ...(raw.month === undefined ? {} : integer(raw.month, 1, 12) === null ? {} : { month: integer(raw.month, 1, 12)! }),
     ...(raw.week === undefined ? {} : integer(raw.week, 1, 4) === null ? {} : { week: integer(raw.week, 1, 4)! }),
+    ...(day !== null ? { day } : {}),
   };
 }
 
@@ -217,19 +222,29 @@ function decodeEndingRank(raw: unknown): WorldState['endingRank'] | undefined {
 
 /** 严格解析存档：拒绝缺字段或数值非法的状态，不用类型断言掩盖损坏数据。 */
 export function decodeWorldState(raw: unknown): WorldState | null {
-  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2)) return null;
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3)) return null;
+  const sourceVersion = raw.version;
   const scenarioId = text(raw.scenarioId, 100, false);
   const playerId = text(raw.playerId, 100, false);
   const mode = raw.mode === 'local' || raw.mode === 'api' ? raw.mode : null;
   const seed = integer(raw.seed, 0, 0xffffffff);
   const rngState = integer(raw.rngState, 0, 0xffffffff);
   const year = integer(raw.year, 1, 1000000);
-  const month = raw.month === undefined ? 1 : integer(raw.month, 1, 12);
-  const week = raw.week === undefined ? 1 : integer(raw.week, 1, 4);
+  // v3 起世界状态必须完整携带月/周/日；v1/v2 旧档缺少时迁移为已有周次的第一日。
+  const month = raw.month === undefined
+    ? (sourceVersion === 3 ? null : 1)
+    : integer(raw.month, 1, MONTHS_PER_YEAR);
+  const week = raw.week === undefined
+    ? (sourceVersion === 3 ? null : 1)
+    : integer(raw.week, 1, WEEKS_PER_MONTH);
+  const day = raw.day === undefined
+    ? (sourceVersion === 3 ? null : 1)
+    : integer(raw.day, 1, DAYS_PER_WEEK);
   const timeUnit: TimeUnit = ['week', 'month', 'quarter', 'year'].includes(String(raw.timeUnit))
     ? (String(raw.timeUnit) as TimeUnit) : 'month';
   const turn = integer(raw.turn, 0, 1000000);
-  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null || month === null || week === null || turn === null || !isRecord(raw.characters)) {
+  if (!scenarioId || !playerId || !mode || seed === null || rngState === null || year === null
+    || month === null || week === null || day === null || turn === null || !isRecord(raw.characters)) {
     return null;
   }
   const explicitRunId = raw.runId === undefined ? undefined : text(raw.runId, 240, false);
@@ -253,7 +268,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     ? raw.timeline.map(decodeTimeline).filter((t): t is TimelineEntry => t !== null).slice(-2000)
     : [];
   return {
-    version: 2,
+    version: 3,
     scenarioId,
     runId: explicitRunId ?? `${scenarioId}:${seed}:${turn}:${mode}`,
     mode,
@@ -263,6 +278,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     year,
     month,
     week,
+    day,
     timeUnit,
     turn,
     characters,

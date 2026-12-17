@@ -260,7 +260,7 @@ export function parseActionIntentPayload(text: string, rawAction: string): Actio
 function context(state: WorldState, scenario: Scenario) {
   const player = state.characters[state.playerId];
   return {
-    world: scenario.title, lore: buildWorldPrompt(scenario, state), year: state.year, month: state.month,
+    world: scenario.title, lore: buildWorldPrompt(scenario, state), year: state.year, month: state.month, day: state.day,
     stage: scenario.realms[player.realmIndex], condition: condition(player.stats, scenario),
     worldRules: constraintPrompt(scenario.worldRules),
     unlockedSecrets: (scenario.hiddenBranches ?? [])

@@ -141,7 +141,10 @@ test('[COMPAT] fixed legacy four-stat save without runId or worldSnapshot loads 
   assert.equal(loaded.status, 'ok');
   assert.equal(loaded.source, 'legacy');
   assert.ok(loaded.value);
-  assert.equal(loaded.value.version, 2);
+  assert.equal(loaded.value.version, 3);
+  assert.equal(loaded.value.month, 1);
+  assert.equal(loaded.value.week, 1);
+  assert.equal(loaded.value.day, 1);
   assert.equal(loaded.value.runId, 'cultivation:42:3:local');
   assert.equal(loaded.value.worldSnapshot, undefined);
   assert.deepEqual(loaded.value.characters.player.stats, {

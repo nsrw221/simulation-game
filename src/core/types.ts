@@ -196,6 +196,8 @@ export interface LogEntry {
   year: number;
   month?: number;
   week?: number;
+  /** 该条日志对应的周内日（1–7）；旧档缺少时按已有周次的第一日迁移。 */
+  day?: number;
   text: string;
 }
 
@@ -219,6 +221,8 @@ export interface TimelineEntry {
   age: number;
   month?: number;
   week?: number;
+  /** 该条历史对应的周内日（1–7）；旧档缺少时按已有周次的第一日迁移。 */
+  day?: number;
   title: string;
   narration: string;
   outcome?: string;
@@ -226,7 +230,7 @@ export interface TimelineEntry {
 }
 
 export interface WorldState {
-  version: 2;
+  version: 3;
   scenarioId: string;
   /** 稳定局标识；旧存档缺少时由读取层按旧 runKey 规则补齐。 */
   runId?: string;
@@ -242,6 +246,8 @@ export interface WorldState {
   month?: number;
   /** 当前月份第几周（1–4），周单位推进时使用。 */
   week?: number;
+  /** 当前周内第几日（1–7）；与 year/month/week 组成统一历法坐标。 */
+  day: number;
   /** 每次行动推进的时间单位，默认月。 */
   timeUnit?: TimeUnit;
   turn: number;
