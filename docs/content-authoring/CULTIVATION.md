@@ -1,7 +1,7 @@
 # 《缥缈仙途》内容资料
 
 - **世界 ID**：`cultivation`
-- **基线 commit**：`b147f11cc99263b8b7745a5376f88642cad9ca1f`
+- **基线 commit**：`7dfa1241cf0c67972d875bee6e0a7835c6d6606f`
 - **当前实现**：内置代码世界，不是世界卡编译产物；当前没有独立 `worldCard`，也没有 `worldRules` 之外的世界书。
 - **源码位置**：`src/scenarios/cultivation.ts`、`src/scenarios/cultivation-events.ts`
 - **当前普通事件**：16；**选项**：39；**隐藏分支**：3（其中 1 个 immediate 隐藏结局）

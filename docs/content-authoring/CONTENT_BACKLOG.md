@@ -1,6 +1,6 @@
 # Simulation Game 内容待办与候选剧情链
 
-- **基线 commit**：`b147f11cc99263b8b7745a5376f88642cad9ca1f`
+- **基线 commit**：`7dfa1241cf0c67972d875bee6e0a7835c6d6606f`
 - **性质**：内容规划建议，不是已批准事件、不是自动实现承诺。
 - **重要口径**：`docs/C0_EVENT_LIBRARY_AUDIT.md` 是历史审计；其中都市当时是 6 个事件、`networked` 未消费。当前源码已到都市 `contentVersion: 2`、8 个事件，`networked` 已用于内推路线。本文件以当前源码为准。
 
