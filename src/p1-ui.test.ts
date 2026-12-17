@@ -271,6 +271,7 @@ test('ended run reward is persisted once and survives a remount without rerollin
     const firstPending = first.value?.pendingRewards?.[0];
     assert.ok(firstPending);
     assert.equal(firstPending?.runId, ended.runId);
+    assert.equal(firstPending?.status, 'ready');
 
     const secondRoot = win.document.createElement('div');
     win.document.body.appendChild(secondRoot);
@@ -278,6 +279,7 @@ test('ended run reward is persisted once and survives a remount without rerollin
     const second = loadMetaResult(win.localStorage);
     assert.deepEqual(second.value?.pendingRewards, first.value?.pendingRewards);
     assert.equal(second.value?.pendingRewards?.length, 1);
+    assert.equal(second.value?.pendingRewards?.[0]?.status, 'ready');
   } finally {
     dom.window.close();
   }

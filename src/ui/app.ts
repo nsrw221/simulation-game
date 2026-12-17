@@ -14,10 +14,12 @@ import {
   claimReward,
   deleteMeta,
   emptyMeta,
-  ensurePendingReward,
+  ensurePreparedReward,
+  findPendingReward,
   getCurrentPendingReward,
   isRewardClaimed,
   loadMetaResult,
+  markPendingRewardReady,
   saveMeta,
   type MetaProgress,
 } from '../core/meta.js';
@@ -124,7 +126,7 @@ export function mountApp(root: HTMLElement): void {
     }
     const hadPending = getCurrentPendingReward(meta) !== undefined;
     try {
-      const ensured = ensurePendingReward(meta, target.endingRank.rank, scopeForScenario(), target.runId);
+      const ensured = ensurePreparedReward(meta, target.endingRank.rank, scopeForScenario(), target.runId);
       if (!ensured.created) return { ok: true };
       const saved = commitMeta(ensured.meta);
       if (saved.ok && !hadPending) rewardSelection = [];
@@ -134,6 +136,27 @@ export function mountApp(root: HTMLElement): void {
       metaWarning = message;
       return { ok: false, error: message };
     }
+  }
+
+  /** 结局单局存档已经落盘后，才把对应的准备奖励变为可领取。 */
+  function finalizeEndingReward(target: WorldState | null): StorageWriteResult {
+    if (!target || target.status !== 'ended' || !target.runId) return { ok: true };
+    if (metaStorageStatus === 'corrupted') return { ok: false, error: '局外档案损坏，无法确认结局奖励。' };
+    const existing = findPendingReward(meta, target.runId);
+    if (!existing || existing.status !== 'prepared') return { ok: true };
+    const saved = commitMeta(markPendingRewardReady(meta, target.runId));
+    if (!saved.ok) {
+      metaWarning = saved.error ?? '结局奖励确认写入失败';
+      return { ok: false, error: metaWarning };
+    }
+    return saved;
+  }
+
+  /** 当前结局已从存档恢复或已成功提交时，确保奖励存在并完成确认。 */
+  function syncEndingReward(target: WorldState | null): void {
+    if (!target || target.status !== 'ended' || metaStorageStatus === 'corrupted') return;
+    prepareEndingReward(target);
+    finalizeEndingReward(target);
   }
 
   function clearTimer(): void {
@@ -162,9 +185,7 @@ export function mountApp(root: HTMLElement): void {
     scenario = next.scenario;
     busy = next.activity === 'turn' || next.activity === 'action';
     autoBusy = next.activity === 'auto';
-    if (next.state?.status === 'ended' && metaStorageStatus !== 'corrupted') {
-      prepareEndingReward(next.state);
-    }
+    syncEndingReward(next.state);
     render();
     scheduleAuto();
   }
@@ -176,6 +197,9 @@ export function mountApp(root: HTMLElement): void {
     initialWorldId,
     createDriver: getDriver,
     onBeforeEndingCommit: (ended) => prepareEndingReward(ended),
+    onStateCommitted: (committed) => {
+      if (committed?.status === 'ended' && metaStorageStatus !== 'corrupted') finalizeEndingReward(committed);
+    },
   });
   snapshot = session.getSnapshot();
   state = snapshot.state;
@@ -184,6 +208,7 @@ export function mountApp(root: HTMLElement): void {
   busy = snapshot.activity === 'turn' || snapshot.activity === 'action';
   autoBusy = snapshot.activity === 'auto';
   session.subscribe(applySnapshot);
+  syncEndingReward(state);
 
   function start(mode: GameMode, autoPlay = false): void {
     if (snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted') {
@@ -422,7 +447,7 @@ export function mountApp(root: HTMLElement): void {
       metaStorageStatus = 'empty';
       metaWarning = '';
       rewardSelection = [];
-      if (state?.status === 'ended') prepareEndingReward(state);
+      if (state?.status === 'ended') syncEndingReward(state);
       render();
     });
     root.querySelectorAll<HTMLButtonElement>('[data-action="set-time-unit"]').forEach((btn) => {
@@ -634,7 +659,7 @@ export function mountApp(root: HTMLElement): void {
   function renderRewardPanel(currentState: WorldState): string {
     const pending = getCurrentPendingReward(meta);
     if (!pending) return '';
-    const queuedCount = meta.pendingRewards?.length ?? 0;
+    const queuedCount = meta.pendingRewards?.filter((reward) => reward.status !== 'prepared').length ?? 0;
     const extraRewards = Math.max(0, queuedCount - 1);
     const candidates = pending.candidateIds
       .map((id) => getTalentDef(id))

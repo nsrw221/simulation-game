@@ -72,7 +72,7 @@ function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
   };
 }
 
-function decodeChoice(raw: unknown, index: number): Choice | null {
+function decodeChoice(raw: unknown, index: number, minStatDelta: number): Choice | null {
   if (!isRecord(raw)) return null;
   const label = text(raw.label, 300, false);
   const outcomeText = text(raw.outcomeText, 2000);
@@ -81,7 +81,7 @@ function decodeChoice(raw: unknown, index: number): Choice | null {
     id: text(raw.id, 100, false) ?? `choice-${index + 1}`,
     label,
     outcomeText,
-    effect: sanitizeEffect(raw.effect),
+    effect: sanitizeEffect(raw.effect, minStatDelta),
     ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
   };
 }
@@ -92,9 +92,12 @@ function decodePending(raw: unknown): TurnPresentation | undefined {
   const title = text(raw.title, 200, false);
   const narration = text(raw.narration, 4000, false);
   if (!title || !narration || !Array.isArray(raw.choices) || raw.choices.length < 1) return undefined;
-  const choices = raw.choices.map(decodeChoice).filter((c): c is Choice => c !== null);
-  if (choices.length === 0) return undefined;
   const mode: GameMode = raw.source === 'api' ? 'api' : 'local';
+  // 本地内置事件允许 -25 反噬，读档必须保留玩家已经看到的待选效果；API 仍按 -20 收紧。
+  const minStatDelta = mode === 'api' ? -20 : -25;
+  const choices = raw.choices.map((choice, index) => decodeChoice(choice, index, minStatDelta))
+    .filter((c): c is Choice => c !== null);
+  if (choices.length === 0) return undefined;
   return {
     title,
     narration,

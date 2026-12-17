@@ -297,3 +297,53 @@ test('[P3.1-C] replacing loadout equipment applies only the single equipped item
   });
   assert.equal(base.characters.player.lifespan, 80);
 });
+
+test('[P3.1-C] pending local choices keep builtin -25 effects across reload and settlement', async () => {
+  const penaltyScenario: Scenario = {
+    ...cultivationScenario,
+    title: '待选回合保真测试',
+    eventPool: [{
+      id: 'penalty-probe',
+      title: '反噬考验',
+      narration: '你必须承受一次代价沉重的压迫。',
+      weight: 1,
+      choices: [
+        {
+          id: 'force',
+          label: '硬撑过去',
+          outcomeText: '你强行稳住了经脉，却付出了代价。',
+          effect: { stats: { health: -25 } },
+        },
+        { id: 'rest', label: '原地调息', outcomeText: '你调息片刻，暂时无事。', effect: {} },
+      ],
+    }],
+  };
+  const storage = memoryStorage();
+  const resolve = () => penaltyScenario;
+  const first = new GameSession({
+    storage, saveKey: 'save', initialWorldId: 'cultivation',
+    resolveScenario: resolve, createDriver: () => new LocalDriver(),
+  });
+  try {
+    assert.equal((await first.start('local')).ok, true);
+    assert.equal(first.getState()?.pending?.choices[0].effect.stats?.health, -25);
+  } finally {
+    first.dispose();
+  }
+
+  const reopened = new GameSession({
+    storage, saveKey: 'save', initialWorldId: 'cultivation',
+    resolveScenario: resolve, createDriver: () => new LocalDriver(),
+  });
+  try {
+    const loaded = reopened.getState();
+    assert.ok(loaded?.pending);
+    assert.equal(loaded.pending.choices[0].effect.stats?.health, -25);
+    const healthBefore = loaded.characters.player.stats.health;
+    const chosen = await reopened.choose('force');
+    assert.equal(chosen.ok, true);
+    assert.equal(reopened.getState()?.characters.player.stats.health, healthBefore - 25);
+  } finally {
+    reopened.dispose();
+  }
+});

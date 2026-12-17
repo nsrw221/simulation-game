@@ -2,14 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from './core/session.js';
 import { LocalDriver } from './core/local-driver.js';
+import type { ModeDriver } from './core/driver.js';
 import {
   applyLoadoutToState,
   claimReward,
   emptyMeta,
   ensurePendingReward,
+  ensurePreparedReward,
   findPendingReward,
   getCurrentPendingReward,
   loadMeta,
+  markPendingRewardReady,
   saveMeta,
   toggleLoadoutTalent,
   type MetaProgress,
@@ -189,6 +192,70 @@ test('single-run save failure after meta write is retryable without duplicating 
   session.dispose();
 });
 
+test('a failed ending save leaves its prepared reward hidden from a later ending', async () => {
+  const inner = memoryStorage();
+  let failRunSave = false;
+  const storage: KeyValueStorage = {
+    getItem: (key) => inner.getItem(key),
+    removeItem: (key) => { inner.removeItem(key); },
+    setItem: (key, value) => {
+      if (failRunSave && key === 'save') throw new Error('quota exceeded');
+      inner.setItem(key, value);
+    },
+  };
+  let meta = emptyMeta();
+  const session = new GameSession({
+    storage, saveKey: 'save', initialWorldId: 'cultivation',
+    resolveScenario: () => shortLifeScenario, createDriver: () => new LocalDriver(),
+    onBeforeEndingCommit: (ended) => {
+      if (!ended.endingRank || !ended.runId) return { ok: false, error: '结局缺少奖励标识。' };
+      const ensured = ensurePreparedReward(meta, ended.endingRank.rank, 'cultivation', ended.runId);
+      if (!ensured.created) return { ok: true };
+      const saved = saveMeta(storage, ensured.meta);
+      if (saved.ok) meta = ensured.meta;
+      return saved;
+    },
+    onStateCommitted: (committed) => {
+      if (committed?.status !== 'ended' || !committed.runId) return;
+      const next = markPendingRewardReady(meta, committed.runId);
+      if (next === meta) return;
+      const saved = saveMeta(storage, next);
+      if (saved.ok) meta = next;
+    },
+  });
+  try {
+    assert.equal((await session.start('local')).ok, true);
+    const firstRunId = session.getState()!.runId!;
+    const firstPending = session.getState()!.pending!;
+    failRunSave = true;
+    const failed = await session.choose(firstPending.choices[0].id);
+    assert.equal(failed.ok, false);
+    assert.equal(session.getState()?.status, 'playing');
+    const prepared = findPendingReward(meta, firstRunId)!;
+    assert.equal(prepared.status, 'prepared');
+    assert.equal(getCurrentPendingReward(meta), undefined);
+    assert.throws(
+      () => claimReward(meta, prepared.candidateIds.slice(0, prepared.pickCount), firstRunId),
+      /没有待领取的奖励/,
+    );
+
+    failRunSave = false;
+    assert.equal((await session.start('local')).ok, true);
+    const secondRunId = session.getState()!.runId!;
+    const secondPending = session.getState()!.pending!;
+    assert.equal((await session.choose(secondPending.choices[0].id)).ok, true);
+    assert.equal(session.getState()?.status, 'ended');
+    assert.equal(getCurrentPendingReward(meta)?.runId, secondRunId);
+    assert.equal(findPendingReward(meta, firstRunId)?.status, 'prepared');
+    assert.throws(
+      () => claimReward(meta, prepared.candidateIds.slice(0, prepared.pickCount), firstRunId),
+      /没有待领取的奖励/,
+    );
+  } finally {
+    session.dispose();
+  }
+});
+
 test('two consecutive runs keep rewards, claim idempotently, and carry loadout effects', async () => {
   const storage = memoryStorage();
   let meta = emptyMeta();
@@ -235,4 +302,74 @@ test('two consecutive runs keep rewards, claim idempotently, and carry loadout e
   assert.equal(meta.claimedRunIds?.includes(run2State.runId!), true);
   assert.equal(saveMeta(storage, meta).ok, true);
   session.dispose();
+});
+
+function driverWithSecondTurnFailure(inner = new LocalDriver()): ModeDriver {
+  let turnCalls = 0;
+  return {
+    mode: 'local',
+    async presentTurn(state, _scenario, _options) {
+      turnCalls++;
+      if (turnCalls > 1) throw new Error('下一回合网络不可用');
+      return {
+        nextRngState: state.rngState,
+        presentation: {
+          eventId: 'probe-next-failure',
+          title: '下一回合失败探针',
+          narration: '先完成这一回合。',
+          source: 'local',
+          choices: [
+            { id: 'continue', label: '继续', outcomeText: '你继续前行。', effect: { stats: { comprehension: 1 } } },
+            { id: 'rest', label: '休息', outcomeText: '你停下来休息。', effect: {} },
+          ],
+        },
+      };
+    },
+    presentAutoTurn: (state, scenario, options) => inner.presentAutoTurn(state, scenario, options),
+    interpretAction: (state, scenario, text, options) => inner.interpretAction(state, scenario, text, options),
+    narrateAction: (state, scenario, intent, resolution, options) =>
+      inner.narrateAction(state, scenario, intent, resolution, options),
+  };
+}
+
+test('committed choice stays successful when loading the next turn fails', async () => {
+  const storage = memoryStorage();
+  const driver = driverWithSecondTurnFailure();
+  const session = new GameSession({
+    storage, saveKey: 'save', initialWorldId: 'cultivation',
+    resolveScenario: () => cultivationScenario,
+    createDriver: () => driver,
+  });
+  try {
+    assert.equal((await session.start('local')).ok, true);
+    const before = session.getState()!;
+    const result = await session.choose('continue');
+    assert.equal(result.ok, true);
+    assert.match(session.getSnapshot().warning, /本回合已保存，但下一回合加载失败/);
+    assert.equal(session.getState()?.pending, undefined);
+    assert.equal(session.getState()?.turn, before.turn + 1);
+  } finally {
+    session.dispose();
+  }
+});
+
+test('committed free action stays successful when loading the next turn fails', async () => {
+  const storage = memoryStorage();
+  const driver = driverWithSecondTurnFailure();
+  const session = new GameSession({
+    storage, saveKey: 'save', initialWorldId: 'cultivation',
+    resolveScenario: () => cultivationScenario,
+    createDriver: () => driver,
+  });
+  try {
+    assert.equal((await session.start('local')).ok, true);
+    const before = session.getState()!;
+    const result = await session.submitAction('在山中散步');
+    assert.equal(result.ok, true);
+    assert.match(session.getSnapshot().warning, /本回合已保存，但下一回合加载失败/);
+    assert.equal(session.getState()?.pending, undefined);
+    assert.equal(session.getState()?.turn, before.turn + 1);
+  } finally {
+    session.dispose();
+  }
 });

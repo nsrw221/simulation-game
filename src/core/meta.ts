@@ -30,6 +30,8 @@ export interface PendingReward {
   id: string;
   /** 稳定局标识，用于避免同一局结束时重复生成或重复领取奖励。 */
   runId: string;
+  /** 先写队列时为 prepared；对应结局主档成功落盘后才转为 ready。旧档缺省按 ready 读取。 */
+  status?: 'prepared' | 'ready';
   /** 旧存档字段，仅用于读取迁移；新数据不再写入。 */
   runKey?: string;
   rank: Rank;
@@ -172,6 +174,7 @@ function sanitizePending(raw: unknown): PendingReward | undefined {
   return {
     id,
     runId,
+    status: raw.status === 'prepared' ? 'prepared' : 'ready',
     rank,
     scope,
     candidateIds,
@@ -196,7 +199,7 @@ export function findPendingReward(meta: MetaProgress, runId: string): PendingRew
 }
 
 export function getCurrentPendingReward(meta: MetaProgress): PendingReward | undefined {
-  return normalizeMeta(meta).pendingRewards?.[0];
+  return normalizeMeta(meta).pendingRewards?.find((reward) => reward.status !== 'prepared');
 }
 
 export function isRewardClaimed(meta: MetaProgress, runId: string): boolean {
@@ -234,6 +237,34 @@ export function ensurePendingReward(
   return { meta: addPendingReward(base, reward), reward, created: true };
 }
 
+/** 结局主档落盘前只准备奖励：可重试防重复，但玩家还不能领取。 */
+export function ensurePreparedReward(
+  meta: MetaProgress,
+  rank: Rank,
+  scope: TalentScope,
+  runId: string,
+  random: () => number = trueRandom,
+): EnsurePendingRewardResult {
+  const base = normalizeMeta(meta);
+  if (base.claimedRunIds?.includes(runId)) return { meta: base, created: false };
+  const existing = base.pendingRewards?.find((reward) => reward.runId === runId);
+  if (existing) return { meta: base, reward: existing, created: false };
+  const reward = generatePendingReward(rank, scope, runId, random, 'prepared');
+  return { meta: addPendingReward(base, reward), reward, created: true };
+}
+
+/** 结局主档成功落盘后，把本 runId 的准备奖励转为可领取。 */
+export function markPendingRewardReady(meta: MetaProgress, runId: string): MetaProgress {
+  const base = normalizeMeta(meta);
+  let changed = false;
+  const pendingRewards = (base.pendingRewards ?? []).map((reward) => {
+    if (reward.runId !== runId || reward.status !== 'prepared') return reward;
+    changed = true;
+    return { ...reward, status: 'ready' as const };
+  });
+  return changed ? { ...base, pendingRewards } : base;
+}
+
 export function rewardConfig(rank: Rank): { candidateCount: number; pickCount: number } {
   if (rank === 'S') return { candidateCount: 8, pickCount: 3 };
   if (rank === 'A') return { candidateCount: 5, pickCount: 2 };
@@ -246,6 +277,7 @@ export function generatePendingReward(
   scope: TalentScope,
   runId: string,
   random: () => number = trueRandom,
+  status: 'prepared' | 'ready' = 'ready',
 ): PendingReward {
   const { candidateCount, pickCount } = rewardConfig(rank);
   const pool = talentScopeOf(scope);
@@ -268,6 +300,7 @@ export function generatePendingReward(
   return {
     id: createRandomId('reward'),
     runId,
+    status,
     rank,
     scope,
     candidateIds: chosen.map((d) => d.id),
@@ -281,8 +314,8 @@ export function claimReward(meta: MetaProgress, selectedDefIds: string[], runId?
   const base = normalizeMeta(meta);
   if (runId && base.claimedRunIds?.includes(runId)) return base;
   const pending = runId
-    ? base.pendingRewards?.find((reward) => reward.runId === runId)
-    : base.pendingRewards?.[0];
+    ? base.pendingRewards?.find((reward) => reward.runId === runId && reward.status !== 'prepared')
+    : base.pendingRewards?.find((reward) => reward.status !== 'prepared');
   if (!pending) throw new Error('当前没有待领取的奖励');
   const unique = [...new Set(selectedDefIds)];
   if (unique.length !== pending.pickCount) {

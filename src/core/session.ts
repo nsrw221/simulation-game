@@ -176,6 +176,18 @@ export class GameSession {
     if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
   }
 
+  /** 本回合已经成功写档后，下一回合加载失败不能反报为本次选择/行动失败。 */
+  private async requestPresentationAfterCommit(epoch: number, signal: AbortSignal): Promise<void> {
+    try {
+      await this.requestPresentation(epoch, signal);
+    } catch (error) {
+      if (epoch !== this.epoch || signal.aborted) throw error;
+      const detail = error instanceof Error ? error.message : '请稍后重试。';
+      this.warning = `本回合已保存，但下一回合加载失败：${detail}`;
+      this.emit();
+    }
+  }
+
   async start(
     mode: GameMode,
     autoPlay = false,
@@ -192,7 +204,7 @@ export class GameSession {
     const committed = this.commitState(prepared);
     if (!committed.ok) return committed;
     if (!autoPlay && prepared.status === 'playing') {
-      return this.execute('turn', (epoch, signal) => this.requestPresentation(epoch, signal));
+      return this.execute('turn', (epoch, signal) => this.requestPresentationAfterCommit(epoch, signal));
     }
     return { ok: true };
   }
@@ -217,7 +229,7 @@ export class GameSession {
       const next = applyChoice(state, selected, state.rngState, this.scenario);
       const committed = this.commitState(next);
       if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
-      if (next.status === 'playing') await this.requestPresentation(epoch, signal);
+      if (next.status === 'playing') await this.requestPresentationAfterCommit(epoch, signal);
     });
   }
 
@@ -251,7 +263,7 @@ export class GameSession {
       const next = applyFreeActionResult(state, result, nextRngState, this.scenario);
       const committed = this.commitState(next);
       if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
-      if (next.status === 'playing') await this.requestPresentation(epoch, signal);
+      if (next.status === 'playing') await this.requestPresentationAfterCommit(epoch, signal);
     });
   }
 
@@ -298,7 +310,7 @@ export class GameSession {
     const committed = this.commitState({ ...state, autoPlay, paused: false });
     if (!committed.ok) return committed;
     if (!autoPlay) {
-      return this.execute('turn', (epoch, signal) => this.requestPresentation(epoch, signal));
+      return this.execute('turn', (epoch, signal) => this.requestPresentationAfterCommit(epoch, signal));
     }
     return { ok: true };
   }

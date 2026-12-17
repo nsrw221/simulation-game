@@ -9,8 +9,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** API 与存档共用的效果白名单：只接受已知字段，并限制数值范围。 */
-export function sanitizeEffect(raw: unknown): ChoiceEffect {
+/** API 与存档共用的效果白名单：只接受已知字段并限制范围；待选本地事件可用 -25。 */
+export function sanitizeEffect(raw: unknown, minStatDelta = -20): ChoiceEffect {
   if (!isRecord(raw)) return {};
   const effect: ChoiceEffect = {};
   if (isRecord(raw.stats)) {
@@ -18,7 +18,7 @@ export function sanitizeEffect(raw: unknown): ChoiceEffect {
     for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
       const value = raw.stats[key];
       if (typeof value === 'number' && Number.isFinite(value)) {
-        stats[key] = Math.max(-20, Math.min(20, Math.round(value)));
+        stats[key] = Math.max(minStatDelta, Math.min(20, Math.round(value)));
       }
     }
     effect.stats = stats;

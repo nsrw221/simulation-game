@@ -550,3 +550,37 @@ test('[A-06][CONTRACT] original API scenes are not rejected by title alone', asy
   assert.equal(auto.result.outcome, autoContent.outcome);
   assert.doesNotMatch(auto.result.narration, /事件未满足本地触发条件/);
 });
+
+test('[A-06][CONTRACT] original API scenes cannot write local story flags or stage', async () => {
+  const state = createGame(restrictedScenario, 'api', SEED);
+  const manualContent = JSON.parse(restrictedTurnContent()) as {
+    narration: string;
+    choices: Array<{ effect: object }>;
+  };
+  manualContent.narration = '你在山道边听见一段与秘境无关的传闻。';
+  manualContent.choices = manualContent.choices.map((choice) => ({
+    ...choice,
+    effect: { setFlag: RESTRICTED_FLAG },
+  }));
+  const autoContent = JSON.parse(restrictedAutoContent()) as {
+    narration: string;
+    outcome: string;
+    effect: object;
+  };
+  autoContent.narration = '你在山道边听见一段与秘境无关的传闻。';
+  autoContent.outcome = '你继续赶路。';
+  autoContent.effect = { setStage: 2 };
+  const calls: string[] = [];
+
+  const manual = await makeRestrictedApiDriver('turn', calls, JSON.stringify(manualContent))
+    .presentTurn(state, restrictedScenario);
+  const auto = await makeRestrictedApiDriver('auto', calls, JSON.stringify(autoContent))
+    .presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
+
+  assert.equal(manual.presentation.source, 'local');
+  assert.match(manual.presentation.narration, /试图改写本地剧情状态/);
+  assert.match(auto.result.narration, /试图改写本地剧情状态/);
+  assert.notEqual(auto.result.title, restrictedEvent.title);
+  assert.equal(state.flags.includes(RESTRICTED_FLAG), false);
+  assert.equal(state.characters[state.playerId].realmIndex, 0);
+});

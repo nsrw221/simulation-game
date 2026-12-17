@@ -5,11 +5,13 @@ import {
   deleteMeta,
   emptyMeta,
   ensurePendingReward,
+  ensurePreparedReward,
   findPendingReward,
   getCurrentPendingReward,
   isRewardClaimed,
   loadMeta,
   loadMetaResult,
+  markPendingRewardReady,
   saveMeta,
   type MetaProgress,
 } from './core/meta.js';
@@ -61,6 +63,27 @@ test('unclaimed rewards for old runs stay queued when a new run ends', () => {
   assert.equal(getCurrentPendingReward(meta)?.runId, 'run-old');
 });
 
+test('prepared rewards stay hidden and unclaimable until the ending save is confirmed', () => {
+  const prepared = ensurePreparedReward(emptyMeta(), 'B', 'cultivation', 'run-failed', () => 0.2);
+  assert.equal(prepared.reward?.status, 'prepared');
+  assert.equal(prepared.meta.pendingRewards?.[0]?.status, 'prepared');
+  assert.equal(getCurrentPendingReward(prepared.meta), undefined);
+  assert.throws(
+    () => claimReward(prepared.meta, prepared.reward!.candidateIds.slice(0, prepared.reward!.pickCount), 'run-failed'),
+    /没有待领取的奖励/,
+  );
+
+  let meta = prepared.meta;
+  meta = ensurePendingReward(meta, 'C', 'cultivation', 'run-later', () => 0.3).meta;
+  assert.equal(getCurrentPendingReward(meta)?.runId, 'run-later');
+
+  meta = markPendingRewardReady(meta, 'run-failed');
+  assert.equal(findPendingReward(meta, 'run-failed')?.status, 'ready');
+  assert.equal(getCurrentPendingReward(meta)?.runId, 'run-failed');
+  const selected = meta.pendingRewards?.[0]?.candidateIds.slice(0, 1) ?? [];
+  assert.equal(claimReward(meta, selected, 'run-failed').talents.length, 1);
+});
+
 test('claiming with runId is idempotent and does not grant twice', () => {
   let meta = emptyMeta();
   const ensured = ensurePendingReward(meta, 'A', 'cultivation', 'run-claim', () => 0.1);
@@ -103,6 +126,7 @@ test('legacy meta migrates pendingReward/runKey and claimedRunKeys', () => {
   assert.equal(loaded.version, 2);
   assert.equal(loaded.pendingRewards?.[0]?.id, 'reward-old');
   assert.equal(loaded.pendingRewards?.[0]?.runId, 'legacy-run');
+  assert.equal(loaded.pendingRewards?.[0]?.status, 'ready');
   assert.equal(loaded.claimedRunIds?.includes('already-claimed'), true);
   assert.equal(loaded.stardust, 7);
 });
