@@ -173,6 +173,9 @@ test('[COMPAT] migrated v2 ended save and pending turn do not settle again or du
     assert.equal(loaded.day, 1);
     assert.equal(loaded.status, 'ended');
     assert.equal(loaded.runId, 'legacy-ended-run');
+    assert.equal(loaded.ending, '【测试结局】');
+    assert.equal(loaded.endingRank?.rank, 'B');
+    assert.equal(loaded.endingRank?.score, 300);
     assert.equal(loaded.timeline.length, 1);
     assert.equal(loaded.timeline[0].day, 1);
     assert.equal(loaded.turn, ended.turn);

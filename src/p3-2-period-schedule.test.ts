@@ -5,7 +5,7 @@ import {
   PERIOD_KIND_ORDER, daysUntil, isAtOrAfter, isBoundaryDue, isDue, nextBoundaryBatch,
   nextPeriodBoundary, periodBoundariesAt, periodBoundariesBetween,
 } from './core/period-schedule.js';
-import { dateToDayIndex, dayIndexToDate } from './core/time.js';
+import { advanceByUnit, dateToDayIndex, dayIndexToDate } from './core/time.js';
 import type { Scenario } from './core/types.js';
 import { cultivationScenario } from './scenarios/cultivation.js';
 
@@ -55,6 +55,7 @@ test('[CONTRACT] multi-year advances return each year boundary and respect kind 
   const years = periodBoundariesBetween({ year: 1 }, end, ['year']);
   assert.deepEqual(years.map((item) => [item.dayIndex, item.completed]), [[336, 1], [672, 2], [1008, 3]]);
   assert.deepEqual(years.map((item) => item.date.year), [2, 3, 4]);
+  assert.equal(advanceByUnit({ year: 1 }, 'year', 3).crossed.years, 3);
   assert.equal(periodBoundariesBetween({ year: 1 }, end, ['week']).length, 144);
   assert.deepEqual(periodBoundariesBetween({ year: 1 }, end, []), []);
   assert.throws(() => periodBoundariesBetween({ year: 1 }, end, ['decade' as never]), /未知的周期类型/);
