@@ -37,6 +37,13 @@
 - **范围控制**：本轮未修改生产代码、测试代码、世界卡协议、存档结构，未新增依赖，未发布产品版本或新增版本标签。
 - **验证记录**：文档修订前后 `npm test` 均为 193 项通过；`npm run build` 成功；`git diff --check` 通过。当前进度与后续顺序见 [NEXT.md](../NEXT.md) 和规划文档 v1.5。
 
+## T1-A 加固、T1-B 日级时间持久化与 T1-C 周期调度基础（2026-12-18，独立分支，未合入 main）
+
+- **T1-A 加固（`d4ff89c`）**：`src/core/time.ts` 拒绝 NaN/Infinity、非法年份、非整数月/周/日、非整数或越界日索引与推进数量，以及超出 JavaScript 安全整数范围的坐标/运算结果；`dayIndexToDate` 明确拒绝小数；旧档缺省月/周继续兼容。
+- **T1-B 持久化（`cb24b54`）**：`WorldState.version` 2→3，新增 `day`（1–7）并继续以 `year/month/week/day` 为唯一权威日期，整数日索引由统一时钟派生；`TimelineEntry`/`LogEntry` 记录 `day`；引擎、界面、API 上下文统一使用日级格式化。旧 v1/v2 存档缺少 `day` 时迁移为已有周次的第一日；v3 存档缺少或非法日期会被拒绝；旧版程序无法读取 v3 存档。迁移保留人物、属性、记忆、历史、随机数、待选事件、`runId` 与结局信息，不触发奖励或事件重结算。详见 `docs/SAVE_MIGRATION_V3.md`。
+- **T1-C/D 调度基础（`916521c`）**：新增 `src/core/period-schedule.ts`，按统一时钟返回 `(from, to]` 内的真实周/月/季/年边界（同点稳定顺序：周→月→季→年），支持跨多年、零时长、`nextBoundaryBatch()` 逐步推进及 `isDue()`/`isAtOrAfter()`/`isBoundaryDue()`/`daysUntil()` 到期判断；不消耗随机数。用现有年度演化验证 3 年边界对应 3 次 `evolveYear`、事件效果先于年度演化、死亡阻止后续演化；未改变现有 `settleTurn` 结算顺序。
+- 工程验证：`npm test` 252 项通过；`npm run build` 成功；`git diff --check` 通过；未修改 `WorldModule` 世界卡协议、`WorldSnapshot` 或依赖。
+
 ## T1-A 统一世界时钟（2026-12-18，独立分支 `feature/unified-world-clock`，未合入 main）
 
 - `src/core/time.ts` 建立统一整数日坐标时钟层：日期 ↔ 整数日索引双向转换、时间单位日数计算、任意日期推进（保留月内/年内偏移）、周/月/季/年边界检测及 `WorldState` 时钟适配器。

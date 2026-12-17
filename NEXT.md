@@ -1,8 +1,20 @@
 # simulation-game 开发续接
 
-2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `bc0ad82`（T1-A 位于独立分支 `feature/unified-world-clock`，未合入 main）
+2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `60df41a`（分支 `feature/unified-world-clock`，未合入 main）
 
-## 开发中交接（2026-12-18 T1-A 统一世界时钟，独立分支）
+## 最近一次交接（2026-12-18 T1-A 加固、T1-B 日级时间持久化、T1-C 周期调度基础）
+
+先读[协作规范](AGENTS.md)。本轮由 DeepSeek Harness 在 `feature/unified-world-clock` 分支完成三部分，每部分独立提交，**不合入 main**：
+
+- **T1-A 时钟加固（`d4ff89c`）**：`time.ts` 拒绝 NaN/Infinity、非法年份（0/负数/小数）、非整数月份/周/日、非整数或负的日索引与推进日数、超出 `Number.MAX_SAFE_INTEGER` 的日坐标/推进数量/运算结果；`dayIndexToDate` 不再 `Math.floor` 静默丢精度。旧档缺省月/周仍兼容回退为 1。
+- **T1-B 日级时间持久化（`cb24b54`）**：`WorldState.version` 2→3，新增 `day`（1–7）并保留 `year/month/week` 为唯一权威日期；整数日索引由 `dateToDayIndex()` 派生，不重复持久化。`TimelineEntry`/`LogEntry` 新增 `day`；新开局与初始日志含完整月/周/日；`formatGameDate()` 统一引擎/界面/API 上下文格式化（周粒度显示“第 N 日”，月/季/年粒度在日不为 1 时补充日）。旧 v1/v2 存档缺少日字段时迁移为已有周次的第一日，缺少月/周仍回退 1 月第 1 周；v3 存档要求完整合法日期。迁移保留人物/属性/记忆/flags/历史/RNG/`pending`/`runId`，不触发结局奖励或重新结算；旧程序无法读取 v3 存档（详见 `docs/SAVE_MIGRATION_V3.md`）。
+- **T1-C/D 周期调度基础（`916521c`）**：新增 `src/core/period-schedule.ts`——`periodBoundariesBetween()` 返回 `(from, to]` 内按时间排序的周/月/季/年边界，同一时点按“周→月→季→年”稳定顺序；`nextBoundaryBatch()` 返回下一到期日及该日全部边界，支持逐步推进而非逐日扫描；提供 `nextPeriodBoundary()`、`periodBoundariesAt()`、`isDue()`/`isAtOrAfter()`/`isBoundaryDue()`/`daysUntil()`，纯函数不消耗随机数。用既有 `settleTurn`/年度演化验证：3 个年边界对应 3 次 `evolveYear` 且年龄 17→18→19、事件效果先于年度演化、跨年边界上死亡会阻止年度演化与后续行动；未改变 `settleTurn` 原有结算顺序，也未新增第二套引擎。
+- **兼容性与数据模型**：`WorldModule` 外部世界卡协议保持 `schemaVersion: 2`，`WorldSnapshot` 与 `MetaProgress.version` 未变。旧版程序读取 v3 单局存档会被判定无效，升级前应保留备份。
+- **验证结果**：`npm test` 252 项通过（新增 T1-A 边界 3 项、T1-B 持久化/迁移 5 项、T1-C/D 调度与接入 7 项）；`npm run build` 成功；`git diff --check` 通过；12 种子看海统计与 T1-A 基线完全一致。未新增依赖。
+- **尚未实现**：日推进 UI、不同行动独立耗时、长推进中途事件打断、持续事务、因果图/事件总线/信息传播、回合冷却转真实时间。随机事件、资源收益与完整世界状态尚未宣称时间尺度无关。
+- **下一步**：交由 GPT 独立审查本分支；通过后再合入 main。下一阶段候选为将多周期/跨多年推进接入未来事务调度（T1-D 后续接口），不在本轮提前实现。
+
+## 上一次交接（2026-12-18 T1-A 统一世界时钟，独立分支）
 
 先读[协作规范](AGENTS.md)。本轮只实施 T1-A 统一世界时钟与时间计算基础，在 `feature/unified-world-clock` 分支完成，**暂不合入 main**，避免半完成的核心重构自动部署至公开试玩页。
 
@@ -152,9 +164,9 @@
 
 ## 下一步
 
-1. **人工试玩验收**：main 推送已触发 Pages 自动更新，请在桌面与手机浏览器打开 https://nsrw221.github.io/simulation-game/ 实际体验本地模式连续 30+ 回合的事件多样性与「同道求助」触发情况。
-2. **下一轮最值得解决的一项**：都市 `joined-product` 后续或西幻 `ruin-loot` 后续小样（二选一），沿用本轮动态权重与组合原型的验证路径；「外门风声」继续作为信息传播机制的验证样本暂缓。
-3. **保留现有前置验收**：完成都市小样的读档、看海、提前结局与真实浏览器试玩；C0 人工验收仍待确认。按前置条件推进 C1 事件规范和 C2 链设计。
+1. **等待审查**：将 `feature/unified-world-clock` 分支（含 T1-A 加固、T1-B 日级持久化、T1-C/D 周期调度）交由开发者与 GPT 独立审查；审查通过前不合入 main、不部署公开试玩页。
+2. **下一阶段候选**：按审查意见决定是否把 `periodBoundariesBetween`/`nextBoundaryBatch` 接入未来的持续事务/多周期推进；保持现有 `settleTurn` 语义，不提前开启日推进 UI 或事件总线。
+3. **保留现有前置验收**：完成都市小样、C0 人工验收与既有内容在真实浏览器/API 的试玩验证；本分支的 v3 存档迁移需在真实浏览器中验证一次正常升级与回退备份。
 4. **后续边界**：H1-lite 不替代完整 H1 默认叙事质量对照；H2（现有 NPC 有限自主行动与可追踪后续）另行评估。H0/H2 只有证明现有 flags、requirements、时间与 NPC 机制无法表达时，才记录最小引擎依赖，不自动开启新的长期开发线。
 5. **资料包同步维护**：后续任何世界定义、事件/人物/flag、引擎协议或字段能力变化，都必须同步更新 `docs/content-authoring/`；若暂不能同步，先标注差异和最后核对 commit。
 6. **不提前建设机制**：`local`/`api` 双驱动、存档和世界卡协议保持不变，直至另行批准；不启动后端、插件、多人模式或其他远期功能；真实 API 文风/速度/Token 留待人工试玩验证。
