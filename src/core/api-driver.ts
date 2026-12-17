@@ -19,7 +19,7 @@ export interface ApiDriverConfig {
   timeoutMs?: number;
 }
 
-export function apiEndpoint({ baseUrl, apiKey, model }: ApiDriverConfig): string {
+function parseApiBase(baseUrl: string): URL {
   let url: URL;
   try { url = new URL(baseUrl.trim()); } catch { throw new Error('请输入完整的 API 地址。'); }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
@@ -27,8 +27,23 @@ export function apiEndpoint({ baseUrl, apiKey, model }: ApiDriverConfig): string
     throw new Error('远程服务请使用 HTTPS，本机服务可用 HTTP。');
   }
   if (url.username || url.password || url.search || url.hash) throw new Error('请勿在地址中放入密钥或查询参数。');
+  return url;
+}
+
+export function apiEndpoint({ baseUrl, apiKey, model }: ApiDriverConfig): string {
+  const url = parseApiBase(baseUrl);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (!model.trim() || (!loopback && !apiKey.trim())) throw new Error('请先填写模型和 API Key。');
   url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/chat/completions';
+  return url.href;
+}
+
+export function modelsEndpoint({ baseUrl, apiKey }: Pick<ApiDriverConfig, 'baseUrl' | 'apiKey'>): string {
+  const url = parseApiBase(baseUrl);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!loopback && !apiKey.trim()) throw new Error('请先填写 API Key。');
+  const basePath = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/models$/, '');
+  url.pathname = basePath + '/models';
   return url.href;
 }
 
@@ -279,6 +294,39 @@ export class ApiDriver implements ModeDriver {
       0,
     );
     return reply.slice(0, 200);
+  }
+
+  /** 从 OpenAI 兼容 /models 接口读取可用模型 ID，供设置窗选择。 */
+  async listModels(signal?: AbortSignal): Promise<string[]> {
+    const { timeoutMs = 30000, fetchImpl = globalThis.fetch, apiKey } = this.config;
+    this.config.signal?.throwIfAborted();
+    signal?.throwIfAborted();
+    const endpoint = modelsEndpoint(this.config);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signals = [timeout, this.config.signal, signal].filter((s): s is AbortSignal => Boolean(s));
+    const response = await fetchImpl(endpoint, {
+      method: 'GET', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+      signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
+      headers: { ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}) },
+    });
+    if (!response.ok) throw new Error(await responseErrorMessage(response));
+    const payload: unknown = await response.json();
+    const rows = Array.isArray(payload) ? payload
+      : isRecord(payload) && Array.isArray(payload.data) ? payload.data
+        : isRecord(payload) && Array.isArray(payload.models) ? payload.models
+          : [];
+    const ids: string[] = [];
+    for (const row of rows) {
+      const rawId = typeof row === 'string' ? row
+        : isRecord(row) && typeof row.id === 'string' ? row.id
+          : isRecord(row) && typeof row.name === 'string' ? row.name
+            : undefined;
+      const id = rawId?.trim();
+      if (id && id.length <= 200 && !ids.includes(id)) ids.push(id);
+      if (ids.length >= 500) break;
+    }
+    if (ids.length === 0) throw new Error('接口未返回可用模型列表');
+    return ids;
   }
 
   async presentTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {

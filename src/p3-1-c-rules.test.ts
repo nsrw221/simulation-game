@@ -210,6 +210,30 @@ test('[P3.1-C] API 400 errors expose provider detail in fallback and connection 
   assert.match(presentation.narration, /AI 服务暂不可用，HTTP 400：Model Not Exist。本回合使用本地事件。/);
 });
 
+test('[P3.1-C] model list reads OpenAI-compatible model IDs and builds the models endpoint', async () => {
+  let requestedUrl = '';
+  let requestedMethod = '';
+  let requestedAuth = '';
+  const fetchImpl: typeof fetch = async (input, init) => {
+    requestedUrl = String(input);
+    requestedMethod = init?.method ?? '';
+    requestedAuth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+    return new Response(JSON.stringify({
+      data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }, { id: 'deepseek-flash' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const driver = new ApiDriver({
+    baseUrl: 'https://api.deepseek.com/v1/chat/completions',
+    apiKey: 'unit-test-key',
+    model: 'deepseek-v4.1-flash',
+    fetchImpl,
+  });
+  assert.deepEqual(await driver.listModels(), ['deepseek-flash', 'deepseek-v4-pro']);
+  assert.equal(requestedUrl, 'https://api.deepseek.com/v1/models');
+  assert.equal(requestedMethod, 'GET');
+  assert.equal(requestedAuth, 'Bearer unit-test-key');
+});
+
 test('[P3.1-C] pending API choices survive switching to auto without another request or extra roll', async () => {
   const state = createGame(flightScenario, 'api', SEED);
   state.pending = {

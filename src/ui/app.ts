@@ -42,7 +42,7 @@ interface ApiSettings {
 const defaultApiSettings: ApiSettings = {
   baseUrl: 'https://api.deepseek.com/v1',
   apiKey: '',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
 };
 
 /** 所有进入 innerHTML 的动态文本统一转义，自定义世界观内容不可信。 */
@@ -736,8 +736,15 @@ export function mountApp(root: HTMLElement): void {
         <div class="sub">OpenAI 兼容地址，通常需要包含 /v1，例如 https://api.deepseek.com/v1。</div>
         <label>API Key（仅保存在本机浏览器）</label>
         <input name="apiKey" type="password" value="${esc(current.apiKey)}" />
-        <label>模型名称</label>
+        <label>模型名称（可手填或从拉取列表选择）</label>
         <input name="model" value="${esc(current.model)}" />
+        <div class="row" style="justify-content:flex-start;margin:6px 0 0">
+          <button class="btn" type="button" data-action="fetch-models">拉取模型列表</button>
+        </div>
+        <div data-api-model-picker hidden>
+          <label>可用模型（来自当前 API）</label>
+          <select data-api-model-select aria-label="可用模型"></select>
+        </div>
         <div class="sub">保存只写入本机浏览器；需要重开一局并选择「API 驱动模式」或「API 看海」后才会发请求。</div>
         <p class="sub" data-api-test-status aria-live="polite"></p>
         <div class="row" style="justify-content:flex-end">
@@ -748,6 +755,47 @@ export function mountApp(root: HTMLElement): void {
       </form>`;
     const form = dialog.querySelector('form')!;
     const status = dialog.querySelector<HTMLElement>('[data-api-test-status]');
+    const modelInput = form.querySelector<HTMLInputElement>('input[name="model"]')!;
+    const modelPicker = dialog.querySelector<HTMLElement>('[data-api-model-picker]')!;
+    const modelSelect = dialog.querySelector<HTMLSelectElement>('[data-api-model-select]')!;
+    modelSelect.addEventListener('change', () => {
+      modelInput.value = modelSelect.value;
+    });
+    dialog.querySelector<HTMLButtonElement>('[data-action="fetch-models"]')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget as HTMLButtonElement;
+      const data = new FormData(form);
+      const config: ApiDriverConfig = {
+        baseUrl: String(data.get('baseUrl') ?? ''),
+        apiKey: String(data.get('apiKey') ?? ''),
+        model: String(data.get('model') ?? ''),
+        fallbackToLocal: false,
+      };
+      button.disabled = true;
+      if (status) status.textContent = '正在拉取模型列表…';
+      try {
+        const ids = await new ApiDriver(config).listModels();
+        modelSelect.replaceChildren(...ids.map((id) => {
+          const option = document.createElement('option');
+          option.value = id;
+          option.textContent = id;
+          return option;
+        }));
+        modelPicker.hidden = false;
+        const currentModel = modelInput.value.trim();
+        const selected = ids.includes(currentModel) ? currentModel : ids[0];
+        modelSelect.value = selected;
+        if (!ids.includes(currentModel)) modelInput.value = selected;
+        if (status) {
+          status.textContent = ids.includes(currentModel)
+            ? `已拉取 ${ids.length} 个模型，当前模型可用。`
+            : `已拉取 ${ids.length} 个模型；原模型不在列表中，已选择 ${selected}，可继续选择或直接测试。`;
+        }
+      } catch (error) {
+        if (status) status.textContent = `拉取模型失败：${error instanceof Error ? error.message : '未知错误'}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
     dialog.querySelector('[data-action="cancel-api"]')?.addEventListener('click', () => dialog.close('cancel'));
     dialog.querySelector<HTMLButtonElement>('[data-action="test-api"]')?.addEventListener('click', async (event) => {
       const button = event.currentTarget as HTMLButtonElement;
