@@ -110,7 +110,17 @@ export function applyAutoTurn(
   nextRngState: number,
   scenario: Scenario,
 ): WorldState {
-  return settleYear(current, result, nextRngState, scenario, true);
+  const judged = applyRulesToChoice(current, {
+    id: result.eventId ?? 'auto',
+    label: result.label ?? '',
+    outcomeText: result.outcome ?? '',
+    effect: result.effect,
+  }, scenario.worldRules);
+  // 保留无结果文本的正常回合。标题和场景叙述可能描述他人行为，不能拿来判罚。
+  const settled = judged.violated !== undefined
+    ? { ...result, outcome: judged.outcomeText, effect: judged.effect }
+    : result;
+  return settleYear(current, settled, nextRngState, scenario, true);
 }
 
 /** 自由行动结算：结果由规则层 adjudicateAction 产生，这里推进月份与记录。 */

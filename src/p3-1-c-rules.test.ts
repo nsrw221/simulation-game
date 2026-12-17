@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ApiDriver } from './core/api-driver.js';
 import { applyAutoTurn, applyChoice, createGame } from './core/engine.js';
 import { LocalDriver } from './core/local-driver.js';
+import { nextRandom } from './core/rng.js';
 import type { Choice, Scenario, ScenarioEvent, WorldState } from './core/types.js';
 import { cultivationScenario } from './scenarios/cultivation.js';
 
@@ -18,6 +19,52 @@ const flightEvent: ScenarioEvent = {
 };
 const flightScenario: Scenario = { ...cultivationScenario, eventPool: [flightEvent] };
 
+const labelOnlyChoice: Choice = {
+  id: 'fly-label', label: '御剑飞行赶去东方',
+  outcomeText: '你纵身跃过河面，稳稳落在对岸。',
+  effect: { stats: { spirit: 12, health: 2 }, addMemory: '初次渡河' },
+};
+const labelOnlyEvent: ScenarioEvent = {
+  id: 'label-flight', title: '渡河', narration: '河水湍急，你想尽快赶到对岸。',
+  weight: 1, choices: [labelOnlyChoice],
+};
+const labelOnlyScenario: Scenario = { ...cultivationScenario, eventPool: [labelOnlyEvent] };
+
+const flagChoice: Choice = {
+  id: 'seal', label: '解开古印', outcomeText: '你伸手解开了古印。',
+  effect: { stats: { spirit: 12, health: 2 }, setFlags: ['forbidden-seal'], addMemory: '解开古印' },
+};
+const flagEvent: ScenarioEvent = {
+  id: 'seal-event', title: '古印', narration: '石台上压着一枚古印。',
+  weight: 1, choices: [flagChoice],
+};
+const flagScenario: Scenario = {
+  ...cultivationScenario,
+  eventPool: [flagEvent],
+  hiddenBranches: undefined,
+  evolveYear: undefined,
+  autoBreakthrough: false,
+  worldRules: {
+    constraints: [{
+      id: 'forbidden-seal',
+      description: '私动禁印',
+      forbiddenFlags: ['forbidden-seal'],
+      unless: { minRealm: 2 },
+      penalty: { stats: { health: -7, mindset: -3 }, addMemory: '妄动禁印，遭到反噬' },
+      message: '未得许可便私动禁印。',
+    }],
+  },
+};
+
+function mockApiDriver(payload: unknown, onCall: () => void = () => {}): ApiDriver {
+  const fetchImpl: typeof fetch = async () => {
+    onCall();
+    const body = JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] });
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  return new ApiDriver({ baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'test-model', fetchImpl });
+}
+
 function apiDriver(auto: boolean, onCall: () => void): ApiDriver {
   const scene = { title: flightEvent.title, narration: flightEvent.narration };
   const payload = auto
@@ -29,12 +76,7 @@ function apiDriver(auto: boolean, onCall: () => void): ApiDriver {
           { label: '改走山路', outcomeText: '你收起剑，沿着山路步行。', effect: {} },
         ],
       };
-  const fetchImpl: typeof fetch = async () => {
-    onCall();
-    const body = JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] });
-    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
-  };
-  return new ApiDriver({ baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'test-model', fetchImpl });
+  return mockApiDriver(payload, onCall);
 }
 
 async function run(source: 'local' | 'api', realm: number, auto: boolean): Promise<WorldState> {
@@ -60,20 +102,6 @@ async function run(source: 'local' | 'api', realm: number, auto: boolean): Promi
   return applyChoice(state, choice, state.rngState, flightScenario);
 }
 
-function isKnownMortalAutoBypass(state: WorldState): boolean {
-  const player = state.characters[state.playerId];
-  const entry = state.timeline.at(-1);
-  const narrative = `${entry?.outcome ?? ''}\n${entry?.narration ?? ''}`;
-  const memory = player.memory.at(-1) ?? '';
-  return state.month === 2 && state.status === 'playing' &&
-    player.stats.health === 82 && player.stats.spirit === 42 &&
-    player.stats.comprehension === 50 && player.stats.mindset === 50 &&
-    memory.includes('初次御剑飞行') && !memory.includes('强御虚空，摔落受伤') &&
-    entry?.title === flightEvent.title && entry.narration === flightEvent.narration &&
-    entry.outcome === flightChoice.outcomeText &&
-    !narrative.includes('【触犯铁律】') && !narrative.includes('灵气未足便强御虚空');
-}
-
 const realms = [
   { realm: 0, blocked: true, stats: { health: 65, spirit: 30, comprehension: 50, mindset: 50 } },
   { realm: 2, blocked: false, stats: { health: 82, spirit: 42, comprehension: 50, mindset: 50 } },
@@ -82,11 +110,8 @@ const realms = [
 for (const realmCase of realms) {
   for (const source of ['local', 'api'] as const) {
     for (const mode of ['manual', 'auto'] as const) {
-      test(`[P3.1-C] realm ${realmCase.realm} ${source} ${mode} enforces flight iron law`, async (t) => {
+      test(`[P3.1-C] realm ${realmCase.realm} ${source} ${mode} enforces flight iron law`, async () => {
         const state = await run(source, realmCase.realm, mode === 'auto');
-        if (realmCase.blocked && mode === 'auto' && isKnownMortalAutoBypass(state)) {
-          t.todo('已知缺陷：凡人看海准确复现 health 82 / spirit 42 且记忆与叙述均未拦截；修复后自动通过。');
-        }
         const player = state.characters[state.playerId];
         const entry = state.timeline.at(-1);
         const outcome = entry?.outcome ?? '';
@@ -106,3 +131,122 @@ for (const realmCase of realms) {
     }
   }
 }
+
+test('[P3.1-C] manual pending switched to auto enforces iron law through local choice label only', async () => {
+  const state = createGame(labelOnlyScenario, 'local', SEED);
+  const { presentation, nextRngState } = await localDriver.presentTurn(state, labelOnlyScenario);
+  assert.equal(presentation.eventId, labelOnlyEvent.id);
+  state.pending = presentation;
+  state.rngState = nextRngState;
+  state.autoPlay = true;
+
+  const { result, nextRngState: autoRngState } = await localDriver.presentAutoTurn(state, labelOnlyScenario);
+  assert.equal(result.label, labelOnlyChoice.label);
+  const next = applyAutoTurn(state, result, autoRngState, labelOnlyScenario);
+  const player = next.characters[next.playerId];
+  const entry = next.timeline.at(-1);
+  assert.equal(entry?.eventId, labelOnlyEvent.id);
+  assert.deepEqual(player.stats, { health: 65, spirit: 30, comprehension: 50, mindset: 50 });
+  assert.equal(next.month, 2);
+  assert.equal(next.pending, undefined);
+  assert.match(entry?.outcome ?? '', /【触犯铁律】灵气未足便强御虚空，反被罡风摔落，气血大损。/);
+  assert.match(player.memory.at(-1) ?? '', /强御虚空，摔落受伤/);
+  assert.equal(player.memory.some((item) => item.includes('初次渡河')), false);
+});
+
+test('[P3.1-C] mocked API auto failure fallback keeps local choice label and enforces iron law', async () => {
+  let calls = 0;
+  const driver = new ApiDriver({
+    baseUrl: 'https://example.invalid/v1',
+    apiKey: 'unit-test-key',
+    model: 'test-model',
+    fetchImpl: async () => {
+      calls++;
+      return new Response('error', { status: 500 });
+    },
+  });
+  const state = createGame(labelOnlyScenario, 'api', SEED);
+  state.autoPlay = true;
+  const { result, nextRngState } = await driver.presentAutoTurn(state, labelOnlyScenario);
+  assert.equal(calls, 1);
+  assert.match(result.narration, /AI 服务暂不可用，HTTP 500。本月使用本地事件。/);
+  assert.equal(result.label, labelOnlyChoice.label);
+
+  const next = applyAutoTurn(state, result, nextRngState, labelOnlyScenario);
+  const player = next.characters[next.playerId];
+  const entry = next.timeline.at(-1);
+  assert.deepEqual(player.stats, { health: 65, spirit: 30, comprehension: 50, mindset: 50 });
+  assert.match(entry?.outcome ?? '', /【触犯铁律】灵气未足便强御虚空/);
+  assert.match(player.memory.at(-1) ?? '', /强御虚空，摔落受伤/);
+  assert.equal(player.memory.some((item) => item.includes('初次渡河')), false);
+});
+
+test('[P3.1-C] pending API choices survive switching to auto without another request or extra roll', async () => {
+  const state = createGame(flightScenario, 'api', SEED);
+  state.pending = {
+    source: 'api', title: '渡河', narration: '河水湍急。',
+    choices: [labelOnlyChoice, { ...labelOnlyChoice, id: 'alternate', label: '凭空飞行过河' }],
+  };
+  state.autoPlay = true;
+  let calls = 0;
+  const driver = mockApiDriver({}, () => calls++);
+  const { result, nextRngState } = await driver.presentAutoTurn(state, flightScenario);
+  const next = applyAutoTurn(state, result, nextRngState, flightScenario);
+  assert.equal(calls, 0);
+  assert.equal(next.pending, undefined);
+  assert.equal(next.rngState, nextRandom(state.rngState).nextState);
+  assert.equal(next.turn, state.turn + 1);
+  assert.equal(next.characters.player.stats.health, 65);
+  assert.equal(next.characters.player.stats.spirit, 30);
+  assert.equal(next.characters.player.memory.filter(line => line.includes('摔落受伤')).length, 1);
+});
+
+test('[P3.1-C] pure API auto enforces flag-based iron law from result effect', async () => {
+  let calls = 0;
+  const driver = mockApiDriver({
+    title: flagEvent.title,
+    narration: flagEvent.narration,
+    outcome: flagChoice.outcomeText,
+    effect: flagChoice.effect,
+  }, () => calls++);
+  const state = createGame(flagScenario, 'api', SEED);
+  state.autoPlay = true;
+  const { result, nextRngState } = await driver.presentAutoTurn(state, flagScenario);
+  assert.equal(calls, 1);
+  assert.equal(result.narration, flagEvent.narration);
+
+  const next = applyAutoTurn(state, result, nextRngState, flagScenario);
+  const player = next.characters[next.playerId];
+  const entry = next.timeline.at(-1);
+  assert.deepEqual(player.stats, { health: 73, spirit: 30, comprehension: 50, mindset: 47 });
+  assert.equal(next.flags.includes('forbidden-seal'), false);
+  assert.match(entry?.outcome ?? '', /【触犯铁律】未得许可便私动禁印。/);
+  assert.match(player.memory.at(-1) ?? '', /妄动禁印，遭到反噬/);
+  assert.equal(player.memory.some((item) => item.includes('解开古印')), false);
+});
+
+test('[P3.1-C] pure API auto ignores scene text and preserves optional fields when not violating', async () => {
+  const title = '御剑飞行';
+  const narration = '你看见一名剑修御剑飞行赶去东方。';
+  const outcome = '你改走山路，平安抵达。';
+  const effect = { stats: { spirit: 12, health: 2 }, addMemory: '走过山路' };
+  const state = createGame(flightScenario, 'api', SEED);
+  state.autoPlay = true;
+
+  const withOutcome = await mockApiDriver({ title, narration, outcome, effect }).presentAutoTurn(state, flightScenario);
+  const next = applyAutoTurn(state, withOutcome.result, withOutcome.nextRngState, flightScenario);
+  const player = next.characters[next.playerId];
+  const entry = next.timeline.at(-1);
+  assert.deepEqual(player.stats, { health: 82, spirit: 42, comprehension: 50, mindset: 50 });
+  assert.equal(entry?.title, title);
+  assert.equal(entry?.narration, narration);
+  assert.equal(entry?.outcome, outcome);
+  assert.doesNotMatch(entry?.outcome ?? '', /【触犯铁律】/);
+  assert.match(player.memory.at(-1) ?? '', /走过山路/);
+
+  const withoutOutcome = await mockApiDriver({ title, narration, effect }).presentAutoTurn(state, flightScenario);
+  const plain = applyAutoTurn(state, withoutOutcome.result, withoutOutcome.nextRngState, flightScenario);
+  assert.equal(withoutOutcome.result.outcome, undefined);
+  assert.equal(Object.hasOwn(plain.timeline.at(-1) ?? {}, 'outcome'), false);
+  assert.equal(plain.log.at(-1)?.text, `${title}：${narration}`);
+});

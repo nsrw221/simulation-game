@@ -306,6 +306,8 @@ export interface AutoTurnResult {
   outcome?: string;
   effect: ChoiceEffect;
   action?: ActionRecord;
+  /** 本地自动回合所选原始选项的标签；纯 API 自动回合没有此项。 */
+  label?: string;
 }
 
 export interface LoreEntry {

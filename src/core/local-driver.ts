@@ -64,6 +64,7 @@ export class LocalDriver implements ModeDriver {
         eventId: presentation.eventId,
         title: presentation.title,
         narration: presentation.narration,
+        label: choice.label,
         outcome: choice.outcomeText,
         effect: choice.effect,
       },
