@@ -1,6 +1,6 @@
 # Simulation Game 离线内容创作总文档（Gemini 独立上下文）
 
-- **源码基线**：`7dfa1241cf0c67972d875bee6e0a7835c6d6606f`
+- **源码基线**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
 - **资料日期**：2026-12-18
 - **用途**：本文件可单独上传给无法访问 Git 仓库的外部模型。它整合产品定位、当前字段规范、三个世界的完整事件库存/人物/路线和内容待办。
 - **边界**：只用于提出内容草案；不能直接发布、改引擎、改权威规则或改写已有 ID/flag 语义。资料以基线源码为准，未来变化必须同步维护。
@@ -19,7 +19,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - 固定四维属性、寿命、阶段、flags、记忆、NPC 好感/目标/最近行动。
 - 本地事件池前置条件、权重、`once`、近期避重、事件与选项效果。
 - 隐藏分支/immediate 隐藏结局、世界规则、社会指标与按身份缩放的社会影响。
-- 修仙静态人物模板与运行时状态隔离、年度行动提案边界（`proposeCompanionYearlyAction`）、统一存活判定（`isCharacterDead`）和代码侧运行时事件参与门槛（`Scenario.canPresentEvent`）；苏晚晴共享传承后续事件「青灯拆篇」（`inheritance-study`）。
+- 修仙静态人物模板与运行时状态隔离、生命周期一致性（已故/寿终人物不再破境回血或被效果覆盖死亡状态）、组合式人物生成（`core/character-gen.ts`，固定 5 次抽样 + 权重/兼容校验，4 位固定涌现人物后可生成 1 名游历散修）、目标/性格效用驱动的年度行动（`proposeCompanionYearlyAction`）和代码侧运行时事件参与门槛（`Scenario.canPresentEvent`）；苏晚晴共享传承后续事件「青灯拆篇」（`inheritance-study`）。
 - 时间单位周/月/季/年，看海自动推进/暂停/倍速，手动待选持久化。
 - 自由行动：规则层按行动类别、属性、世界铁律和种子判定；AI 只负责意图与叙述。
 - 结局评级（S–D），跨局天赋/装备/合成/星尘/奖励队列；存档三态与备份。
@@ -45,7 +45,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - 可选事件条件：`minRealm`、`requiredFlag`、`excludedFlag`、`once`、`requirement`。
 - `requirement` 实际支持：`minRealm`、`maxRealm`、`minAge`、`maxAge`、`dead`、`stats`（只是最低值）、`society`（只是最低值）、`requiredFlags`、`excludedFlags`（各 ≤20）、`requiredTraits`（≤20）。
 - **没有**：选项级 requirement、事件冷却/延迟/优先级/互斥、`outcomes`、`items`、`minTurn`、`worldState`、随机概率条件、NPC 好感/关系作为条件、`requiredMemory`。
-- 内置代码世界可用 `Scenario.canPresentEvent` 检查人物存活（如 `inheritance-study` 要求苏晚晴存活且未坐化）；该钩子不属于世界卡 JSON，外部卡不能声明 NPC 存活条件。
+- 内置代码世界可用 `Scenario.canPresentEvent` 检查人物存活（修仙 `old-friend` 检查莫老樵，`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study` 检查苏晚晴存活且未坐化）；该钩子与组合式人物生成都属于代码侧能力，不属于世界卡 JSON，外部卡不能声明 NPC 存活条件或随机人物模块。
 
 ### 2.2 选项效果（`ChoiceEffect`）
 

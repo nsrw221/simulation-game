@@ -1,6 +1,6 @@
 # Simulation Game 内容创作规范
 
-- **基线 commit**：`7dfa1241cf0c67972d875bee6e0a7835c6d6606f`
+- **基线 commit**：`0c1fb9d17b91cefa5236e1bd2d9ef03cc467f1cb`
 - 本文是面向外部内容创作模型的**当前事实接口**。它不代表所有规划能力已经实现；凡是“当前不支持”的项目，不得为了凑剧情而写进正式世界卡。
 
 ## 1. 先判断：哪些能力能写，哪些只能提出需求
@@ -122,7 +122,8 @@
 - 没有逻辑 `OR`、没有 `not has trait`、没有随机触发条件、没有时间/轮次条件、没有 `maxStats`/`maxSociety`。
 - 想要“不同选择分支”，通常要写多个事件并用 flags + requirement 切换，而不是在一个事件里写条件选项。
 - 本地事件池还会自动避开最近 3 条 timeline 中同 ID/同标题的事件；这不是事件卡上的冷却字段，也不保证“下一回合必然出现”。
-- 代码侧 `Scenario.canPresentEvent?(state, eventId)` 可为内置代码世界追加运行时参与条件（例如修仙 `inheritance-study` 要求苏晚晴存活且未坐化）；**它不属于世界卡 JSON 或快照字段**，外部作者不能在世界卡中声明 NPC 存活/好感条件。
+- 代码侧 `Scenario.canPresentEvent?(state, eventId)` 可为内置代码世界追加运行时参与条件（修仙已对 `old-friend`、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study` 检查参与 NPC 存活且未坐化）；**它不属于世界卡 JSON 或快照字段**，外部作者不能在世界卡中声明 NPC 存活/好感条件。
+- 组合式人物生成（`src/core/character-gen.ts`）目前也是代码侧能力：按权重与兼容条件组合原型、出身、性格、目标，固定 5 次抽样；外部世界卡作者仍只能编写 `WorldNpcDef` 固定 NPC。
 
 ### 4.2 选项 `Choice`
 
