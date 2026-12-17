@@ -2,7 +2,7 @@
 
 参照 [rockbenben/thousand-lives](https://github.com/rockbenben/thousand-lives) 与 [4thfever/cultivation-world-simulator](https://github.com/4thfever/cultivation-world-simulator) 设计的文字模拟游戏骨架。
 
-架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)；产品版本号与发布规则见 [docs/VERSIONING.md](docs/VERSIONING.md)。
+架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)；产品版本号与发布规则见 [docs/VERSIONING.md](docs/VERSIONING.md)；供无法访问 Git 仓库的外部 AI 使用的离线内容创作资料包见 [docs/content-authoring/GEMINI_CONTEXT.md](docs/content-authoring/GEMINI_CONTEXT.md)。
 
 ## 产品定位与根本动机
 
