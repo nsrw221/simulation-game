@@ -69,12 +69,30 @@ src/
 ## 常用命令
 
 ```bash
-npm install
+npm ci           # 按锁文件安装依赖（需要 Node.js ^20.19.0 或 >=22.12.0）
 npm run dev      # 启动前端开发服务器
 npm test         # 编译并运行双模式单元测试
 npm run build    # 类型检查并构建纯前端静态产物（dist-web/）
+npm run preview  # 本地预览 dist-web 生产构建
 npm run cli      # 编译后运行一次终端演示
 ```
+
+## 网页试玩与 GitHub Pages 部署
+
+当前公开试玩定位为 **Alpha 技术试玩版**：纯前端静态站点，无后端、无数据库；本地模式免 Key 可完整游玩，API 模式由玩家自行提供 OpenAI 兼容接口与 Key。
+
+- **试玩地址**：https://nsrw221.github.io/simulation-game/
+  - 该地址在仓库开启 GitHub Pages 且首次 Actions 部署成功后生效；未完成启用前请勿视为已上线。
+- **数据与隐私说明**：
+  - 单局存档、局外天赋/装备与 API 设置仅写入当前浏览器的 `localStorage`。
+  - **不同设备或不同域名之间不会自动同步存档**；清除浏览器站点数据会丢失本地进度。
+  - 本项目不收集 API Key，Key 只保存在玩家自己的浏览器中，并在发起请求时直接发送给玩家填写的 API 服务商。
+- **自动部署**：工作流 [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) 在 `main` 分支推送或手动触发（Actions → Deploy GitHub Pages → Run workflow）时执行：
+  1. 使用 Node.js 22 与 `npm ci` 安装依赖。
+  2. 运行 `npm test` 与 `npm run build`，并校验 `dist-web/index.html`、`.nojekyll` 及产物中无私钥。
+  3. 全部通过后上传 `dist-web/`（不是终端编译目录 `dist/`）并部署到 GitHub Pages；测试或构建失败不会发布。
+  4. 顶层权限仅 `contents: read`，仅 `deploy` 任务持有 `pages: write` 与 `id-token: write`。
+- **首次手动开启步骤**：GitHub 仓库页面 → **Settings** → 左侧 **Pages** → **Build and deployment** → **Source** 选择 **GitHub Actions**；随后推送 `main` 或在 Actions 页手动运行一次工作流。
 
 ## 版本与 Git 约定
 

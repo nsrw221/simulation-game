@@ -8,7 +8,7 @@
 body { margin: 0; min-height: 100vh; }
 button, input { font: inherit; }
 button { cursor: pointer; }
-.wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
 h1 { font-size: 1.6rem; letter-spacing: 0.12em; margin: 0 0 6px; color: #d8c39a; }
 .sub { color: #8b929c; font-size: 0.9rem; margin-bottom: 24px; }
 .panel {
@@ -242,3 +242,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .more-menu[open] { flex-basis: 100%; }
 .more-menu[open] .more-body { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .unit-row { margin-top: 4px; }
+
+.alpha-notice { border-color: #4d6480; background: #151d28; font-size: 0.84rem; line-height: 1.65; }
+.alpha-notice strong { display: block; color: #a9c6e8; margin-bottom: 4px; }
+.alpha-notice span { color: #9aa4b2; }
+.alpha-notice b { color: #d8c39a; font-weight: 600; }
+button, input, select, textarea { max-width: 100%; }
+
+@media (max-width: 480px) {
+  .wrap { padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px)); }
+  .panel { padding: 14px; margin-bottom: 12px; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .hero-top, .hero-age-row { gap: 8px; }
+  .hero-age { font-size: 1.35rem; }
+  .compact-top { align-items: flex-start; }
+  .tl-item { padding-left: 10px; }
+  .tl-item p { font-size: 0.98rem; line-height: 1.85; }
+  dialog { width: min(94vw, 420px); max-height: 90vh; overflow-y: auto; }
+  .ending-main { gap: 12px; }
+  .ending-rank { font-size: 3.2rem; }
+}

@@ -484,7 +484,11 @@ export function mountApp(root: HTMLElement): void {
         <div class="wrap">
           ${storageWarningHtml(warning)}
           <h1>${esc(scenario.title)}</h1>
-          <div class="sub">规则为基石，双模式驱动的文字人生模拟器</div>
+          <div class="sub">Alpha 技术试玩版 · 本地优先 · AI 可选的文字人生模拟器</div>
+          <div class="panel alpha-notice" role="note">
+            <strong>Alpha 技术试玩版 · 试玩说明</strong>
+            <span>本地模式无需 API Key 即可完整游玩；API 模式需自行提供 OpenAI 兼容接口与 Key。单局存档、天赋装备与 API 设置仅保存在当前浏览器的本地存储中，<b>不同设备或不同域名之间不会自动同步</b>，清除浏览器站点数据会丢失进度。</span>
+          </div>
           <div class="panel">
             <div class="meta">当前世界：${esc(scenario.title)}</div>
             <p class="sub" style="margin:8px 0 0">${esc(scenario.description)}</p>
@@ -969,8 +973,9 @@ export function mountApp(root: HTMLElement): void {
         <label>Base URL</label>
         <input name="baseUrl" value="${esc(current.baseUrl)}" />
         <div class="sub">OpenAI 兼容地址，通常需要包含 /v1，例如 https://api.deepseek.com/v1。</div>
-        <label>API Key（仅保存在本机浏览器）</label>
+        <label>API Key（由你自行提供，仅保存在本机浏览器）</label>
         <input name="apiKey" type="password" value="${esc(current.apiKey)}" />
+        <div class="sub">本项目无后端，Key 不会上传至游戏服务器，仅在你发起 API 请求时直接发送给所填写的服务商；请确认你信任该服务商。</div>
         <label>模型名称（可手填或从拉取列表选择）</label>
         <input name="model" value="${esc(current.model)}" />
         <div class="row" style="justify-content:flex-start;margin:6px 0 0">
@@ -986,7 +991,7 @@ export function mountApp(root: HTMLElement): void {
           <option value="manual" ${current.narrativeMode === 'manual' ? 'selected' : ''}>手动：点击按钮增强（默认）</option>
           <option value="auto" ${current.narrativeMode === 'auto' ? 'selected' : ''}>自动：本地事件后台增强</option>
         </select>
-        <div class="sub">保存只写入本机浏览器。自动模式只增强本地手动回合；看海不自动请求，暂停时可手动增强。</div>
+        <div class="sub">存档与设置只写入当前浏览器的本地存储，不同设备或不同域名之间不自动同步。自动模式只增强本地手动回合；看海不自动请求，暂停时可手动增强。</div>
         <p class="sub" data-api-test-status aria-live="polite"></p>
         <div class="row" style="justify-content:flex-end">
           <button class="btn" type="button" data-action="test-api">测试连接</button>

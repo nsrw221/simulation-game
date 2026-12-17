@@ -92,3 +92,32 @@ test('UI starts a local game, selects a choice and submits a free action', async
     dom.window.close();
   }
 });
+
+test('UI shows Alpha playtest, local-storage and API key ownership notices', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+    url: 'http://localhost/',
+  });
+  const win = dom.window;
+  for (const key of ['window', 'document', 'localStorage', 'FormData', 'Event', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement'] as const) {
+    Object.defineProperty(globalThis, key, { value: win[key], configurable: true, writable: true });
+  }
+  Object.defineProperty(win.HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) { this.setAttribute('open', ''); },
+  });
+  try {
+    const root = win.document.getElementById('app')!;
+    mountApp(root);
+    assert.match(root.querySelector('.alpha-notice')?.textContent ?? '', /Alpha 技术试玩版/);
+    assert.match(root.querySelector('.alpha-notice')?.textContent ?? '', /本地模式无需 API Key/);
+    assert.match(root.querySelector('.alpha-notice')?.textContent ?? '', /不同设备或不同域名之间不会自动同步/);
+
+    root.querySelector<HTMLButtonElement>('[data-action="settings"]')!.click();
+    const dialogText = win.document.querySelector('dialog')?.textContent ?? '';
+    assert.match(dialogText, /由你自行提供/);
+    assert.match(dialogText, /无后端/);
+    assert.match(dialogText, /不同设备或不同域名之间不自动同步/);
+  } finally {
+    dom.window.close();
+  }
+});

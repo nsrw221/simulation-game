@@ -37,6 +37,13 @@
 - **范围控制**：本轮未修改生产代码、测试代码、世界卡协议、存档结构，未新增依赖，未发布产品版本或新增版本标签。
 - **验证记录**：文档修订前后 `npm test` 均为 193 项通过；`npm run build` 成功；`git diff --check` 通过。当前进度与后续顺序见 [NEXT.md](../NEXT.md) 和规划文档 v1.5。
 
+## 首次公开网页试玩准备（2026-12-18，未发布版本）
+
+- 首页与 API 设置弹窗补充 Alpha 技术试玩版定位、API Key 自行提供且无后端上传、浏览器本地存储及不同设备/域名不自动同步的明确提示。
+- 补充 480px 以下小屏移动端样式（单列表单、安全区底部留白、弹窗高度限制与字号适配），新增 `public/.nojekyll` 供 GitHub Pages 静态托管。
+- 新增 `.github/workflows/deploy-pages.yml`：Node 22 + `npm ci` → `npm test` → `npm run build` → 产物校验 → 上传 `dist-web/` → `actions/deploy-pages@v4`；支持 `main` 推送与手动触发，顶层权限最小化（仅 `deploy` 任务持有 Pages/OIDC 写权限）。
+- 工程验收：`npm test` 224 项通过；`npm run build` 成功（35 modules，产物含 `.nojekyll` 与相对路径资源）；纯静态子路径 `/simulation-game/` 与 `vite preview` 验证通过；桌面（1280×800）与移动端（375×812）jsdom 构建产物冒烟测试通过。真实设备浏览器视觉验收与 Pages 首次开启仍待开发者操作。
+
 ## 人物生命周期一致性与组合式人物生成小样（2026-12-18，未发布版本）
 
 - 修复人物生命周期缺陷：`isCharacterDead()` 增加 `age >= lifespan` 判定，寿终时同步将 NPC 气血置 0；`evolveYear()` 在行为提案前排除已故人物，杜绝死亡人物破境回血或散播流言；`engine.applyEffects()` 与 `applyHiddenBranch()` 跳过已故 NPC 的 `npcEffects`，普通行为不再覆盖死亡文本。

@@ -1,8 +1,20 @@
 # simulation-game 开发续接
 
-2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `cbf4f1e`
+2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `787d3f6`
 
-## 最近一次交接（2026-12-18 人物生命周期一致性与组合式人物生成小样）
+## 最近一次交接（2026-12-18 首次公开网页试玩准备）
+
+先读[协作规范](AGENTS.md)。本次由 Kimi Code 暂停人物/世界生成/事件机制扩张，完成现有版本的可试玩与 GitHub Pages 静态部署准备；未改世界卡 JSON 协议、存档结构、产品版本号或依赖。
+
+- **构建与入口核查**：`vite.config.ts` 已使用 `base: './'` 与 `build.outDir: 'dist-web'`，产物资源为相对路径（`./assets/*`），可直接托管在 `/simulation-game/` 子路径；新增 `public/.nojekyll`。
+- **玩家提示**：首页增加「Alpha 技术试玩版」说明，明确本地模式免 Key、API Key 自行提供且无后端上传、存档/天赋/API 设置仅存当前浏览器 `localStorage`、不同设备或域名之间不自动同步；API 设置弹窗同步补充信任服务商提示。
+- **移动端样式**：`src/ui/style.css` 新增 `@media (max-width: 480px)` 规则（Vite 构建后为 `@media (width<=480px)`）、安全区底部留白、单列表单与弹窗滚动限制。
+- **GitHub Pages 工作流**：新增 `.github/workflows/deploy-pages.yml`，Node 22 + `npm ci` → `npm test` → `npm run build` → 产物/私钥校验 → `upload-pages-artifact@v3`（`dist-web`）→ `deploy-pages@v4`；支持 `main` 推送与 `workflow_dispatch`，顶层权限仅 `contents: read`，仅 `deploy` 任务持有 `pages: write` 与 `id-token: write`。
+- **验证结果**：`npm test` 224 项通过（新增 1 项 Alpha/设置提示 UI 测试）；`npm run build` 成功（35 modules）；现有 `http://127.0.0.1:4173/` 开发服务器返回 200；`vite preview --base /simulation-game/` 与纯 Node 静态子路径托管均返回 200（HTML/JS/CSS/`.nojekyll`）；桌面（1280×800）与移动端（375×812）jsdom 加载构建产物完成首页、设置、开局、选项、切换看海与暂停冒烟测试，无超宽内联样式。
+- **部署状态与待办**：本环境无 `gh` CLI/浏览器，**尚未确认 GitHub Pages 已开启，也未宣称已上线**。开发者需在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**，然后推送 `main` 或手动运行工作流；首次部署成功后试玩地址为 https://nsrw221.github.io/simulation-game/ 。真实桌面/手机浏览器视觉与触控验收仍待开发者完成。
+- **变更文件**：`.github/workflows/deploy-pages.yml`、`public/.nojekyll`、`src/ui/app.ts`、`src/ui/style.css`、`src/ui.test.ts`、`README.md`、`docs/CHANGELOG.md`、`NEXT.md`；未新增依赖。
+
+## 上一次交接（2026-12-18 人物生命周期一致性与组合式人物生成小样）
 
 先读[协作规范](AGENTS.md)。本次由 Kimi Code 执行任务一（人物生命周期一致性审查与修复）、任务二（组合式人物生成最小验证）与任务三（目标与性格驱动行为验证）；不改世界卡 JSON 协议、存档结构或外部依赖，不建设完整经济、组织、信息传播或世界生成系统。
 
@@ -115,8 +127,8 @@
 
 ## 下一步
 
-1. **等待验收**：开发者实际试玩 H1-lite、「青灯拆篇」路线与人物生命周期边界（苏晚晴/莫老樵已故或坐化后相关事件不再出现），并观察长局中不同目标同行者的行为差异。未验收前不自动启动下一项。
-2. **下一项候选任务（待开发者决定）**：将组合式人物生成或目标驱动行为扩展到卡世界前，先评估世界卡 JSON 协议的最小只读/快照兼容方案；或在 C2 框架下补都市 `joined-product` / 西幻 `ruin-loot` 后续。「外门风声」继续作为信息传播机制的验证样本暂缓。
+1. **开启 Pages 并验收**：开发者在仓库 Settings → Pages 选择 GitHub Actions 作为 Source，确认首次工作流部署成功，并在桌面与手机浏览器实际打开 https://nsrw221.github.io/simulation-game/ 试玩本地模式与布局。
+2. **后续候选任务（待开发者决定）**：根据首轮公开试玩反馈修复可玩性/布局问题；「外门风声」继续作为信息传播机制的验证样本暂缓，不自动扩张人物/世界生成机制。
 3. **保留现有前置验收**：完成都市小样的读档、看海、提前结局与真实浏览器试玩；C0 人工验收仍待确认。按前置条件推进 C1 事件规范和 C2 链设计。
 4. **后续边界**：H1-lite 不替代完整 H1 默认叙事质量对照；H2（现有 NPC 有限自主行动与可追踪后续）另行评估。H0/H2 只有证明现有 flags、requirements、时间与 NPC 机制无法表达时，才记录最小引擎依赖，不自动开启新的长期开发线。
 5. **资料包同步维护**：后续任何世界定义、事件/人物/flag、引擎协议或字段能力变化，都必须同步更新 `docs/content-authoring/`；若暂不能同步，先标注差异和最后核对 commit。
