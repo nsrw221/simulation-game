@@ -56,7 +56,24 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 - `month` 为 1–12、`week` 为 1–4（四周折合一个月）；季度推进 3 个月，年度推进 1 年。
 - NPC 演化、自动突破和年度成长只在跨年时发生；局内事件、隐藏分支和结局判定仍每次行动检查。
 - 旧存档缺少 `month` / `week` / `timeUnit` 时按 1 月、第 1 周、月推进兼容。
-- 同行者之间有 `relationships` 关系值（0–100），每年在跨年演化中缓慢变化，达到阈值会产生关系动态；每年还有概率涌现新的同行者并被写入人物列表。
+- 同行者之间有 `relationships` 关系值（0–100），每年在跨年演化中缓慢变化，达到阈值会产生关系动态；每年还有概率涌现新的同行者并被写入人物列表。当前只有修仙世界实现 `evolveYear`，普通世界卡 NPC 为静态数据。
+- 人物存活统一由 `isCharacterDead()`（`rules.ts`）判定（气血归零或 `lastAction` 含“坐化”），供事件参与门槛、自由行动与界面复用。
+
+### 组合式模块化校准（v1.6）
+
+本节记录模块化方向的现有模块映射与已验证边界，不代表已建设通用插件框架、独立素材包协议或完整世界生成器。
+
+| 候选对象 | 当前代码归属 | 已验证边界与未实现项 |
+|---|---|---|
+| 模拟内核 | `engine`、`rng`、`time`、`world-rules`、`rules`、`storage`/`save` | 拥有时间、随机数、状态复制、规则结算、pending、隐藏分支与结局；结算顺序仍由 `settleYear` 固定编排 |
+| 功能模块 | `society`、`free-action`、`cultivation.evolveYear`、`meta`/`talents`/`equipment`/`ranking` | 保持内聚模块，不拆空壳包；修仙年度行动已通过纯函数 `proposeCompanionYearlyAction()` 分离候选提案与状态提交 |
+| 内容素材包 | `src/scenarios/*`、`WorldModule` 的 `npcs`/`eventPool`/`lorebook` | 已有可复用人物模板（修仙 `INITIAL_COMPANIONS` + `makeCompanion()`）与事件定义；无独立素材包/事件包组合协议 |
+| 世界卡 | `WorldModule`（`schemaVersion: 2`）、`world-schema`、`compileWorldModule`、`worldSnapshot` | 继续只接受纯 JSON；不允许脚本；`dependencies` 仍只做世界 ID 存在性检查 |
+| 世界实例 | `WorldState`（`characters`、`flags`、`society`、`timeline`、`log`、`rngState`、`pending`） | 人物运行时状态与静态模板隔离；尚无结构化因果父节点或事件实例对象 |
+
+- **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。
+- **苏晚晴共享传承小样**：`ancient-cave:seal` → `cave-return:share`（`shared-inheritance`）→ `inheritance-study`（青灯拆篇，要求 `npc_su` 存活且可参与）。互校/分篇研读写入链记录 `inheritance-studied` 并增加好感，独留总纲则降低好感并写入 NPC 记忆；独享 `inheritance` 与雷劫路线不变。
+- **信息、知识与记忆边界（未实现）**：当前只有玩家记忆、NPC 记忆和 flags；尚无人物已知事实/错误认知/传闻传播模型。“外门风声”类后续必须先有真实信息来源，“分道或同契”类契约需先验证关系模型，均不在本轮实现。
 
 ## 跨局奖励与 runId
 

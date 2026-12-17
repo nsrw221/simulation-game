@@ -1,6 +1,6 @@
 # Simulation Game 离线内容创作总文档（Gemini 独立上下文）
 
-- **源码基线**：`3f9738cd2a20c88409279c1e863f5cd3ce30e56e`
+- **源码基线**：`b147f11cc99263b8b7745a5376f88642cad9ca1f`
 - **资料日期**：2026-12-18
 - **用途**：本文件可单独上传给无法访问 Git 仓库的外部模型。它整合产品定位、当前字段规范、三个世界的完整事件库存/人物/路线和内容待办。
 - **边界**：只用于提出内容草案；不能直接发布、改引擎、改权威规则或改写已有 ID/flag 语义。资料以基线源码为准，未来变化必须同步维护。
@@ -19,6 +19,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - 固定四维属性、寿命、阶段、flags、记忆、NPC 好感/目标/最近行动。
 - 本地事件池前置条件、权重、`once`、近期避重、事件与选项效果。
 - 隐藏分支/immediate 隐藏结局、世界规则、社会指标与按身份缩放的社会影响。
+- 修仙静态人物模板与运行时状态隔离、年度行动提案边界（`proposeCompanionYearlyAction`）、统一存活判定（`isCharacterDead`）和代码侧运行时事件参与门槛（`Scenario.canPresentEvent`）；苏晚晴共享传承后续事件「青灯拆篇」（`inheritance-study`）。
 - 时间单位周/月/季/年，看海自动推进/暂停/倍速，手动待选持久化。
 - 自由行动：规则层按行动类别、属性、世界铁律和种子判定；AI 只负责意图与叙述。
 - 结局评级（S–D），跨局天赋/装备/合成/星尘/奖励队列；存档三态与备份。
@@ -44,6 +45,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - 可选事件条件：`minRealm`、`requiredFlag`、`excludedFlag`、`once`、`requirement`。
 - `requirement` 实际支持：`minRealm`、`maxRealm`、`minAge`、`maxAge`、`dead`、`stats`（只是最低值）、`society`（只是最低值）、`requiredFlags`、`excludedFlags`（各 ≤20）、`requiredTraits`（≤20）。
 - **没有**：选项级 requirement、事件冷却/延迟/优先级/互斥、`outcomes`、`items`、`minTurn`、`worldState`、随机概率条件、NPC 好感/关系作为条件、`requiredMemory`。
+- 内置代码世界可用 `Scenario.canPresentEvent` 检查人物存活（如 `inheritance-study` 要求苏晚晴存活且未坐化）；该钩子不属于世界卡 JSON，外部卡不能声明 NPC 存活条件。
 
 ### 2.2 选项效果（`ChoiceEffect`）
 
@@ -138,6 +140,7 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - `inner-demon`（心魔滋生，w2，minRealm1）：`meditate` 心性+12/悟性+5/灵力-5；`force` 气血-25/灵力+10/心性-8。
 - `ancient-cave`（古修洞府，w1，minRealm2）：`explore` 灵力+20/悟性+10/气血-5 + 记忆（不设入口 flag）；`seal` 心性+5 + `cave-secret`。
 - `cave-return`（重返洞府，w3，minRealm2 + `cave-secret`，once）：`open` 悟性+15/灵力+15 + `inheritance` + 记忆；`share` 悟性+8 + `shared-inheritance`。
+- `inheritance-study`（青灯拆篇，w3，minRealm2 + `shared-inheritance`，once，需 `npc_su` 存活且未坐化）：`cross-check` 悟性+8/灵力+6/心性+3 + `inheritance-studied`，苏晚晴好感+4/记忆/最近行动；`split-work` 悟性+5/灵力+10 + `inheritance-studied`，苏晚晴好感+2/记忆/最近行动；`keep-core` 灵力+12/心性-2（不写 `inheritance-studied`），苏晚晴好感-3/记忆/最近行动。
 - `world-event`（天地异象，w1）：`listen` 悟性+12/灵力+8 + 社会民生+3；`cultivate` 灵力+14/心性+3；`fly` 灵力+12/气血+2 + 记忆“初次御剑飞行”（文本涉及御剑，注意与 `mortal-flight` 的语义边界）。
 - `old-friend`（故人来访，w2）：`drink` 心性+6/悟性+4 + 记忆；`decline` 灵力+6/心性-3。
 - `rival-duel`（同门论剑，w2，minRealm1 + `sect-member`）：`accept` 气血-8/心性+6/悟性+4；`yield` 心性+4。
@@ -161,14 +164,14 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - `cave-secret` → cave-return。
 - `inheritance` → tribulation；同时是 forbidden-tribulation 禁止 flag。
 - `thunder-tempered` → forbidden-tribulation 禁止 flag（无正向后续）。
-- `shared-inheritance`、`sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament`、`sword-heart`、`reincarnated`、`ascended` 当前无普通事件消费者（多为记录/隐藏分支标记）。
+- `shared-inheritance` → `inheritance-study`；`inheritance-studied`（来自互校/分篇）、`sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament`、`sword-heart`、`reincarnated`、`ascended` 当前无普通事件消费者（多为记录/隐藏分支标记）。
 
 ### 4.4 修仙主要路线与缺口
 
 - 宗门线：`sect-invite:join` → `sect-member` → 三个宗门事件 → `sword-heart`。
 - 洞府线：`ancient-cave:seal` → `cave-return`（once）→ `open` → `inheritance` → `tribulation`（once）。
 - 秘密/独享/共享：`cave-return:open` vs `share`；`share` 目前没有后续。
-- 缺口：`shared-inheritance`、宗门当值三标记、`sect-tournament`、`thunder-tempered` 后续；关键链可发现性；事件级 NPC 互动（目前 0 个事件级 `npcEffects`）；角色关系主要由年度演化处理。**建议下一轮首个内容小样：共享传承 → 苏晚晴线索。**
+- 缺口：`inheritance-study` 已补齐共享传承第一步；后续“外门风声”需先定义真实信息来源，“分道或同契”需关系/契约模型；另有宗门当值三标记、`sect-tournament`、`thunder-tempered` 后续及洞府链可发现性待完善。
 
 ## 5. 《都市浮沉》（`urban-life`）
 
@@ -236,11 +239,11 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 
 ## 7. 共同待办与优先级
 
-1. **修仙：共享传承 → 苏晚晴后续**（优先）。现有 `shared-inheritance` 可直接作为入口；保留独享 `inheritance` 路线。若需要读取苏晚晴当前好感/关系，当前没有事件条件读取 NPC，这应记为引擎需求，不能自造字段。
+1. **修仙：共享传承后续第二/三步（C2 候选）**。`inheritance-study`（青灯拆篇）已实现；“外门风声”需先定义信息传播来源，“分道或同契”需先评估关系/契约表达，不要直接堆固定事件。
 2. **修仙：宗门当值/大比/雷劫标记后续**。补齐 `sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament`、`thunder-tempered` 后续；注意不要破坏既有隐式/明确语义。
 3. **都市：`joined-product` 后续 / 林岚实体化**。林岚实体化会增加世界卡 NPC 数据，需单独立项；可先写不需要新 NPC 的产品组后续。
 4. **西幻：`ruin-loot` 后续**。先确认是否只需要 flag/叙事，还是必须引入物品/资源系统；不要用假字段。
-5. **通用**：缺少调度/冷却/延迟/概率/资源系统等能力时，先记录需求；不要为了剧情编写非法字段。C0 的历史都市“6 事件/networked 死标记”已过时；当前源码已是 8 事件且 `networked` 已消费。
+5. **通用**：缺少调度/冷却/延迟/概率/资源系统/NPC 好感条件时，先记录需求；不要为了剧情编写非法字段。C0 的历史都市“6 事件/networked 死标记”已过时；当前源码已是 8 事件且 `networked` 已消费。
 
 ## 8. 外部模型输出格式
 

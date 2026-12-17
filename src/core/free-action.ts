@@ -1,4 +1,5 @@
 import { nextRandom } from './rng.js';
+import { isCharacterDead } from './rules.js';
 import { checkConstraint } from './world-rules.js';
 import { attributeLabel } from './attributes.js';
 import type {
@@ -128,10 +129,6 @@ function findNpcTarget(state: WorldState, intent: ActionIntent): Character | und
   return npcs.find((n) => intent.text.includes(n.name));
 }
 
-function isDeadNpc(npc: Character): boolean {
-  return npc.stats.health <= 0 || (npc.lastAction ?? '').includes('坐化');
-}
-
 /**
  * 规则裁决：检查世界铁律与属性判定，使用传入的局内 RNG 状态掷骰。
  * 返回新的 RNG 状态，确保自由行动可复现且不能靠改文本刷结果。
@@ -165,7 +162,7 @@ export function adjudicateAction(
   }
 
   const targetNpc = findNpcTarget(state, intent);
-  if (targetNpc && (intent.actionType === 'social' || intent.actionType === 'fight') && isDeadNpc(targetNpc)) {
+  if (targetNpc && (intent.actionType === 'social' || intent.actionType === 'fight') && isCharacterDead(targetNpc)) {
     return {
       resolution: {
         intent, allowed: false,

@@ -1,6 +1,7 @@
 import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
+import { isCharacterDead } from '../core/rules.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
 import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
@@ -601,7 +602,7 @@ export function mountApp(root: HTMLElement): void {
             <summary class="npc-summary"><span>同行者 · ${npcs.length} 人</span>${hasNpcNews ? '<span class="npc-new">有新动态</span>' : ''}</summary>
             <div class="npc-body">
               ${npcs.map((n) => {
-                const dead = n.stats.health <= 0 || (n.lastAction ?? '').includes('坐化');
+                const dead = isCharacterDead(n);
                 const relations = Object.entries(n.relationships ?? {})
                   .filter(([id]) => id !== current.playerId && current.characters[id])
                   .map(([id, value]) => `${current.characters[id].name} ${value}`)

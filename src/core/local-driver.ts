@@ -21,7 +21,8 @@ export function isEventEligible(state: WorldState, scenario: Scenario, event: Sc
     (!event.requiredFlag || state.flags.includes(event.requiredFlag)) &&
     (!event.excludedFlag || !state.flags.includes(event.excludedFlag)) &&
     (!event.once || !state.timeline.some(entry => entry.eventId === event.id)) &&
-    checkRequirement(state, event.requirement).ok;
+    checkRequirement(state, event.requirement).ok &&
+    (scenario.canPresentEvent?.(state, event.id) ?? true);
 }
 
 function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {

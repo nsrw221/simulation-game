@@ -1,8 +1,13 @@
-import type { ChoiceEffect, NpcEffect, SocietyMetrics, Stats } from './types.js';
+import type { Character, ChoiceEffect, NpcEffect, SocietyMetrics, Stats } from './types.js';
 
 export function clampStat(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/** 统一的同行者/人物存活判定：气血归零或寿尽坐化均不可再参与事件与交互。 */
+export function isCharacterDead(character: Pick<Character, 'stats' | 'lastAction'>): boolean {
+  return character.stats.health <= 0 || (character.lastAction ?? '').includes('坐化');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

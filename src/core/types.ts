@@ -280,6 +280,11 @@ export interface Scenario {
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
   evolveYear?(state: WorldState, effect: ChoiceEffect): string[];
+  /**
+   * 代码侧的运行时事件准入钩子（不进入世界卡 JSON 或快照）：
+   * 用于表达“指定人物必须存活可参与”等纯数据 ChoiceRequirement 无法描述的条件。
+   */
+  canPresentEvent?(state: WorldState, eventId: string): boolean;
   autoBreakthrough?: boolean;
   /** 结局评级风格：古代谥号 / 道教仙神 / 西幻传奇 / 现代评级。 */
   rankStyle?: RankStyle;

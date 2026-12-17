@@ -130,6 +130,65 @@ export const cultivationEvents: ScenarioEvent[] = [
     ],
   },
   {
+    id: 'inheritance-study',
+    title: '青灯拆篇',
+    narration:
+      '洞府里的手书被你们各抄了一份，带回山后在灯下摊开。苏晚晴把两叠纸并在一起，指尖点着几处对不上的行气路数：「内门考核在即，我想把这篇东西真正弄懂。你呢，打算怎么拆？」灯芯噼啪响了一声，谁都没有先伸手去拿总纲。',
+    weight: 3,
+    minRealm: 2,
+    requiredFlag: 'shared-inheritance',
+    once: true,
+    choices: [
+      {
+        id: 'cross-check',
+        label: '逐句互校，把残卷拆成可各自验证的注疏',
+        outcomeText:
+          '你们把行气、药引和关口逐条对过，凡是有分歧的地方都标上记号，约好各自印证后再碰一次。苏晚晴在总纲末尾写下两人的名字，吹了吹未干的墨迹：「这样谁也不算白来一趟。」',
+        effect: {
+          stats: { comprehension: 8, spirit: 6, mindset: 3 },
+          setFlag: 'inheritance-studied',
+          addMemory: '与苏晚晴互校古修残篇，约定各自验证后再对答案。',
+          npcEffects: [{
+            npcId: 'npc_su', affinity: 4,
+            memory: '与你在青灯下互校古修残篇，约定各自验证后再对答案。',
+            lastAction: '在灯下校读古修注疏。',
+          }],
+        },
+      },
+      {
+        id: 'split-work',
+        label: '按各自所长分篇研读，定期交换心得',
+        outcomeText:
+          '你留下最费推演的心法，苏晚晴拿走偏重药石与经络的残页。她看完自己那叠，又抬头看了看你手边的总纲：「等我理出头绪，别嫌我问得多。」窗外的山风翻过一页，你们各自做了记号。',
+        effect: {
+          stats: { comprehension: 5, spirit: 10 },
+          setFlag: 'inheritance-studied',
+          addMemory: '与苏晚晴约定古修残篇分篇研读、按期交换心得。',
+          npcEffects: [{
+            npcId: 'npc_su', affinity: 2,
+            memory: '与你约定古修残篇分篇研读、按期交换心得。',
+            lastAction: '整理分篇研读的目录。',
+          }],
+        },
+      },
+      {
+        id: 'keep-core',
+        label: '把最晦涩的总纲留在自己手里，只给她看浅层注文',
+        outcomeText:
+          '你把总纲压进袖中，只将几页注文推了过去。苏晚晴翻了两页便停下来，抬眼看你：「原来你要一个人留后路。」她没再争，把属于自己的那部分收进怀里，临走前吹灭了桌上的灯。',
+        effect: {
+          stats: { spirit: 12, mindset: -2 },
+          addMemory: '你把古修总纲留给自己，只给苏晚晴看了浅层注文。',
+          npcEffects: [{
+            npcId: 'npc_su', affinity: -3,
+            memory: '你把古修总纲留给自己，只给她看了浅层注文。',
+            lastAction: '独自揣摩残篇注文。',
+          }],
+        },
+      },
+    ],
+  },
+  {
     id: 'world-event',
     title: '天地异象',
     narration:

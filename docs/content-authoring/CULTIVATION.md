@@ -1,10 +1,10 @@
 # 《缥缈仙途》内容资料
 
 - **世界 ID**：`cultivation`
-- **基线 commit**：`3f9738cd2a20c88409279c1e863f5cd3ce30e56e`
+- **基线 commit**：`b147f11cc99263b8b7745a5376f88642cad9ca1f`
 - **当前实现**：内置代码世界，不是世界卡编译产物；当前没有独立 `worldCard`，也没有 `worldRules` 之外的世界书。
 - **源码位置**：`src/scenarios/cultivation.ts`、`src/scenarios/cultivation-events.ts`
-- **当前普通事件**：15；**选项**：36；**隐藏分支**：3（其中 1 个 immediate 隐藏结局）
+- **当前普通事件**：16；**选项**：39；**隐藏分支**：3（其中 1 个 immediate 隐藏结局）
 
 > 新增内容提案应尊重当前事件 ID、人物 ID、flag 和既有路线。此文件记录当前真实内容，不代表所有 `CONTENT_PLAN.md` 的理想机制已经实现。
 
@@ -154,6 +154,14 @@ taboo（提示性禁忌，不等于自动规则）：
 - `open`（推开内室的门，独自接下这份机缘）— 悟性 +15、灵力 +15、写入 `inheritance`；记忆“获得古修传承”。结果：见到遗蜕与手书，独自承下法诀。
 - `share`（下山请苏晚晴同来，一起打开内室）— 悟性 +8、写入 `shared-inheritance`。结果：苏晚晴感叹机缘该归你，并肩站在遗蜕前。`shared-inheritance` 当前没有后续消费者，见 backlog。
 
+### `inheritance-study` — 青灯拆篇
+
+- 触发：`weight: 3`；`minRealm: 2`；`requiredFlag: shared-inheritance`；`once: true`；**代码侧运行时门槛 `canPresentEvent`：`npc_su` 必须存活且未坐化**。
+- 场景：两人各抄回一份手书，在灯下对行气路数；苏晚晴提到内门考核在即，想真正弄懂这篇古修传承。
+- `cross-check`（逐句互校，把残卷拆成可各自验证的注疏）— 悟性 +8、灵力 +6、心性 +3、写入 `inheritance-studied`、记忆；苏晚晴好感 +4，写入 NPC 记忆“与你在青灯下互校古修残篇，约定各自验证后再对答案。”、最近行动“在灯下校读古修注疏。”
+- `split-work`（按各自所长分篇研读，定期交换心得）— 悟性 +5、灵力 +10、写入 `inheritance-studied`、记忆；苏晚晴好感 +2，写入 NPC 记忆“与你约定古修残篇分篇研读、按期交换心得。”、最近行动“整理分篇研读的目录。”
+- `keep-core`（把最晦涩的总纲留在自己手里，只给她看浅层注文）— 灵力 +12、心性 -2、记忆；**不写入** `inheritance-studied`；苏晚晴好感 -3，写入 NPC 记忆“你把古修总纲留给自己，只给她看了浅层注文。”、最近行动“独自揣摩残篇注文。”
+
 ### `world-event` — 天地异象
 
 - 触发：`weight: 1`；无阶段/标记/once 条件。
@@ -254,7 +262,7 @@ taboo（提示性禁忌，不等于自动规则）：
 1. **宗门线**：`sect-invite:join` → `sect-member` → `rival-duel` / `sect-duty` / `sect-exam`；满足条件时触发 `sword-heart`。
 2. **洞府线**：`ancient-cave:seal` → `cave-secret` → `cave-return`（once）→ `open`/`share`。
    - `open` → `inheritance` → `tribulation`（once）→ `face`/`array`。
-   - `share` → `shared-inheritance`（当前无后续消费者）。
+   - `share` → `shared-inheritance` → `inheritance-study`（once；需苏晚晴存活）→ `cross-check`/`split-work`（写入 `inheritance-studied`）或 `keep-core`（降低好感、写入 NPC 记忆）。
 3. **重复日常/独立事件**：`herb-valley`、`inner-demon`、`world-event`、`old-friend`、`market-day`、`mountain-rain`、`sect-duty`、`refugees`、`night-sword`；其中只有部分有阶段/宗门条件。
 4. **结局线**：死亡/寿终/最高阶段等引擎结局；`reincarnate`、`ascend` 隐藏分支影响结局/评分；`sword-heart` 是隐藏机缘。
 
@@ -265,7 +273,8 @@ taboo（提示性禁忌，不等于自动规则）：
 | `sect-member` | `sect-invite:join` | `rival-duel`、`sect-duty`、`sect-exam`、`sword-heart` 条件 |
 | `cave-secret` | `ancient-cave:seal` | `cave-return` 条件 |
 | `inheritance` | `cave-return:open` | `tribulation` 条件；`forbidden-tribulation` 禁止标记 |
-| `shared-inheritance` | `cave-return:share` | **当前无消费者**（人物因果链 backlog） |
+| `shared-inheritance` | `cave-return:share` | `inheritance-study` 条件 |
+| `inheritance-studied` | `inheritance-study:cross-check` / `split-work` | **当前无消费者**（供“外门风声/分道或同契”等 C2 后续草案读取的链记录） |
 | `thunder-tempered` | `tribulation:face` | `forbidden-tribulation` 禁止标记；无正向后续 |
 | `sect-strict` | `sect-duty:report` | **当前无消费者** |
 | `sect-kind` | `sect-duty:let-go` | **当前无消费者** |
@@ -279,9 +288,10 @@ taboo（提示性禁忌，不等于自动规则）：
 
 ### 7.3 当前内容缺口（详见 CONTENT_BACKLOG）
 
-- `shared-inheritance` 没有后续；可研究“曾共享传承→苏晚晴后续线索”。
+- `shared-inheritance` 已有后续 `inheritance-study`（青灯拆篇）；外部草案中的“外门风声”需先定义真实信息传播来源，“分道或同契”需评估关系/契约模型，尚未实现。
 - `sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament` 只有即时记录，没有后续分支。
 - 洞府/雷劫线对选择敏感：`ancient-cave:explore` 与 `seal` 是不同入口，`cave-return` 的 `once` 以及 `tribulation` 的 `once` 使关键路线容易错过；内容提示/替代表达需要设计。
-- 15 个事件中大量是独立重复事件；NPC 关系主要靠年度演化，缺少事件级 NPC 互动。
+- 16 个事件中大量是独立重复事件；`inheritance-study` 已加入事件级 NPC 互动，其余人物关系仍主要靠年度演化。
+- 代码侧 `Scenario.canPresentEvent` 可检查指定 NPC 存活（如 `npc_su`），但**世界卡 JSON 不支持该字段**；外部作者不能在世界卡里声明 NPC 存活/好感条件。
 - 当前没有物品栏/独立资源；文本中提到的符纸、灵石、丹药、储物袋不能假设有资源字段。例如 `market-day:buy` 只写属性和记忆；作者不能添加“物品获得”而不通过新引擎能力批准。
 - 当前没有显式宗门身份/职位等独立实体；`sect-member` 是 flag，不是结构化身份。

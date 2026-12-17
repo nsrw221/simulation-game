@@ -1,6 +1,6 @@
 # Simulation Game 内容待办与候选剧情链
 
-- **基线 commit**：`3f9738cd2a20c88409279c1e863f5cd3ce30e56e`
+- **基线 commit**：`b147f11cc99263b8b7745a5376f88642cad9ca1f`
 - **性质**：内容规划建议，不是已批准事件、不是自动实现承诺。
 - **重要口径**：`docs/C0_EVENT_LIBRARY_AUDIT.md` 是历史审计；其中都市当时是 6 个事件、`networked` 未消费。当前源码已到都市 `contentVersion: 2`、8 个事件，`networked` 已用于内推路线。本文件以当前源码为准。
 
@@ -8,7 +8,7 @@
 
 | 世界 | 普通事件 | 选项 | `once` 事件 | 有前置条件的事件 | 隐藏分支 | 初始 NPC | 涌现/其他 NPC |
 |---|---:|---:|---:|---:|---:|---|---|
-| 缥缈仙途 | 15 | 36 | 3 | 8 | 3（1 immediate） | 2（苏晚晴、莫老樵） | 4 个年度涌现模板 |
+| 缥缈仙途 | 16 | 39 | 4 | 9 | 3（1 immediate） | 2（苏晚晴、莫老樵） | 4 个年度涌现模板 |
 | 都市浮沉 | 8 | 18 | 6 | 6 | 2（均 immediate） | 1（周主管） | 林岚仅出现在文本/记忆，不是 NPC |
 | 边陲佣兵 | 6 | 13 | 5 | 5 | 2（均 immediate） | 1（格里姆） | 无 |
 
@@ -18,25 +18,25 @@
 
 ### 2.1 当前最明确的内容缺口
 
-- **`shared-inheritance` 无消费者**：`cave-return:share` 写入后，没有后续事件读取；玩家付出“分享”的选择缺少后续回报。
+- **共享传承后续已补第一步**：`cave-return:share` → `inheritance-study`（青灯拆篇，要求苏晚晴存活且未坐化）；后续“外门风声”与“分道或同契”仍未实现，且分别依赖信息来源与关系/契约模型。
 - **宗门当职标记无后续**：`sect-duty` 的三个选择分别产生 `sect-strict`、`sect-kind`、`heard-poor-disciple`；目前只有即时属性和文本，无后续事件/关系变化。
 - **宗门大比标记无后续**：`sect-exam:fight` 产生 `sect-tournament`，无后续读取；大比结果没有真正影响之后的关系或机会。
 - **`thunder-tempered` 只有约束消费者**：`tribulation:face` 写入后，只在 `forbidden-tribulation` 约束中出现，没有正向后续事件。
 - **洞府/雷劫链可发现性不足**：`ancient-cave:seal` 是进入 `cave-return` 的必要选择；`explore` 虽然探索了洞府，却不产生入口 flag。`cave-return` 和 `tribulation` 都是 `once`，玩家容易看见“事件很多”却无法再次获得关键路线。
-- **人物关系只在年度演化中变化**：初始苏晚晴/莫老樵关系值是 55，事件文本多次使用苏晚晴，但当前所有修仙事件都没有 `npcEffects`；苏晚晴没有直接被事件写入好感、记忆或 `lastAction`。
+- **人物关系仍偏薄**：初始苏晚晴/莫老樵关系值是 55；`inheritance-study` 已首次为苏晚晴加入事件级 `npcEffects`（好感/记忆/最近行动），但其他修仙事件仍没有 NPC 效果。
 - **独立事件多、后续少**：`herb-valley`、`inner-demon`、`world-event`、`old-friend`、`market-day`、`mountain-rain`、`refugees`、`night-sword` 基本是独立触发，缺少前后因果编排。
 
 ### 2.2 人物关系候选
 
 | 人物 | 现有关系/用途 | 当前缺口 | 候选方向（需要另行审查） |
 |---|---|---|---|
-| 苏晚晴 (`npc_su`) | 初始同行者；`sect-invite`、`inner-demon`、`cave-return`、`rival-duel`、`sect-exam` 的文本人物；与莫老樵关系 55 | 没有事件级 `npcEffects`；`shared-inheritance` 没有后续 | 用 `shared-inheritance` + 现有阶段/flag 写一次后续“苏晚晴线索/对质”；如要判“她是否信任玩家”，当前没有事件级 NPC affinity 条件，需先提出引擎需求或改用事件 flag |
+| 苏晚晴 (`npc_su`) | 初始同行者；与莫老樵关系 55；`inheritance-study` 已写入好感/记忆/`lastAction`，并有代码侧存活门槛 | 好感/记忆不能作为事件条件；传闻与契约模型未实现 | 下一步候选：基于 `inheritance-studied` 或独留总纲记忆设计“外门风声”（需信息来源）或“分道或同契”（需关系/契约评估）；如要判好感阈值，仍需引擎需求 |
 | 莫老樵 (`npc_mo`) | 初始同行者；`old-friend` 的说话人；年度演化 | 没有事件效果；没有与玩家互动的后续链 | 给 `old-friend` 加可选记忆/好感效果，或写 `once` 后续；不要把 `npc_mo` 当作任意新增 ID |
 | 柳青禾/赵铁山/白芷/沈砚 | 年度涌现模板 | 只作为年度动态来源，没有事件入口 | 可为某个模板增加基于现有 `sect-member`/地点叙事/日期的内容，但涌现是随机年度行为，不能预先假定她已出现；出现状态当前没有可直接查询的 NPC 条件 |
 
 ### 2.3 候选剧情链（提案，不是已实现）
 
-1. **共享传承 → 苏晚晴后续线索（优先）**：用 `shared-inheritance` 作为入口；可复用 `sect-member`、阶段、既有属性做二级条件。保持独享 `inheritance` 路线不变。先验证现有 flags/requirements 是否足够；若需要判断“此刻还能联系到她”，当前没有 NPC 存在/好感条件，必须标为引擎依赖，不能自造字段。
+1. **共享传承后续第二/三步（C2 候选）**：`inheritance-study` 已实现第一步“青灯拆篇”；“外门风声”必须先明确信息如何外泄（目前无知识/传闻系统），“分道或同契”需先评估关系/契约表达，不要直接批量添加固定事件。
 2. **当职选择的政治后果**：`sect-strict` / `sect-kind` / `heard-poor-disciple` 各自产生一条小后续，最好用同一个后续事件的不同条件分支或三个独立 `once` 事件。需要明确是否能和 `sect-duty` 的重复触发共存，避免无限刷 flag。
 3. **大比之后的同门关系**：`sect-tournament` → `rival-duel`/宗门声望/苏晚晴互动；当前没有宗门声望资源，可用 flag 或已有属性承载，不能添加“宗门声望数值”。
 4. **雷劫后的道基**：`thunder-tempered` → 一次后续境界/道基事件；注意现有 `forbidden-tribulation` 把该 flag 用在禁止标记中，新增内容不能破坏该规则语义。
@@ -47,6 +47,7 @@
 - 不能新增“灵石、丹药、符纸、储物袋、物品数量”资源；当前 `market-day` 的购买只是文本/属性/记忆。
 - 不能新增功法列表、功法槽、师承关系实体、门派贡献数值、宗门声望数值。
 - 不能写“苏晚晴好感 ≥60 才触发”的事件条件；当前 `ChoiceRequirement` 没有 NPC affinity 条件。
+- 不能在世界卡 JSON 中声明“NPC 必须存活”条件；`canPresentEvent` 是代码侧 `Scenario` 钩子，不进入世界卡或快照。
 - 不能直接要求 `shared-inheritance` 开启后必定下一回合出现；没有延迟/必出调度。
 - 不能把 `bond:`/`rift:` 当作作者手写花括号或复用成新语义；它们由年度演化生成。
 
