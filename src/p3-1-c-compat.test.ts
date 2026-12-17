@@ -302,6 +302,7 @@ test('[P3.1-C] pending local choices keep builtin -25 effects across reload and 
   const penaltyScenario: Scenario = {
     ...cultivationScenario,
     title: '待选回合保真测试',
+    buildDynamicEvents: undefined, resolveDynamicEvent: undefined,
     eventPool: [{
       id: 'penalty-probe',
       title: '反噬考验',

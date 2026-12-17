@@ -71,7 +71,9 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 | 世界卡 | `WorldModule`（`schemaVersion: 2`）、`world-schema`、`compileWorldModule`、`worldSnapshot` | 继续只接受纯 JSON；不允许脚本；`dependencies` 仍只做世界 ID 存在性检查 |
 | 世界实例 | `WorldState`（`characters`、`flags`、`society`、`timeline`、`log`、`rngState`、`pending`） | 人物运行时状态与静态模板隔离；尚无结构化因果父节点或事件实例对象 |
 
-- **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地手动/看海与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。修仙已对 `old-friend`（莫老樵）、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study`（苏晚晴）启用该门槛；`inner-demon` 属回忆，`sect-invite` 为避免锁死宗门主线而保留。
+- **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地手动/看海与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。修仙已对 `old-friend`、`old-friend-letter`（莫老樵）、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study`、`su-sparring-note`（苏晚晴）启用该门槛；`inner-demon` 属回忆，`sect-invite` 为避免锁死宗门主线而保留（加入后写 `sect-member` 排除重复招新）。
+- **基于时间线的动态事件权重**：`dynamicEventWeight()` 复用既有 `timeline[].eventId`，未经历事件 ×1.6，历史出现 n 次按 1/(1+0.6n) 递减，最近 3/6/10 回合内分别 ×0.1/0.35/0.7；不新增存档字段，初始时间线为空时统一放大、不改变相对概率与确定性随机。
+- **组合式动态事件原型（代码侧）**：`Scenario.buildDynamicEvents(state)` 返回当前可组合的动态原型（无参与者则不进入事件池），`Scenario.resolveDynamicEvent(state, event, rngState)` 将原型实例化为具体参与者、叙事与选项并推进随机状态；实例化结果写入 `pending`，读档不重抽。修仙 `companion-request`（同道求助）按参与者目标类别（修炼/经营/探索/寻亲/守山）生成不同动机、选项与后果；`timeline[].eventId` 记录原型 ID 用于重复控制，`title` 记录具体情境。
 - **苏晚晴共享传承小样**：`ancient-cave:seal` → `cave-return:share`（`shared-inheritance`）→ `inheritance-study`（青灯拆篇，要求 `npc_su` 存活且可参与）。互校/分篇研读写入链记录 `inheritance-studied` 并增加好感，独留总纲则降低好感并写入 NPC 记忆；独享 `inheritance` 与雷劫路线不变。
 - **信息、知识与记忆边界（未实现）**：当前只有玩家记忆、NPC 记忆和 flags；尚无人物已知事实/错误认知/传闻传播模型。“外门风声”类后续必须先有真实信息来源，“分道或同契”类契约需先验证关系模型，均不在本轮实现。
 

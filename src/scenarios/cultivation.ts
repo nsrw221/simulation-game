@@ -1,9 +1,11 @@
-import { nextRandom } from '../core/rng.js';
+import { nextRandom, pickWeighted } from '../core/rng.js';
 import {
   generateCharacterFromArchetype, type CharacterArchetype, type GoalCategory,
 } from '../core/character-gen.js';
 import { isCharacterDead } from '../core/rules.js';
-import type { Character, Scenario, Stats, WorldState } from '../core/types.js';
+import type {
+  Character, Choice, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
+} from '../core/types.js';
 import { cultivationEvents } from './cultivation-events.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
@@ -280,6 +282,207 @@ function applyStatDelta(stats: Stats, delta: Partial<Stats>): void {
   }
 }
 
+/**
+ * 组合式事件「同道求助」：从存活且有目标的同行者中确定性抽取一位，
+ * 按其目标类别生成有实际差异的动机、选项与后果。玩家拒绝不阻止人物继续追求自己的目标。
+ */
+const COMPANION_REQUEST_ID = 'companion-request';
+
+function companionRequestCandidates(state: WorldState): Character[] {
+  return Object.values(state.characters).filter((character) => (
+    character.id !== state.playerId && !isCharacterDead(character)
+    && classifyCompanionGoal(character.goal) !== 'guard'
+  ));
+}
+
+function buildCompanionRequest(state: WorldState): ScenarioEvent[] {
+  const pool = companionRequestCandidates(state);
+  const guard = Object.values(state.characters).find((character) => (
+    character.id !== state.playerId && !isCharacterDead(character)
+    && classifyCompanionGoal(character.goal) === 'guard'
+  ));
+  if (pool.length === 0 && !guard) return [];
+  return [{
+    id: COMPANION_REQUEST_ID,
+    title: '同道求助',
+    narration: '一位相熟的同行者似乎有事相求。',
+    weight: 2.5,
+    choices: [{ id: 'listen', label: '听听再说', outcomeText: '你听他把话说完。', effect: {} }],
+  }];
+}
+
+interface RequestVariant {
+  motivation: string;
+  narration: (npc: Character, player: Character) => string;
+  choices: (npc: Character, player: Character) => Choice[];
+}
+
+function declineChoice(npc: Character, memoryText: string, affinity: number): Choice {
+  return {
+    id: 'decline',
+    label: '婉言推辞，让他另想办法',
+    outcomeText: `${npc.name}愣了一下，随即摆摆手说无妨，转身照旧去忙自己的事。他没有停下来等你——每个人都有自己要赶的路。`,
+    effect: {
+      npcEffects: [{ npcId: npc.id, affinity, memory: memoryText }],
+    },
+  };
+}
+
+function requestVariant(category: GoalCategory): RequestVariant {
+  if (category === 'cultivation') {
+    return {
+      motivation: '交流修炼心得',
+      narration: (npc, player) =>
+        `${npc.name}揣着一卷密密麻麻的笔记来找你：「这处行气关口我琢磨了好几日，越琢磨越觉得还差一层窗户纸。你肯不肯同我对一对各自的路数？」他盯着你的眼神里有较劲，也有真切的求教。`,
+      choices: (npc, player) => [
+        {
+          id: 'share-all',
+          label: '摊开手札，把自己的心得倾囊相授',
+          outcomeText: `你们从日上三竿说到掌灯，笔记摊了一桌。${npc.name}越听眼睛越亮，末了郑重地把你的手札还回来：「这一课我记下了。」你自己也累得嗓子发干，思路却被逼得更清楚了。`,
+          effect: {
+            stats: { spirit: -2, comprehension: 4 },
+            addMemory: `与${npc.name}对谈修炼心得，互为印证。`,
+            npcEffects: [{ npcId: npc.id, affinity: 3, memory: `与${player.name}对谈修炼心得，获益良多。`, lastAction: '与你对谈修炼心得。' }],
+          },
+        },
+        {
+          id: 'share-brief',
+          label: '点到为止，只挑两处要害提点',
+          outcomeText: `你没有把自己的路数全数交出，只挑了两处最容易走岔的地方说了说。${npc.name}若有所思地记下，告辞时脚步明显快了些。`,
+          effect: {
+            stats: { comprehension: 2 },
+            npcEffects: [{ npcId: npc.id, affinity: 1, memory: `听${player.name}点了两处行气要害。` }],
+          },
+        },
+        declineChoice(npc, `${player.name}婉拒了讨教心得的请求。`, -1),
+      ],
+    };
+  }
+  if (category === 'exploration') {
+    return {
+      motivation: '结伴探查旧路',
+      narration: (npc, player) =>
+        `${npc.name}把一张画满记号的旧图铺在你面前：「这条旧路我打听了半年，一个人去心里没底。你若得空，咱们结伴走一趟？所得见闻一人一半。」图上的墨迹还很新。`,
+      choices: (npc, player) => [
+        {
+          id: 'join-trip',
+          label: '收拾行囊，与他结伴走这一趟',
+          outcomeText: `你们沿旧路走了三日，攀上断崖时${npc.name}抢先替你探了落脚的石缝。夜里守火时他把见闻分你一半，天亮时你们都对这座山有了新的认识。`,
+          effect: {
+            stats: { health: -3, comprehension: 5 },
+            addMemory: `与${npc.name}结伴探查山外旧路。`,
+            npcEffects: [{ npcId: npc.id, affinity: 2, memory: `与${player.name}结伴探查旧路，互有照拂。`, lastAction: '与你结伴探路归来。' }],
+          },
+        },
+        {
+          id: 'scout-first',
+          label: '让他先去探明前段，你随后接应',
+          outcomeText: `你们约好标记，${npc.name}先行半日。入夜时你循着记号赶上他，前段的路已被探得七七八八，省了你不少脚力。他嘴上抱怨你来得慢，递水囊的动作却不慢。`,
+          effect: {
+            stats: { health: -1, comprehension: 3, mindset: 1 },
+            npcEffects: [{ npcId: npc.id, affinity: -1, memory: `${player.name}让他先行探路，入夜才赶上。` }],
+          },
+        },
+        declineChoice(npc, `${player.name}推掉了结伴探路的邀约。`, -1),
+      ],
+    };
+  }
+  if (category === 'relationship') {
+    return {
+      motivation: '协助打听亲人消息',
+      narration: (npc, player) =>
+        `${npc.name}在你面前站了很久才开口：「我打听到，南边渡口有人见过像我兄长的人。我走不开……你常下山，能不能替我带句话、问一声？」他把一个旧布包攥得发皱。`,
+      choices: (npc, player) => [
+        {
+          id: 'help-inquire',
+          label: '应下这件事，下次下山替他打听',
+          outcomeText: `你记下了那人的样貌和渡口的名字。${npc.name}听到你应下，长长松了口气，郑重地把布包里的旧物件交给你认看。这份托付很重，你把它收好了。`,
+          effect: {
+            stats: { comprehension: 2, mindset: 2 },
+            addMemory: `应下替${npc.name}打听亲人下落的托付。`,
+            npcEffects: [{ npcId: npc.id, affinity: 4, memory: `${player.name}应下替他打听亲人的下落。`, lastAction: '托你打听亲人的下落。' }],
+          },
+        },
+        declineChoice(npc, `${player.name}没有应下打听亲人的请求。`, -2),
+      ],
+    };
+  }
+  if (category === 'livelihood') {
+    return {
+      motivation: '帮忙照看铺面',
+      narration: (npc, player) =>
+        `${npc.name}风风火火地拦住你：「邻县的药商今日到货，我得亲自去验，铺子没人看。你能不能替我守一日？工钱照付，出了岔子也不怪你。」他身后的药铺门板才上了一半。`,
+      choices: (npc, player) => [
+        {
+          id: 'help-shop',
+          label: '替他守一日铺面',
+          outcomeText: `你守在铺子里，按他留的单子给人抓药，认错了两味相近的草，赔了笑脸才送走客人。傍晚${npc.name}回来，清点完没说什么，只把一串铜钱和一包新茶推了过来。`,
+          effect: {
+            stats: { health: -2, mindset: 2, comprehension: 2 },
+            addMemory: `替${npc.name}守了一日药铺，学着认了几味药。`,
+            npcEffects: [{ npcId: npc.id, affinity: 3, memory: `${player.name}替他守了一日铺面。`, lastAction: '验完货回来，谢你看铺。' }],
+          },
+        },
+        declineChoice(npc, `${player.name}推掉了守铺的请求。`, -1),
+      ],
+    };
+  }
+  return {
+    motivation: '闲话家常',
+    narration: (npc, player) =>
+      `${npc.name}提着旧酒壶在门口朝你招手：「忙什么，过来坐会儿。今年山上的事、山下的事，总得有个人说道说道。」门槛被太阳晒得温热。`,
+    choices: (npc, player) => [
+      {
+        id: 'sit-listen',
+        label: '挨着门槛坐下，听他讲一讲今年的事',
+        outcomeText: `${npc.name}讲山下谁家添了丁、哪条溪今年水浅，讲到兴起处把酒壶塞给你。你喝了一口，辣得直咳嗽，他笑得胡子直颤。这一坐，就是半个时辰。`,
+        effect: {
+          stats: { mindset: 3, health: 1 },
+          addMemory: `听${npc.name}讲今年山里山外的事。`,
+          npcEffects: [{ npcId: npc.id, affinity: 2, memory: `与${player.name}门槛闲话半日。`, lastAction: '与你门槛闲话。' }],
+        },
+      },
+      declineChoice(npc, `${player.name}赶着修炼，没留下闲话。`, -1),
+    ],
+  };
+}
+
+function resolveCompanionRequest(
+  state: WorldState,
+  event: ScenarioEvent,
+  rngState: number,
+): { presentation: TurnPresentation; nextRngState: number } | undefined {
+  if (event.id !== COMPANION_REQUEST_ID) return undefined;
+  const player = state.characters[state.playerId];
+  const pool = companionRequestCandidates(state);
+  const guardPool = Object.values(state.characters).filter((character) => (
+    character.id !== state.playerId && !isCharacterDead(character)
+    && classifyCompanionGoal(character.goal) === 'guard'
+  ));
+  const candidates = [...pool, ...guardPool];
+  if (candidates.length === 0) return undefined;
+  const { value, nextState } = nextRandom(rngState);
+  const weighted = candidates.map((npc) => ({
+    npc, weight: Math.max(1, 20 + (npc.affinity ?? 50) / 2),
+  }));
+  const npc = pickWeighted(weighted, value).npc;
+  const category = classifyCompanionGoal(npc.goal);
+  const variant = requestVariant(category);
+  const choices = variant.choices(npc, player).map((choice) => ({
+    ...choice, eventId: event.id,
+  }));
+  return {
+    presentation: {
+      eventId: event.id,
+      title: `同道求助 · ${npc.name}`,
+      narration: variant.narration(npc, player),
+      choices,
+      source: 'local',
+    },
+    nextRngState: nextState,
+  };
+}
+
 /** 每年结算后演化同行者：应用候选行动提案、更新关系与涌现人物，返回当年动态。 */
 export function evolveYear(state: WorldState): string[] {
   const news: string[] = [];
@@ -491,12 +694,16 @@ export const cultivationScenario: Scenario = {
       'cave-return': 'npc_su',
       'inheritance-study': 'npc_su',
       'sect-exam': 'npc_su',
+      'old-friend-letter': 'npc_mo',
+      'su-sparring-note': 'npc_su',
     };
     const npcId = requiredNpc[eventId];
     if (!npcId) return true;
-    const npc = state.characters[npcId];
+      const npc = state.characters[npcId];
     return Boolean(npc && !isCharacterDead(npc));
   },
+  buildDynamicEvents: buildCompanionRequest,
+  resolveDynamicEvent: resolveCompanionRequest,
   createInitialState(mode, seed) {
     const companions = Object.fromEntries(INITIAL_COMPANIONS.map((template) => [template.id, makeCompanion(template)]));
     return {

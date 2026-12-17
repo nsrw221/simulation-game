@@ -285,6 +285,21 @@ export interface Scenario {
    * 用于表达“指定人物必须存活可参与”等纯数据 ChoiceRequirement 无法描述的条件。
    */
   canPresentEvent?(state: WorldState, eventId: string): boolean;
+  /**
+   * 代码侧动态事件原型（不进入世界卡 JSON 或快照）：
+   * 返回当前状态下可组合的事件原型（占位内容），由 resolveDynamicEvent 实例化。
+   * 无可行参与者/动机时返回空数组，原型不进入事件池。
+   */
+  buildDynamicEvents?(state: WorldState): ScenarioEvent[];
+  /**
+   * 将动态事件原型实例化为具体回合：确定性抽取参与者并生成情境化叙事与选项；
+   * 返回 undefined 表示该事件按静态池内容处理。pending 持久化实例化结果，读档不重抽。
+   */
+  resolveDynamicEvent?(
+    state: WorldState,
+    event: ScenarioEvent,
+    rngState: number,
+  ): { presentation: TurnPresentation; nextRngState: number } | undefined;
   autoBreakthrough?: boolean;
   /** 结局评级风格：古代谥号 / 道教仙神 / 西幻传奇 / 现代评级。 */
   rankStyle?: RankStyle;

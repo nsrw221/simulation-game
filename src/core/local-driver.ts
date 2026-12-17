@@ -25,8 +25,40 @@ export function isEventEligible(state: WorldState, scenario: Scenario, event: Sc
     (scenario.canPresentEvent?.(state, event.id) ?? true);
 }
 
+/**
+ * 基于既有时间线的动态权重：不新增存档字段。
+ * - 未经历的事件获得加成，避免高频事件长期挤占新内容；
+ * - 同一事件随历史出现次数递减；
+ * - 最近刚出现的事件短期大幅降权，距离越远恢复越多。
+ * 初始时间线为空时所有事件统一放大，不改变相对抽取概率与确定性随机。
+ */
+export function dynamicEventWeight(state: WorldState, event: ScenarioEvent): number {
+  let seen = 0;
+  let lastIndex = -1;
+  for (let index = state.timeline.length - 1; index >= 0; index--) {
+    const entry = state.timeline[index];
+    if (entry.eventId !== event.id) continue;
+    seen++;
+    if (lastIndex === -1) lastIndex = index;
+  }
+  let weight = event.weight * (seen === 0 ? 1.6 : 1 / (1 + seen * 0.6));
+  if (lastIndex >= 0) {
+    const distance = state.timeline.length - lastIndex;
+    if (distance <= 3) weight *= 0.1;
+    else if (distance <= 6) weight *= 0.35;
+    else if (distance <= 10) weight *= 0.7;
+  }
+  return weight;
+}
+
 function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
-  const eligible = scenario.eventPool.filter(event => isEventEligible(state, scenario, event));
+  const eligible = scenario.eventPool
+    .filter(event => isEventEligible(state, scenario, event))
+    .map(event => ({ ...event, weight: dynamicEventWeight(state, event) }));
+  const dynamicEligible = (scenario.buildDynamicEvents?.(state) ?? [])
+    .filter(event => isEventEligible(state, scenario, event))
+    .map(event => ({ ...event, weight: dynamicEventWeight(state, event) }));
+  eligible.push(...dynamicEligible);
   // 优先避开最近三年；小事件池逐步缩短冷却，绝不直接重放上一个事件。
   for (let depth = 3; depth > 0; depth--) {
     const recent = state.timeline.slice(-depth);
@@ -45,6 +77,8 @@ export class LocalDriver implements ModeDriver {
     if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
     const { value, nextState } = nextRandom(state.rngState);
     const event = pickWeighted(eventPool(state, scenario), value);
+    const resolved = scenario.resolveDynamicEvent?.(state, event, nextState);
+    if (resolved) return resolved;
     return {
       presentation: {
         eventId: event.id,

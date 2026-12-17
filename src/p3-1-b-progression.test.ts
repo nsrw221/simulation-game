@@ -144,7 +144,10 @@ test('[LEGACY] a minRealm event is hidden at the initial stage and available aft
       { id: 'stop', label: '停下', outcomeText: '你停下来观察。', effect: {} },
     ],
   };
-  const scenario: Scenario = { ...cultivationScenario, eventPool: [gated] };
+  const scenario: Scenario = {
+    ...cultivationScenario, eventPool: [gated],
+    buildDynamicEvents: undefined, resolveDynamicEvent: undefined,
+  };
   const driver = new LocalDriver();
   const initial = createGame(scenario, 'local', 1);
 
@@ -236,14 +239,15 @@ test('[CONTRACT] urban-life networking unlocks a transfer and handover through l
     'urban-review:apply',
     'urban-restructure-referral:apply-transfer',
     'urban-handover:take',
-    'urban-overtime:stay',
+    'urban-dinner:join',
     'urban-lead:take',
+    'urban-overtime:stay',
     'urban-partner:accept',
   ]);
   assert.equal(state.status, 'ended');
   assert.match(state.ending ?? '', /^【合伙人之路】/);
   assert.deepEqual(state.characters.player.stats, {
-    health: 52, spirit: 46, comprehension: 60, mindset: 56,
+    health: 50, spirit: 51, comprehension: 60, mindset: 56,
   });
   for (const flag of ['networked', 'restructure-done', 'transfer-applied', 'transfer-closed', 'joined-product']) {
     assert.ok(state.flags.includes(flag), `missing ${flag}`);
