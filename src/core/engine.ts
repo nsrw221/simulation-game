@@ -3,7 +3,7 @@ import { evaluateEnding } from './ranking.js';
 import { clampStat, isCharacterDead } from './rules.js';
 import { applySocialImpact } from './society.js';
 import {
-  formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
+  advanceWorldClock, formatDate, worldClockDate,
 } from './time.js';
 import { createRandomId } from './talents.js';
 import { attributeLabel, lifespanLabel } from './attributes.js';
@@ -33,7 +33,8 @@ export function createGame(
 const statKeys = ['health', 'spirit', 'comprehension', 'mindset'] as const;
 
 function dateLabel(state: WorldState): string {
-  return formatDate(state.year, normalizeMonth(state.month), normalizeWeek(state.week), state.timeUnit);
+  const date = worldClockDate(state);
+  return formatDate(date.year, date.month, date.week, state.timeUnit);
 }
 
 /** 比较本次推进的净变化，涵盖事件、同行者援助、突破和数值上限。 */
@@ -95,7 +96,7 @@ export function applyChoice(
   const eventId = current.pending?.eventId ?? choice.eventId;
   const event = current.pending ?? scenario.eventPool.find(item => item.id === eventId);
   const judged = applyRulesToChoice(current, selected, scenario.worldRules);
-  return settleYear(current, {
+  return settleTurn(current, {
     eventId,
     title: event?.title ?? choice.label,
     narration: event?.narration ?? judged.outcomeText,
@@ -120,7 +121,7 @@ export function applyAutoTurn(
   const settled = judged.violated !== undefined
     ? { ...result, outcome: judged.outcomeText, effect: judged.effect }
     : result;
-  return settleYear(current, settled, nextRngState, scenario, true);
+  return settleTurn(current, settled, nextRngState, scenario, true);
 }
 
 /** 自由行动结算：结果由规则层 adjudicateAction 产生，这里推进月份与记录。 */
@@ -130,10 +131,11 @@ export function applyFreeActionResult(
   nextRngState: number,
   scenario: Scenario,
 ): WorldState {
-  return settleYear(current, result, nextRngState, scenario, false);
+  return settleTurn(current, result, nextRngState, scenario, false);
 }
 
-function settleYear(
+/** 统一回合结算：先由时钟层推进历法日期，再按固定顺序结算效果、年度演化、突破、隐藏分支与结局。 */
+function settleTurn(
   current: WorldState, result: AutoTurnResult, nextRngState: number, scenario: Scenario, auto: boolean,
 ): WorldState {
   if (current.status === 'ended') throw new Error('Cannot advance an ended game');
@@ -143,35 +145,12 @@ function settleYear(
   state.rngState = nextRngState;
   state.turn++;
   const timeUnit = state.timeUnit ?? 'month';
-  let year = state.year;
-  let month = normalizeMonth(state.month);
-  let week = normalizeWeek(state.week);
-  let rolledYear = false;
-  if (timeUnit === 'week') {
-    week += 1;
-    if (week > WEEKS_PER_MONTH) {
-      week = 1;
-      month += 1;
-      if (month > MONTHS_PER_YEAR) { month = 1; year += 1; rolledYear = true; }
-    }
-  } else if (timeUnit === 'month') {
-    week = 1;
-    month += 1;
-    if (month > MONTHS_PER_YEAR) { month = 1; year += 1; rolledYear = true; }
-  } else if (timeUnit === 'quarter') {
-    week = 1;
-    month += 3;
-    while (month > MONTHS_PER_YEAR) { month -= MONTHS_PER_YEAR; year += 1; rolledYear = true; }
-  } else {
-    week = 1;
-    month = 1;
-    year += 1;
-    rolledYear = true;
-  }
-  state.year = year;
-  state.month = month;
-  state.week = week;
-  if (rolledYear) {
+  const advanced = advanceWorldClock(current, timeUnit);
+  state.year = advanced.date.year;
+  state.month = advanced.date.month;
+  state.week = advanced.date.week;
+  const crossedYear = advanced.crossed.years > 0;
+  if (crossedYear) {
     player.age++;
   }
   applyEffects(state, result.effect, scenario);
@@ -182,8 +161,8 @@ function settleYear(
   let outcome = result.outcome;
   let secret: string | undefined;
   if (state.status === 'playing') {
-    if (rolledYear) news = scenario.evolveYear?.(state, result.effect) ?? [];
-    if (auto && rolledYear && scenario.autoBreakthrough && player.stats.spirit >= 45 && player.stats.health > 15) {
+    if (crossedYear) news = scenario.evolveYear?.(state, result.effect) ?? [];
+    if (auto && crossedYear && scenario.autoBreakthrough && player.stats.spirit >= 45 && player.stats.health > 15) {
       const attempt = resolveBreakthrough(state, scenario);
       outcome = [outcome, attempt.text].filter(Boolean).join(' ');
     }

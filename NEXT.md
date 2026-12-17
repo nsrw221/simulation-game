@@ -1,6 +1,18 @@
 # simulation-game 开发续接
 
-2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `dfcdf41`
+2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `bc0ad82`（T1-A 位于独立分支 `feature/unified-world-clock`，未合入 main）
+
+## 开发中交接（2026-12-18 T1-A 统一世界时钟，独立分支）
+
+先读[协作规范](AGENTS.md)。本轮只实施 T1-A 统一世界时钟与时间计算基础，在 `feature/unified-world-clock` 分支完成，**暂不合入 main**，避免半完成的核心重构自动部署至公开试玩页。
+
+- **审计结果**：旧 `engine.ts` 的 `settleYear` 将日期计算与效果结算耦合，周/月/季/年各自维护一套进位逻辑；月/季推进会强制 `week = 1`，年推进会强制跳到 `1 月第 1 周`，丢失原有月内/年内偏移。生产代码中除 `engine.ts` 外，UI 与 API 只读取日期或调用 `formatDate`，无第二套进位实现。
+- **统一时钟层**：`src/core/time.ts` 新增简化历法纯函数——`DAYS_PER_WEEK=7`、`DAYS_PER_MONTH=28`、`DAYS_PER_QUARTER=84`、`DAYS_PER_YEAR=336`；`GameDate`、`normalizeGameDate`、`dateToDayIndex`/`dayIndexToDate`、`compareDates`、`timeUnitToDays`、`advanceDate`/`advanceByUnit`（返回 `crossed` 周/月/季/年边界计数）及 `worldClockDate`/`advanceWorldClock`。日级字段仅在纯函数层验证，未开启日推进 UI。
+- **引擎接入**：`settleYear` 更名为内部函数 `settleTurn`，时钟推进统一委托 `advanceWorldClock`；事件/自由行动效果、社会影响、致命结局检查、跨年 NPC 演化、自动突破、隐藏分支与日志顺序均未改变，不消耗随机数。
+- **兼容性**：`WorldState.version`、`WorldSnapshot`、`WorldModule` schema 未变；旧存档缺少 `month/week/timeUnit` 仍回退为 1 月第 1 周月推进。标准按月开局 12 种子统计与 main 完全一致；既有固定种子路线测试全部保留。
+- **验证结果**：`npm test` 237 项通过（新增 7 项时钟往返、偏移保留、边界检测、年=12月=4季等价、引擎月中/年中推进、旧档缺字段与读档兼容测试）；`npm run build` 成功（35 modules）；`git diff --check` 通过；未新增依赖。
+- **未来迁移检查点（未实施）**：日级持久化需处理 `save.ts` 解码白名单、`TimelineEntry`/`LogEntry` 日期字段、跨多年推进时年度演化的触发策略、UI 开局 `week: 1` 重置与日级 `formatDate`。本轮不代表随机事件、资源收益或完整世界状态已实现时间尺度无关。
+- **下一步建议**：交由开发者与 GPT 审核本分支；通过后再合入 main。下一阶段候选为 T1-B（根据审核结论决定是否持久化日级坐标或推进时间粒度解耦），不在本轮提前开工。
 
 ## 最近一次交接（2026-12-18 事件调度优化与修仙内容扩充）
 

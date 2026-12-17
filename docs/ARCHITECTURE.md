@@ -54,10 +54,21 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 - 开局可选择 `week` / `month` / `quarter` / `year` 推进单位（`WorldState.timeUnit`，默认 `month`）；每次选择或自由行动推进对应时间，跨年时 `year` 增加、玩家和同行者长一岁。
 - `month` 为 1–12、`week` 为 1–4（四周折合一个月）；季度推进 3 个月，年度推进 1 年。
+- **统一世界时钟（T1-A，`feature/unified-world-clock` 分支）**：`src/core/time.ts` 以简化历法（7 日/周、4 周/月、12 月/年，全年 336 日）提供纯函数时钟层：`GameDate`、`dateToDayIndex`/`dayIndexToDate` 双向转换、`timeUnitToDays`、`advanceDate`/`advanceByUnit`（保留月内/年内偏移并返回 `crossed` 周/月/季/年边界数）及 `advanceWorldClock` 状态适配器。
+- 引擎内部回合结算函数 `settleTurn` 先调用 `advanceWorldClock` 推进历法，再按原顺序结算效果、社会影响、年度演化（仅在跨年边界触发）、自动突破、隐藏分支与结局；不依赖各时间单位的特判分支，也不消耗随机数。
+- 时钟修复的明确缺陷：旧逻辑在月/季推进时强制把 `week` 重置为 1，在年推进时强制跳到次年 1 月第 1 周；现在从任意月中/年中日期推进都会保留原有偏移。`WorldState` 仍只持久化 `year/month/week`（`day` 固定在纯函数层验证，不开启日推进 UI）。
 - NPC 演化、自动突破和年度成长只在跨年时发生；局内事件、隐藏分支和结局判定仍每次行动检查。
 - 旧存档缺少 `month` / `week` / `timeUnit` 时按 1 月、第 1 周、月推进兼容。
 - 同行者之间有 `relationships` 关系值（0–100），每年在跨年演化中缓慢变化，达到阈值会产生关系动态；每年还有概率涌现新的同行者并被写入人物列表。当前只有修仙世界实现 `evolveYear`，普通世界卡 NPC 为静态数据。
 - 人物存活统一由 `isCharacterDead()`（`rules.ts`）判定（气血归零、`age >= lifespan` 或 `lastAction` 含“坐化”），供事件参与门槛、自由行动、NPC 效果结算与界面复用；寿终时同步将 NPC 气血置 0，已故人物不再参与年度成长或覆盖死亡状态。
+
+### 未来时间持久化/日级推进的迁移检查点（审计记录，本轮未实施）
+
+- `src/core/save.ts`：`decodeWorldState` 目前只解码 `year/month/week/timeUnit`；若未来持久化 `day` 或累计 `dayIndex`，需在此增加向后兼容解码，且 `saveGame` 写入前会丢弃未声明字段。
+- `src/core/types.ts`：`TimelineEntry` 与 `LogEntry` 记录 `year/month/week`，无 `day`；事件历史目前不携带因果或时间戳序号。
+- `src/core/engine.ts`：`settleTurn` 目前每次行动推进固定单位，年度演化按 `crossed.years > 0` 触发一次；若未来单次推进跨越多年或引入日级行动，需要决定按年补算或按日步进策略，并复核 `player.age` 增长方式。
+- `src/ui/app.ts`：开局/切换时间单位时仍会把 `week` 写为 1（`start()` 内 `week: 1`）；日级时间展示、时间单位选择器与 `formatDate` 的日级标签需同步评估。
+- 注意：本轮只统一时钟层，随机事件抽取、资源收益、人物目标行动与完整世界状态尚未实现时间尺度无关。
 
 ### 组合式模块化校准（v1.6）
 

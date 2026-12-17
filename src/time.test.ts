@@ -1,12 +1,168 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyChoice, createGame } from './core/engine.js';
-import { formatDate } from './core/time.js';
+import {
+  DAYS_PER_MONTH, DAYS_PER_WEEK, DAYS_PER_YEAR,
+  advanceByUnit, advanceDate, advanceWorldClock, compareDates, dateToDayIndex,
+  dayIndexToDate, formatDate, normalizeGameDate, timeUnitToDays, worldClockDate,
+} from './core/time.js';
+import { loadGameResult, saveGame } from './core/save.js';
+import type { KeyValueStorage } from './core/storage.js';
 import { cultivationScenario } from './scenarios/cultivation.js';
 
 const waitChoice = {
   id: 'wait', label: '静待时机', outcomeText: '日子平静地过去了一个月。', effect: {},
 };
+
+function memoryStorage(): KeyValueStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+  };
+}
+
+test('[CONTRACT] date and integer day-index conversion round-trips across the calendar', () => {
+  const samples = [
+    { year: 1, month: 1, week: 1, day: 1 },
+    { year: 1, month: 1, week: 1, day: 7 },
+    { year: 1, month: 5, week: 3, day: 4 },
+    { year: 1, month: 12, week: 4, day: 7 },
+    { year: 2, month: 1, week: 1, day: 1 },
+    { year: 7, month: 9, week: 2, day: 6 },
+  ];
+  for (const date of samples) {
+    const index = dateToDayIndex(date);
+    assert.deepEqual(dayIndexToDate(index), date);
+    assert.equal(dateToDayIndex(dayIndexToDate(index)), index);
+  }
+  assert.equal(dateToDayIndex({ year: 2, month: 1, week: 1, day: 1 }), DAYS_PER_YEAR);
+  assert.equal(DAYS_PER_YEAR, 336);
+  assert.equal(DAYS_PER_MONTH, 28);
+  assert.equal(DAYS_PER_WEEK, 7);
+  assert.throws(() => dayIndexToDate(-1), /非法的时间坐标/);
+  assert.deepEqual(normalizeGameDate({ year: 1, month: 99, week: 0, day: 99 }), { year: 1, month: 12, week: 1, day: 7 });
+});
+
+test('[CONTRACT] time unit durations and mid-month/mid-year advances preserve offsets', () => {
+  assert.equal(timeUnitToDays('week'), 7);
+  assert.equal(timeUnitToDays('month'), 28);
+  assert.equal(timeUnitToDays('quarter'), 84);
+  assert.equal(timeUnitToDays('year'), 336);
+  assert.equal(timeUnitToDays('quarter', 4), 336);
+  assert.throws(() => timeUnitToDays('month', -1), /非法的时间推进数量/);
+
+  const midMonth = { year: 1, month: 5, week: 3, day: 4 };
+  assert.deepEqual(advanceByUnit(midMonth, 'week').date, { year: 1, month: 5, week: 4, day: 4 });
+  assert.deepEqual(advanceByUnit(midMonth, 'month').date, { year: 1, month: 6, week: 3, day: 4 });
+  assert.deepEqual(advanceByUnit(midMonth, 'quarter').date, { year: 1, month: 8, week: 3, day: 4 });
+  assert.deepEqual(advanceByUnit(midMonth, 'year').date, { year: 2, month: 5, week: 3, day: 4 });
+});
+
+test('[CONTRACT] week, month, quarter and year boundaries are detected from any offset', () => {
+  const weekEdge = advanceDate({ year: 1, month: 12, week: 4, day: 7 }, 7);
+  assert.deepEqual(weekEdge.date, { year: 2, month: 1, week: 1, day: 7 });
+  assert.deepEqual(weekEdge.crossed, { weeks: 1, months: 1, quarters: 1, years: 1 });
+
+  const monthEdge = advanceByUnit({ year: 1, month: 12, week: 3, day: 1 }, 'month');
+  assert.deepEqual(monthEdge.date, { year: 2, month: 1, week: 3, day: 1 });
+  assert.equal(monthEdge.crossed.months, 1);
+  assert.equal(monthEdge.crossed.quarters, 1);
+  assert.equal(monthEdge.crossed.years, 1);
+
+  const withinQuarter = advanceByUnit({ year: 1, month: 2, week: 2, day: 1 }, 'month');
+  assert.equal(withinQuarter.crossed.months, 1);
+  assert.equal(withinQuarter.crossed.quarters, 0);
+  assert.equal(withinQuarter.crossed.years, 0);
+
+  const quarterEdge = advanceByUnit({ year: 2, month: 10, week: 4, day: 2 }, 'quarter');
+  assert.deepEqual(quarterEdge.date, { year: 3, month: 1, week: 4, day: 2 });
+  assert.equal(quarterEdge.crossed.months, 3);
+  assert.equal(quarterEdge.crossed.quarters, 1);
+  assert.equal(quarterEdge.crossed.years, 1);
+  assert.equal(compareDates(quarterEdge.date, { year: 2, month: 10, week: 4, day: 2 }), 84);
+});
+
+test('[CONTRACT] advancing one year equals twelve months or four quarters in the pure clock layer', () => {
+  const start = { year: 3, month: 4, week: 2, day: 5 };
+  const once = advanceByUnit(start, 'year');
+  let monthly = start;
+  let monthCrossings = 0;
+  let yearCrossings = 0;
+  for (let i = 0; i < 12; i++) {
+    const step = advanceByUnit(monthly, 'month');
+    monthly = step.date;
+    monthCrossings += step.crossed.months;
+    yearCrossings += step.crossed.years;
+  }
+  let quarterly = start;
+  for (let i = 0; i < 4; i++) quarterly = advanceByUnit(quarterly, 'quarter').date;
+  let weekly = start;
+  for (let i = 0; i < 48; i++) weekly = advanceByUnit(weekly, 'week').date;
+
+  assert.deepEqual(monthly, once.date);
+  assert.deepEqual(quarterly, once.date);
+  assert.deepEqual(weekly, once.date);
+  assert.equal(monthCrossings, 12);
+  assert.equal(yearCrossings, 1);
+  assert.equal(dateToDayIndex(once.date) - dateToDayIndex(start), DAYS_PER_YEAR);
+});
+
+test('[CONTRACT] world clock adapter defaults missing month/week for legacy states', () => {
+  assert.deepEqual(worldClockDate({ year: 2 }), { year: 2, month: 1, week: 1, day: 1 });
+  const result = advanceWorldClock({ year: 1, month: 12, week: 4 }, 'month');
+  assert.deepEqual(result.date, { year: 2, month: 1, week: 4, day: 1 });
+});
+
+test('[CONTRACT] engine month/year advances from mid-month preserve week and month offsets', () => {
+  let state = createGame(cultivationScenario, 'local', 42);
+  state.month = 5;
+  state.week = 3;
+  state.timeUnit = 'month';
+  const afterMonth = applyChoice(state, waitChoice, state.rngState, cultivationScenario);
+  assert.equal(afterMonth.year, 1);
+  assert.equal(afterMonth.month, 6);
+  assert.equal(afterMonth.week, 3);
+  assert.equal(afterMonth.characters.player.age, 16);
+  assert.equal(afterMonth.characters.npc_su.lastActionYear, undefined);
+
+  const yearly = { ...afterMonth, timeUnit: 'year' as const };
+  const afterYear = applyChoice(yearly, waitChoice, yearly.rngState, cultivationScenario);
+  assert.equal(afterYear.year, 2);
+  assert.equal(afterYear.month, 6);
+  assert.equal(afterYear.week, 3);
+  assert.equal(afterYear.characters.player.age, 17);
+  assert.equal(afterYear.characters.npc_su.lastActionYear, 2);
+  assert.equal(afterYear.timeline.at(-1)?.month, 6);
+  assert.equal(afterYear.timeline.at(-1)?.week, 3);
+});
+
+test('[COMPAT] mid-month/week save and legacy save without month/week round-trip cleanly', () => {
+  const storage = memoryStorage();
+  const state = createGame(cultivationScenario, 'local', 42);
+  state.month = 7;
+  state.week = 4;
+  assert.equal(saveGame(storage, 'save', state).ok, true);
+  const loaded = loadGameResult(storage, 'save').value;
+  assert.equal(loaded?.month, 7);
+  assert.equal(loaded?.week, 4);
+
+  const legacy = { ...state } as Record<string, unknown>;
+  delete legacy.month;
+  delete legacy.week;
+  delete legacy.timeUnit;
+  storage.map.set('legacy', JSON.stringify(legacy));
+  const restored = loadGameResult(storage, 'legacy').value;
+  assert.equal(restored?.month, 1);
+  assert.equal(restored?.week, 1);
+  assert.equal(restored?.timeUnit, 'month');
+  const next = applyChoice(restored!, waitChoice, restored!.rngState, cultivationScenario);
+  assert.equal(next.year, 1);
+  assert.equal(next.month, 2);
+  assert.equal(next.week, 1);
+});
 
 test('twelve monthly turns roll over into the next year and birthday', () => {
   let state = createGame(cultivationScenario, 'local', 123);
