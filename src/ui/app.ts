@@ -733,18 +733,45 @@ export function mountApp(root: HTMLElement): void {
         <h3 style="margin-top:0">API 驱动设置（OpenAI 兼容）</h3>
         <label>Base URL</label>
         <input name="baseUrl" value="${esc(current.baseUrl)}" />
+        <div class="sub">OpenAI 兼容地址，通常需要包含 /v1，例如 https://api.deepseek.com/v1。</div>
         <label>API Key（仅保存在本机浏览器）</label>
         <input name="apiKey" type="password" value="${esc(current.apiKey)}" />
         <label>模型名称</label>
         <input name="model" value="${esc(current.model)}" />
+        <div class="sub">保存只写入本机浏览器；需要重开一局并选择「API 驱动模式」或「API 看海」后才会发请求。</div>
+        <p class="sub" data-api-test-status aria-live="polite"></p>
         <div class="row" style="justify-content:flex-end">
-          <button class="btn" value="cancel">取消</button>
-          <button class="btn primary" value="save">保存</button>
+          <button class="btn" type="button" data-action="test-api">测试连接</button>
+          <button class="btn" type="button" data-action="cancel-api">取消</button>
+          <button class="btn primary" type="submit" value="save">保存</button>
         </div>
       </form>`;
+    const form = dialog.querySelector('form')!;
+    const status = dialog.querySelector<HTMLElement>('[data-api-test-status]');
+    dialog.querySelector('[data-action="cancel-api"]')?.addEventListener('click', () => dialog.close('cancel'));
+    dialog.querySelector<HTMLButtonElement>('[data-action="test-api"]')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget as HTMLButtonElement;
+      const data = new FormData(form);
+      const config: ApiDriverConfig = {
+        baseUrl: String(data.get('baseUrl') ?? ''),
+        apiKey: String(data.get('apiKey') ?? ''),
+        model: String(data.get('model') ?? ''),
+        fallbackToLocal: false,
+      };
+      button.disabled = true;
+      if (status) status.textContent = '正在测试连接…';
+      try {
+        const reply = await new ApiDriver(config).testConnection();
+        if (status) status.textContent = `连接成功：${reply || 'API 已返回内容。'}`;
+      } catch (error) {
+        if (status) status.textContent = `连接失败：${error instanceof Error ? error.message : '未知错误'}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
     dialog.addEventListener('close', () => {
       if (dialog.returnValue === 'save') {
-        const data = new FormData(dialog.querySelector('form')!);
+        const data = new FormData(form);
         localStorage.setItem(API_KEY, JSON.stringify({
           baseUrl: String(data.get('baseUrl') ?? ''),
           apiKey: String(data.get('apiKey') ?? ''),

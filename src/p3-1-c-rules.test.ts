@@ -181,6 +181,35 @@ test('[P3.1-C] mocked API auto failure fallback keeps local choice label and enf
   assert.equal(player.memory.some((item) => item.includes('初次渡河')), false);
 });
 
+test('[P3.1-C] API 400 errors expose provider detail in fallback and connection tests', async () => {
+  const fetchImpl: typeof fetch = async () => new Response(
+    JSON.stringify({ error: { message: 'Model Not Exist', code: 'invalid_request_error' } }),
+    { status: 400, headers: { 'Content-Type': 'application/json' } },
+  );
+  const direct = new ApiDriver({
+    baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'bad-model',
+    fetchImpl, fallbackToLocal: false,
+  });
+  await assert.rejects(direct.testConnection(), /HTTP 400：Model Not Exist/);
+  const healthy = new ApiDriver({
+    baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'test-model',
+    fetchImpl: async () => new Response(
+      JSON.stringify({ choices: [{ message: { content: 'OK' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ),
+  });
+  assert.equal(await healthy.testConnection(), 'OK');
+
+  const fallback = new ApiDriver({
+    baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'bad-model',
+    fetchImpl, fallbackToLocal: true,
+  });
+  const state = createGame(cultivationScenario, 'api', SEED);
+  const { presentation } = await fallback.presentTurn(state, cultivationScenario);
+  assert.equal(presentation.source, 'local');
+  assert.match(presentation.narration, /AI 服务暂不可用，HTTP 400：Model Not Exist。本回合使用本地事件。/);
+});
+
 test('[P3.1-C] pending API choices survive switching to auto without another request or extra roll', async () => {
   const state = createGame(flightScenario, 'api', SEED);
   state.pending = {

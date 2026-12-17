@@ -50,6 +50,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+async function responseErrorMessage(response: Response): Promise<string> {
+  let detail = '';
+  try {
+    const text = (await response.text()).trim();
+    if (text) {
+      try {
+        const data: unknown = JSON.parse(text);
+        if (isRecord(data)) {
+          const error = isRecord(data.error) ? data.error : data;
+          if (typeof error.message === 'string') detail = error.message;
+          else if (typeof data.error === 'string') detail = data.error;
+        }
+      } catch {
+        // 非 JSON 响应不把整页 HTML/纯文本塞进提示，保留状态码即可。
+      }
+    }
+  } catch {
+    // 读取错误体失败时仍返回状态码，不掩盖原始 HTTP 失败。
+  }
+  detail = detail.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return detail ? `HTTP ${response.status}：${detail}` : `HTTP ${response.status}`;
+}
+
 function textField(value: unknown, max: number): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error('无效的剧情字段');
   return value.trim();
@@ -214,7 +237,7 @@ export class ApiDriver implements ModeDriver {
         { role: 'system', content: system }, { role: 'user', content: JSON.stringify(user) },
       ] }),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error(await responseErrorMessage(response));
     const content = (await response.json())?.choices?.[0]?.message?.content;
     signal?.throwIfAborted();
     this.config.signal?.throwIfAborted();
@@ -227,7 +250,7 @@ export class ApiDriver implements ModeDriver {
     if (this.config.fallbackToLocal === false) throw error;
     if (error instanceof Error && error.message === EVENT_GATE_ERROR) return '事件未满足本地触发条件';
     if (error instanceof Error && error.message === LOCAL_STATE_ERROR) return LOCAL_STATE_ERROR;
-    if (error instanceof Error && /^HTTP \d{3}$/.test(error.message)) return error.message;
+    if (error instanceof Error && /^HTTP \d{3}/.test(error.message)) return error.message;
     if (error instanceof Error && error.name === 'TimeoutError') return '请求超时';
     return '请检查网络、设置或返回格式';
   }
@@ -245,6 +268,17 @@ export class ApiDriver implements ModeDriver {
         : '给出三个有不同后果的行动，选择前不透露数值：{"title":"标题","narration":"处境","choices":[{"label":"行动","outcomeText":"结果","effect":{}}]}',
     ].join('\n');
     return this.requestRaw(system, context(state, scenario), signal, 0.8);
+  }
+
+  /** 设置窗专用：发一个最小请求，成功返回模型回复，失败抛出含 HTTP 详情的错误。 */
+  async testConnection(signal?: AbortSignal): Promise<string> {
+    const reply = await this.requestRaw(
+      '你是 API 连通性测试助手。只回复 OK。',
+      { ping: '请只回复 OK' },
+      signal,
+      0,
+    );
+    return reply.slice(0, 200);
   }
 
   async presentTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {
