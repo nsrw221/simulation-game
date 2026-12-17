@@ -67,6 +67,37 @@ async function localPendingState(seed = 42): Promise<WorldState> {
   return { ...base, pending: presentation, rngState: nextRngState };
 }
 
+function installDialogSupport(win: ReturnType<typeof setupDom>['win']): void {
+  const proto = win.HTMLDialogElement.prototype;
+  if (typeof proto.showModal !== 'function') {
+    Object.defineProperty(proto, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) { this.setAttribute('open', ''); },
+    });
+  }
+  Object.defineProperty(proto, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement, value?: string) {
+      this.removeAttribute('open');
+      this.returnValue = value ?? '';
+      this.dispatchEvent(new win.Event('close'));
+    },
+  });
+}
+
+function saveNarrativeMode(win: ReturnType<typeof setupDom>['win'], root: HTMLElement, mode: 'off' | 'manual' | 'auto'): void {
+  installDialogSupport(win);
+  const settings = root.querySelector<HTMLButtonElement>('[data-action="settings"]');
+  assert.ok(settings);
+  settings!.click();
+  const dialog = win.document.querySelector<HTMLDialogElement>('dialog');
+  assert.ok(dialog);
+  const select = dialog!.querySelector<HTMLSelectElement>('select[name="narrativeMode"]');
+  assert.ok(select);
+  select!.value = mode;
+  dialog!.close('save');
+}
+
 const wait = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(predicate: () => boolean, timeout = 2000): Promise<void> {
   const deadline = Date.now() + timeout;
@@ -322,25 +353,32 @@ test('duplicate claim clicks do not grant the same run reward twice', () => {
   }
 });
 
-async function mountLocalNarrationTest(seed = 42) {
+async function mountLocalNarrationTest(
+  seed = 42,
+  narrativeMode = 'manual',
+  prepare?: (state: WorldState) => void,
+) {
   const harness = setupDom();
   const originalFetch = globalThis.fetch;
   const state = await localPendingState(seed);
+  prepare?.(state);
   harness.win.localStorage.setItem('simulation-game:api:v1', JSON.stringify({
-    baseUrl: 'https://example.invalid/v1', apiKey: 'test-key', model: 'test-model',
+    baseUrl: 'https://example.invalid/v1', apiKey: 'test-key', model: 'test-model', narrativeMode,
   }));
   assert.equal(saveGame(harness.win.localStorage, 'simulation-game:save:v1', state).ok, true);
-  let requestBody = '';
-  let resolveFetch: ((value: Response) => void) | undefined;
+  const requestBodies: string[] = [];
+  const resolvers: Array<(value: Response) => void> = [];
   globalThis.fetch = (async (_input, init) => {
-    requestBody = String(init?.body ?? '');
-    return await new Promise<Response>((resolve) => { resolveFetch = resolve; });
+    requestBodies.push(String(init?.body ?? ''));
+    return await new Promise<Response>((resolve) => { resolvers.push(resolve); });
   }) as typeof fetch;
   mountApp(harness.root);
   return {
     ...harness, state, originalFetch,
-    getRequestBody: () => requestBody,
-    getResolveFetch: () => resolveFetch,
+    getRequestBody: () => requestBodies[0] ?? '',
+    getResolveFetch: () => resolvers[0],
+    getRequestCount: () => requestBodies.length,
+    getResolverAt: (index: number) => resolvers[index],
     response: (narration: string) => new Response(JSON.stringify({
       choices: [{ message: { content: JSON.stringify({ narration }) } }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
@@ -355,13 +393,26 @@ test('local event stays interactive and AI narration enhancement only changes pr
     assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending?.narration);
     button!.click();
     await waitFor(() => h.getResolveFetch() !== undefined);
-    assert.ok(h.getRequestBody().includes(h.state.pending!.narration));
+    const body = JSON.parse(h.getRequestBody()) as { messages: Array<{ content: string }> };
+    assert.match(body.messages[0].content, /只能使用输入提供的世界/);
+    const user = JSON.parse(body.messages[1].content) as {
+      world: string; time: string; player: { name: string; stage: string };
+    };
+    assert.ok(user.world.includes(cultivationScenario.description));
+    assert.equal(user.player.name, h.state.characters[h.state.playerId].name);
+    assert.ok(user.time);
+    assert.equal('eventPool' in user, false);
+    assert.equal('hiddenBranches' in user, false);
     assert.equal(h.root.querySelector<HTMLButtonElement>('[data-choice]')?.disabled, false);
 
     h.getResolveFetch()!(h.response('AI 增强后的叙事'));
     await waitFor(() => h.root.querySelector('.narration p')?.textContent === 'AI 增强后的叙事');
     assert.match(h.root.querySelector('[data-narrative-notice]')?.textContent ?? '', /规则结果未变/);
     assert.equal(h.root.querySelectorAll('[data-choice]').length, h.state.pending!.choices.length);
+    h.root.querySelector<HTMLButtonElement>('[data-action="toggle-narrative-view"]')!.click();
+    assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending!.narration);
+    h.root.querySelector<HTMLButtonElement>('[data-action="toggle-narrative-view"]')!.click();
+    assert.equal(h.root.querySelector('.narration p')?.textContent, 'AI 增强后的叙事');
     const saved = loadGameResult(h.win.localStorage, 'simulation-game:save:v1').value;
     assert.equal(saved?.pending?.narration, h.state.pending!.narration);
     assert.equal(saved?.turn, h.state.turn);
@@ -438,5 +489,154 @@ test('local spectator view exposes AI enhancement without blocking its controls'
   } finally {
     globalThis.fetch = originalFetch;
     dom.window.close();
+  }
+});
+
+test('narrative enhancement off mode never requests AI or shows enhancement controls', async () => {
+  const h = await mountLocalNarrationTest(42, 'off');
+  try {
+    await wait(30);
+    assert.equal(h.getRequestCount(), 0);
+    assert.equal(h.root.querySelector('[data-action="enhance-narrative"]'), null);
+    assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending?.narration);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('auto mode requests enhancement once per event despite re-render and settings save', async () => {
+  const h = await mountLocalNarrationTest(42, 'auto');
+  try {
+    await waitFor(() => h.getRequestCount() === 1);
+    assert.match(h.root.querySelector('[data-action="enhance-narrative"]')?.textContent ?? '', /AI 增强中/);
+    saveNarrativeMode(h.win, h.root, 'auto');
+    await wait(20);
+    assert.equal(h.getRequestCount(), 1);
+    h.getResolverAt(0)!(h.response('自动增强正文'));
+    await waitFor(() => h.root.querySelector('.narration p')?.textContent === '自动增强正文');
+    await wait(30);
+    assert.equal(h.getRequestCount(), 1);
+    assert.match(h.root.querySelector('.narrative-enhance-row')?.textContent ?? '', /本地叙事增强：自动/);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('switching from default manual to auto starts enhancement for the current local event', async () => {
+  const h = await mountLocalNarrationTest(42, 'manual');
+  try {
+    await wait(20);
+    assert.equal(h.getRequestCount(), 0);
+    saveNarrativeMode(h.win, h.root, 'auto');
+    await waitFor(() => h.getRequestCount() === 1);
+    assert.match(h.root.querySelector('[data-action="enhance-narrative"]')?.textContent ?? '', /AI 增强中/);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('auto mode drops the previous event enhancement after rapid advance', async () => {
+  const h = await mountLocalNarrationTest(42, 'auto');
+  try {
+    await waitFor(() => h.getRequestCount() === 1);
+    const choiceId = h.state.pending!.choices[0].id;
+    h.root.querySelector<HTMLButtonElement>(`[data-choice="${choiceId}"]`)!.click();
+    await waitFor(() => h.getRequestCount() >= 2);
+    h.getResolverAt(0)!(h.response('上一事件迟到的自动增强'));
+    await wait(20);
+    assert.doesNotMatch(h.root.textContent ?? '', /上一事件迟到的自动增强/);
+    h.getResolverAt(1)!(h.response('新事件的自动增强'));
+    await waitFor(() => h.root.querySelector('.narration p')?.textContent === '新事件的自动增强');
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('switching narrative mode off cancels a pending auto request and restores local text', async () => {
+  const h = await mountLocalNarrationTest(42, 'auto');
+  try {
+    await waitFor(() => h.getRequestCount() === 1);
+    saveNarrativeMode(h.win, h.root, 'off');
+    assert.equal(h.root.querySelector('[data-action="enhance-narrative"]'), null);
+    assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending?.narration);
+    h.getResolverAt(0)!(h.response('关闭模式后不应出现的文本'));
+    await wait(20);
+    assert.doesNotMatch(h.root.textContent ?? '', /关闭模式后不应出现的文本/);
+    assert.equal(h.root.querySelector('[data-action="enhance-narrative"]'), null);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('auto mode does not enhance spectator turns automatically but allows a paused manual request', async () => {
+  const { dom, win, root } = setupDom();
+  const originalFetch = globalThis.fetch;
+  try {
+    const base = createGame(cultivationScenario, 'local', 42);
+    base.autoPlay = true;
+    const driver = new LocalDriver();
+    const { result, nextRngState } = await driver.presentAutoTurn(base, cultivationScenario);
+    const state = { ...applyAutoTurn(base, result, nextRngState, cultivationScenario), autoPlay: true, paused: true };
+    win.localStorage.setItem('simulation-game:api:v1', JSON.stringify({
+      baseUrl: 'https://example.invalid/v1', apiKey: 'test-key', model: 'test-model', narrativeMode: 'auto',
+    }));
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', state).ok, true);
+    let calls = 0;
+    const resolvers: Array<(value: Response) => void> = [];
+    globalThis.fetch = (async () => {
+      calls++;
+      return await new Promise<Response>((resolve) => { resolvers.push(resolve); });
+    }) as typeof fetch;
+    mountApp(root);
+    await wait(30);
+    assert.equal(calls, 0);
+    const button = root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]');
+    assert.ok(button);
+    assert.match(button?.textContent ?? '', /最近一回合/);
+    button!.click();
+    await waitFor(() => calls === 1);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')?.disabled, false);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="toggle-auto"]')?.disabled, false);
+    resolvers[0](new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ narration: '暂停看海手动增强正文' }) } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await waitFor(() => root.querySelector('.tl-item.current p')?.textContent === '暂停看海手动增强正文');
+  } finally {
+    globalThis.fetch = originalFetch;
+    dom.window.close();
+  }
+});
+
+test('narration enhancement context includes public world, player, related character and past history only', async () => {
+  let expectedNpcName = '';
+  const h = await mountLocalNarrationTest(42, 'manual', (state) => {
+    const npc = Object.values(state.characters).find((character) => character.id !== state.playerId);
+    assert.ok(npc);
+    expectedNpcName = npc.name;
+    state.pending!.narration = `你与${npc.name}在城中相遇。`;
+    state.timeline.push({
+      year: state.year, month: state.month, age: state.characters[state.playerId].age,
+      title: '旧事', narration: '旧事正文', outcome: '旧事后果', deltas: [],
+    });
+  });
+  try {
+    h.root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]')!.click();
+    await waitFor(() => h.getResolveFetch() !== undefined);
+    const body = JSON.parse(h.getRequestBody()) as { messages: Array<{ content: string }> };
+    const user = JSON.parse(body.messages[1].content) as {
+      relatedCharacters?: Array<{ name: string }>; history?: string[];
+    };
+    assert.equal(user.relatedCharacters?.[0]?.name, expectedNpcName);
+    assert.match(user.history?.[0] ?? '', /旧事：旧事后果/);
+    assert.equal('hiddenBranches' in user, false);
+    assert.equal('eventPool' in user, false);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
   }
 });

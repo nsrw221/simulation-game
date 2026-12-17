@@ -6,6 +6,7 @@ import { LocalDriver } from './core/local-driver.js';
 import { nextRandom } from './core/rng.js';
 import type { Choice, Scenario, ScenarioEvent, WorldState } from './core/types.js';
 import { cultivationScenario } from './scenarios/cultivation.js';
+import { getBuiltinScenario } from './scenarios/registry.js';
 
 const SEED = 101;
 const localDriver = new LocalDriver();
@@ -255,6 +256,9 @@ test('[H0-lite] narration enhancement sends local facts but accepts only a new n
   });
   const text = await driver.enhanceNarration({
     title: '本地事件', narration: '本地原文', choices: ['继续', '离开'], outcome: '本地结果',
+    world: '公开世界背景', time: '第 1 年 1 月', player: { name: '测试者', age: 20, stage: '初入江湖' },
+    relatedCharacters: [{ name: '同伴', goal: '同行', affinity: 60, relationships: ['测试者 60'] }],
+    history: ['上一件事：已有后果'],
   });
   assert.equal(text, 'AI 改写后的叙事正文');
   const body = JSON.parse(requestBody) as { messages: Array<{ content: string }> };
@@ -262,12 +266,83 @@ test('[H0-lite] narration enhancement sends local facts but accepts only a new n
   assert.match(body.messages[0].content, /不得更改事件事实/);
   const user = JSON.parse(body.messages[1].content) as {
     event: { title: string; narration: string; choices: string[]; outcome: string };
+    world: string; time: string; player: { name: string }; relatedCharacters: Array<{ name: string }>; history: string[];
   };
   assert.deepEqual(user.event, {
     title: '本地事件', narration: '本地原文', choices: ['继续', '离开'], outcome: '本地结果',
   });
+  assert.equal(user.world, '公开世界背景');
+  assert.equal(user.time, '第 1 年 1 月');
+  assert.equal(user.player.name, '测试者');
+  assert.equal(user.relatedCharacters[0]?.name, '同伴');
+  assert.deepEqual(user.history, ['上一件事：已有后果']);
   assert.equal(parseNarrationEnhancement('纯文本叙事正文'), '纯文本叙事正文');
   assert.throws(() => parseNarrationEnhancement('{"title":"只有标题"}'), /格式无效/);
+});
+
+test('[H1-lite] urban causal chain authoritatively matches local, enhancement success, and enhancement failure', async () => {
+  const routeChoice: Record<string, string> = {
+    'urban-overtime': 'stay',
+    'urban-dinner': 'join',
+    'urban-review': 'apply',
+    'urban-lead': 'take',
+    'urban-partner': 'accept',
+    'urban-restructure': 'stay',
+    'urban-restructure-referral': 'apply-transfer',
+    'urban-handover': 'take',
+    'quiet-interlude': 'rest',
+  };
+  const scenario = getBuiltinScenario('urban-life');
+  assert.ok(scenario);
+  const initialState = createGame(scenario, 'local', 1);
+  const play = async (mode: 'local' | 'success' | 'failure') => {
+    const local = new LocalDriver();
+    const enhancer = mode === 'local' ? undefined : new ApiDriver({
+      baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'test-model',
+      fetchImpl: mode === 'success'
+        ? async () => new Response(JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ narration: '模拟增强正文' }) } }],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        : async () => new Response(JSON.stringify({
+            error: { message: '模拟增强失败' },
+          }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
+    });
+    let state = structuredClone(initialState);
+    const route: string[] = [];
+    let enhancementCalls = 0;
+    while (state.status === 'playing' && route.length < 100) {
+      const { presentation, nextRngState } = await local.presentTurn(state, scenario);
+      const eventId = presentation.eventId ?? '';
+      const choice = presentation.choices.find((item) => item.id === routeChoice[eventId]);
+      assert.ok(choice, `missing route choice for ${eventId}`);
+      if (enhancer) {
+        enhancementCalls++;
+        try {
+          await enhancer.enhanceNarration({
+            title: presentation.title,
+            narration: presentation.narration,
+            choices: presentation.choices.map((item) => item.label),
+          });
+        } catch {
+          assert.equal(mode, 'failure');
+        }
+      }
+      route.push(`${eventId}:${choice.id}`);
+      state = applyChoice(state, choice, nextRngState, scenario);
+    }
+    return { state, route, enhancementCalls };
+  };
+
+  const local = await play('local');
+  const success = await play('success');
+  const failure = await play('failure');
+  assert.ok(local.state.status === 'ended');
+  assert.ok(success.enhancementCalls > 0);
+  assert.ok(failure.enhancementCalls > 0);
+  assert.deepEqual(success.route, local.route);
+  assert.deepEqual(failure.route, local.route);
+  assert.deepEqual(success.state, local.state);
+  assert.deepEqual(failure.state, local.state);
 });
 
 test('[P3.1-C] pending API choices survive switching to auto without another request or extra roll', async () => {

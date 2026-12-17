@@ -1,4 +1,4 @@
-import { ApiDriver, type ApiDriverConfig } from '../core/api-driver.js';
+import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
@@ -33,10 +33,17 @@ const SAVE_KEY = 'simulation-game:save:v1';
 const API_KEY = 'simulation-game:api:v1';
 const TIME_UNIT_KEY = 'simulation-game:time-unit';
 
+type NarrativeMode = 'off' | 'manual' | 'auto';
+
 interface ApiSettings {
   baseUrl: string;
   apiKey: string;
   model: string;
+  narrativeMode: NarrativeMode;
+}
+
+function normalizeNarrativeMode(value: unknown): NarrativeMode {
+  return value === 'off' || value === 'auto' ? value : 'manual';
 }
 
 interface NarrativeTarget {
@@ -80,6 +87,7 @@ const defaultApiSettings: ApiSettings = {
   baseUrl: 'https://api.deepseek.com/v1',
   apiKey: '',
   model: 'deepseek-flash',
+  narrativeMode: 'manual',
 };
 
 /** 所有进入 innerHTML 的动态文本统一转义，自定义世界观内容不可信。 */
@@ -121,18 +129,29 @@ export function mountApp(root: HTMLElement): void {
   let narrativeBusyKey: string | undefined;
   let narrativeRequestSeq = 0;
   let narrativeController: AbortController | undefined;
+  let narrativeMode: NarrativeMode = 'manual';
+  let narrativeView: 'enhanced' | 'original' = 'enhanced';
+  const autoAttemptedKeys = new Set<string>();
 
   function readApiSettings(): ApiSettings {
     try {
-      return { ...defaultApiSettings, ...JSON.parse(localStorage.getItem(API_KEY) ?? '{}') };
+      const stored = JSON.parse(localStorage.getItem(API_KEY) ?? '{}') as Partial<ApiSettings>;
+      return {
+        ...defaultApiSettings,
+        ...stored,
+        narrativeMode: normalizeNarrativeMode(stored.narrativeMode),
+      };
     } catch {
       return { ...defaultApiSettings };
     }
   }
 
+  narrativeMode = readApiSettings().narrativeMode;
+
   function getDriver(mode: GameMode): ModeDriver {
     if (mode === 'local') return new LocalDriver();
-    const config: ApiDriverConfig = { ...readApiSettings(), fallbackToLocal: true };
+    const { baseUrl, apiKey, model } = readApiSettings();
+    const config: ApiDriverConfig = { baseUrl, apiKey, model, fallbackToLocal: true };
     return new ApiDriver(config);
   }
 
@@ -146,24 +165,80 @@ export function mountApp(root: HTMLElement): void {
     narrativeBusyKey = undefined;
     narrativeEnhancement = undefined;
     narrativeNotice = '';
+    narrativeView = 'enhanced';
   }
 
   function renderNarrativeEnhancementControl(target: NarrativeTarget | undefined): string {
-    if (!target) return '';
+    if (!target || narrativeMode === 'off') return '';
     const busy = narrativeBusyKey === target.key;
     const enhanced = narrativeEnhancement?.key === target.key;
     const label = busy ? 'AI 增强中…' : enhanced ? '重新生成增强' : (target.kind === 'pending' ? 'AI 增强本回合' : 'AI 增强最近一回合');
+    const viewLabel = narrativeView === 'enhanced' ? '查看本地原文' : '查看 AI 增强';
     return `
       <div class="row narrative-enhance-row" style="justify-content:flex-start;margin-top:10px">
         <button class="btn" type="button" data-action="enhance-narrative" ${busy ? 'disabled' : ''}>${label}</button>
-        ${enhanced ? '<span class="badge api">AI 增强</span>' : ''}
+        ${enhanced && !busy ? `<button class="btn" type="button" data-action="toggle-narrative-view">${viewLabel}</button>` : ''}
+        ${enhanced ? `<span class="badge api">${narrativeView === 'enhanced' ? 'AI 增强' : '本地原文'}</span>` : ''}
+        <span class="sub" style="margin:0">本地叙事增强：${narrativeMode === 'auto' ? '自动' : '手动'}</span>
       </div>
       ${narrativeNotice ? `<div class="sub" role="status" data-narrative-notice style="margin:4px 0 0">${esc(narrativeNotice)}</div>` : ''}`;
   }
 
+  /** 只抽取玩家当前能看到的公开上下文；不放隐藏分支、未来事件或未揭示秘密。 */
+  function narrativeFactsFor(current: WorldState, target: NarrativeTarget): NarrativeEnhancementFacts {
+    const player = current.characters[current.playerId];
+    const eventText = `${target.title}\n${target.narration}\n${target.outcome ?? ''}`;
+    const relatedCharacters = Object.values(current.characters)
+      .filter((character) => character.id !== current.playerId && eventText.includes(character.name))
+      .slice(0, 3)
+      .map((character) => {
+        const knownMemories = character.memory
+          .filter((line) => line.includes(player.name))
+          .slice(-2);
+        const relationships = Object.entries(character.relationships ?? {})
+          .filter(([id]) => current.characters[id])
+          .map(([id, value]) => `${current.characters[id].name} ${value}`)
+          .slice(0, 4);
+        return {
+          name: character.name,
+          ...(character.goal ? { goal: character.goal } : {}),
+          ...(typeof character.affinity === 'number' ? { affinity: character.affinity } : {}),
+          ...(character.lastAction ? { lastAction: character.lastAction } : {}),
+          ...(relationships.length ? { relationships } : {}),
+          ...(knownMemories.length ? { knownMemories } : {}),
+        };
+      });
+    const pastEntries = target.kind === 'timeline' ? current.timeline.slice(0, -1) : current.timeline;
+    const history = pastEntries.slice(-3).map((entry) => {
+      const text = `${entry.title}：${entry.outcome ?? entry.narration}`;
+      return text.length > 180 ? `${text.slice(0, 177)}…` : text;
+    });
+    const world = [scenario.title, scenario.description, scenario.world?.background]
+      .filter(Boolean).join('\n\n').trim();
+    return {
+      title: target.title,
+      narration: target.narration,
+      ...(target.choices ? { choices: target.choices } : {}),
+      ...(target.outcome ? { outcome: target.outcome } : {}),
+      ...(world ? { world: world.slice(0, 4000) } : {}),
+      time: formatDate(current.year, current.month, current.week, current.timeUnit ?? 'month'),
+      player: {
+        name: player.name,
+        age: player.age,
+        stage: scenario.realms[player.realmIndex] ?? scenario.realms[scenario.realms.length - 1] ?? '',
+        ...(player.traits.length ? { traits: player.traits.slice(0, 6) } : {}),
+        ...(player.memory.length ? { memory: player.memory.slice(-3) } : {}),
+      },
+      ...(relatedCharacters.length ? { relatedCharacters } : {}),
+      ...(history.length ? { history } : {}),
+    };
+  }
+
   async function requestNarrativeEnhancement(): Promise<void> {
+    if (narrativeMode === 'off') return;
     const current = session.getState();
-    const target = current ? narrativeTargetFor(current) : undefined;
+    if (!current) return;
+    const target = narrativeTargetFor(current);
     if (!target) return;
     narrativeController?.abort();
     const controller = new AbortController();
@@ -174,18 +249,15 @@ export function mountApp(root: HTMLElement): void {
     narrativeNotice = '';
     render();
     try {
-      const driver = new ApiDriver({ ...readApiSettings(), fallbackToLocal: false });
-      const text = await driver.enhanceNarration({
-        title: target.title,
-        narration: target.narration,
-        ...(target.choices ? { choices: target.choices } : {}),
-        ...(target.outcome ? { outcome: target.outcome } : {}),
-      }, controller.signal);
+      const { baseUrl, apiKey, model } = readApiSettings();
+      const driver = new ApiDriver({ baseUrl, apiKey, model, fallbackToLocal: false });
+      const text = await driver.enhanceNarration(narrativeFactsFor(current, target), controller.signal);
       if (requestId !== narrativeRequestSeq || controller.signal.aborted) return;
       const now = session.getState();
       const nowTarget = now ? narrativeTargetFor(now) : undefined;
       if (!nowTarget || nowTarget.key !== target.key) return;
       narrativeEnhancement = { key: target.key, text };
+      narrativeView = 'enhanced';
       narrativeNotice = 'AI 叙事增强已应用；事件事实、选项与规则结果未变。';
     } catch (error) {
       if (requestId !== narrativeRequestSeq || controller.signal.aborted) return;
@@ -201,6 +273,35 @@ export function mountApp(root: HTMLElement): void {
         render();
       }
     }
+  }
+
+  function maybeAutoEnhanceNarrative(): void {
+    if (narrativeMode !== 'auto') return;
+    const current = session.getState();
+    if (!current || current.autoPlay) return;
+    const target = narrativeTargetFor(current);
+    if (!target || target.kind !== 'pending') return;
+    if (narrativeBusyKey === target.key || narrativeEnhancement?.key === target.key) return;
+    if (autoAttemptedKeys.has(target.key)) return;
+    autoAttemptedKeys.add(target.key);
+    void requestNarrativeEnhancement();
+  }
+
+  function applyNarrativeSettings(): void {
+    const nextMode = normalizeNarrativeMode(readApiSettings().narrativeMode);
+    const changed = nextMode !== narrativeMode;
+    narrativeMode = nextMode;
+    if (nextMode === 'off' && changed) {
+      narrativeRequestSeq++;
+      narrativeController?.abort();
+      narrativeController = undefined;
+      narrativeBusyKey = undefined;
+      narrativeEnhancement = undefined;
+      narrativeNotice = '';
+      narrativeView = 'enhanced';
+    }
+    render();
+    maybeAutoEnhanceNarrative();
   }
 
   function scopeForScenario(): TalentScope {
@@ -299,6 +400,7 @@ export function mountApp(root: HTMLElement): void {
     syncEndingReward(next.state);
     render();
     scheduleAuto();
+    maybeAutoEnhanceNarrative();
   }
 
   session = new GameSession({
@@ -424,7 +526,8 @@ export function mountApp(root: HTMLElement): void {
       const statsBar = attrDefs.map((attr) => `<span>${esc(attr.label)} <b>${p.stats[attr.key]}</b></span>`).join('');
       const lifeLabel = lifespanLabel(scenario);
       const narrativeTarget = narrativeTargetFor(state);
-      const enhancedNarrative = narrativeTarget?.kind === 'pending' && narrativeEnhancement?.key === narrativeTarget.key
+      const enhancedNarrative = narrativeTarget?.kind === 'pending' && narrativeMode !== 'off'
+        && narrativeEnhancement?.key === narrativeTarget.key && narrativeView === 'enhanced'
         ? narrativeEnhancement.text : undefined;
       const badge = presentation && !state.autoPlay
         ? `<span class="badge ${presentation.source === 'api' ? 'api' : ''}">${presentation.source === 'api' ? 'AI 生成' : '本地事件'}</span>`
@@ -439,7 +542,6 @@ export function mountApp(root: HTMLElement): void {
           : `<div class="panel narration">
               <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
               <p>${busy ? manualText : esc(enhancedNarrative ?? presentation?.narration ?? '')}</p>
-              ${!busy && enhancedNarrative && presentation ? `<details class="sub" style="margin-top:8px"><summary style="cursor:pointer">本地原文</summary><p>${esc(presentation.narration)}</p></details>` : ''}
               ${!busy ? renderNarrativeEnhancementControl(narrativeTarget) : ''}
             </div>
             <div class="choices">
@@ -618,6 +720,14 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelectorAll<HTMLButtonElement>('[data-action="enhance-narrative"]').forEach((btn) => {
       btn.addEventListener('click', () => { void requestNarrativeEnhancement(); });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-action="toggle-narrative-view"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (narrativeEnhancement) {
+          narrativeView = narrativeView === 'enhanced' ? 'original' : 'enhanced';
+          render();
+        }
+      });
     });
     const freeActionInput = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
     freeActionInput?.addEventListener('input', () => {
@@ -826,8 +936,8 @@ export function mountApp(root: HTMLElement): void {
       <div class="panel timeline">
         ${entries.map((entry, index) => {
           const isCurrent = index === entries.length - 1;
-          const narration = isCurrent && narrativeTarget?.kind === 'timeline'
-            && narrativeEnhancement?.key === narrativeTarget.key
+          const narration = isCurrent && narrativeTarget?.kind === 'timeline' && narrativeMode !== 'off'
+            && narrativeEnhancement?.key === narrativeTarget.key && narrativeView === 'enhanced'
             ? narrativeEnhancement.text : entry.narration;
           return `
             <article class="tl-item ${isCurrent ? 'current' : ''}">
@@ -869,7 +979,13 @@ export function mountApp(root: HTMLElement): void {
           <label>可用模型（来自当前 API）</label>
           <select data-api-model-select aria-label="可用模型"></select>
         </div>
-        <div class="sub">保存只写入本机浏览器；需要重开一局并选择「API 驱动模式」或「API 看海」后才会发请求。</div>
+        <label>本地事件 AI 叙事</label>
+        <select name="narrativeMode">
+          <option value="off" ${current.narrativeMode === 'off' ? 'selected' : ''}>关闭：只用本地叙事</option>
+          <option value="manual" ${current.narrativeMode === 'manual' ? 'selected' : ''}>手动：点击按钮增强（默认）</option>
+          <option value="auto" ${current.narrativeMode === 'auto' ? 'selected' : ''}>自动：本地事件后台增强</option>
+        </select>
+        <div class="sub">保存只写入本机浏览器。自动模式只增强本地手动回合；看海不自动请求，暂停时可手动增强。</div>
         <p class="sub" data-api-test-status aria-live="polite"></p>
         <div class="row" style="justify-content:flex-end">
           <button class="btn" type="button" data-action="test-api">测试连接</button>
@@ -948,7 +1064,9 @@ export function mountApp(root: HTMLElement): void {
           baseUrl: String(data.get('baseUrl') ?? ''),
           apiKey: String(data.get('apiKey') ?? ''),
           model: String(data.get('model') ?? ''),
+          narrativeMode: normalizeNarrativeMode(data.get('narrativeMode')),
         }));
+        applyNarrativeSettings();
       }
       dialog.remove();
     });

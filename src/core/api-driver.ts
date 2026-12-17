@@ -130,6 +130,24 @@ export interface NarrativeEnhancementFacts {
   narration: string;
   choices?: string[];
   outcome?: string;
+  world?: string;
+  time?: string;
+  player?: {
+    name: string;
+    age: number;
+    stage: string;
+    traits?: string[];
+    memory?: string[];
+  };
+  relatedCharacters?: Array<{
+    name: string;
+    goal?: string;
+    affinity?: number;
+    lastAction?: string;
+    relationships?: string[];
+    knownMemories?: string[];
+  }>;
+  history?: string[];
 }
 
 export function parseNarrationEnhancement(text: string): string {
@@ -329,7 +347,8 @@ export class ApiDriver implements ModeDriver {
     const system = [
       '你是中文人生模拟的叙事呈现器，只能改写玩家看到的叙事正文 narration。',
       DEFAULT_NARRATIVE_GUIDE,
-      '输入中的事件标题、原文、选项、结果和人物行为都是已经确定的事实。不得更改事件事实、标题、选项、权威效果、事件 ID、历史因果或玩家已经/尚未做出的选择；不得新增改变事实的关键情节；不得替玩家决定感受。',
+      '输入中的事件标题、原文、选项、结果和人物行为都是已经确定的事实；只能使用输入提供的世界、时间、人物、关系和历史，不得假设输入之外的人物秘密、隐藏剧情、未来事件或玩家未知信息。',
+      '不得更改事件事实、标题、选项、权威效果、事件 ID、历史因果或玩家已经/尚未做出的选择；不得新增改变事实的关键情节；不得替玩家决定感受。',
       '只返回 JSON：{"narration":"..."}，不要 Markdown，不要解释，正文不超过 1200 字。',
     ].join('\n');
     const user = {
@@ -339,6 +358,11 @@ export class ApiDriver implements ModeDriver {
         ...(facts.choices?.length ? { choices: facts.choices } : {}),
         ...(facts.outcome ? { outcome: facts.outcome } : {}),
       },
+      ...(facts.world ? { world: facts.world } : {}),
+      ...(facts.time ? { time: facts.time } : {}),
+      ...(facts.player ? { player: facts.player } : {}),
+      ...(facts.relatedCharacters?.length ? { relatedCharacters: facts.relatedCharacters } : {}),
+      ...(facts.history?.length ? { history: facts.history } : {}),
     };
     const content = await this.requestRaw(system, user, signal, 0.4);
     return parseNarrationEnhancement(content);
