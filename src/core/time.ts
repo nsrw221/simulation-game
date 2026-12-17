@@ -41,44 +41,58 @@ export interface AdvanceDateResult {
 
 export type WorldClockDate = Pick<GameDate, 'year'> & Partial<Omit<GameDate, 'year'>>;
 
-function clampInt(value: number | undefined, min: number, max: number, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.round(value)));
+function assertSafeInteger(value: unknown, label: string, min?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`${label}必须是有限的安全整数：${String(value)}`);
+  }
+  if (min !== undefined && value < min) throw new RangeError(`${label}超出范围：${value}`);
+  return value;
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 export function normalizeMonth(month?: number): number {
-  return clampInt(month, 1, MONTHS_PER_YEAR, 1);
+  if (month === undefined) return 1;
+  return clampInt(assertSafeInteger(month, '月份'), 1, MONTHS_PER_YEAR);
 }
 
 export function normalizeWeek(week?: number): number {
-  return clampInt(week, 1, WEEKS_PER_MONTH, 1);
+  if (week === undefined) return 1;
+  return clampInt(assertSafeInteger(week, '周次'), 1, WEEKS_PER_MONTH);
 }
 
 /** 将任意合法/部分日期规范化为统一历法坐标；缺省月、周、日均回到该单位起点。 */
 export function normalizeGameDate(date: { year: number; month?: number; week?: number; day?: number }): GameDate {
+  const year = assertSafeInteger(date.year, '年份', 1);
   return {
-    year: Math.max(1, Math.round(date.year)),
+    year,
     month: normalizeMonth(date.month),
     week: normalizeWeek(date.week),
-    day: clampInt(date.day, 1, DAYS_PER_WEEK, 1),
+    day: date.day === undefined ? 1 : clampInt(assertSafeInteger(date.day, '日期'), 1, DAYS_PER_WEEK),
   };
 }
 
 /** 日期 → 从开局（第 1 年 1 月第 1 周第 1 日 = 0）起经过的整数日索引。 */
 export function dateToDayIndex(date: { year: number; month?: number; week?: number; day?: number }): number {
   const d = normalizeGameDate(date);
-  return (d.year - 1) * DAYS_PER_YEAR
+  const index = (d.year - 1) * DAYS_PER_YEAR
     + (d.month - 1) * DAYS_PER_MONTH
     + (d.week - 1) * DAYS_PER_WEEK
     + (d.day - 1);
+  if (!Number.isSafeInteger(index)) {
+    throw new RangeError(`时间坐标超出安全整数范围：${index}`);
+  }
+  return index;
 }
 
 /** 整数日索引 → 历法日期；与 dateToDayIndex 往返一致。 */
 export function dayIndexToDate(dayIndex: number): GameDate {
-  if (!Number.isFinite(dayIndex) || dayIndex < 0) {
-    throw new Error(`非法的时间坐标：${dayIndex}`);
+  if (typeof dayIndex !== 'number' || !Number.isSafeInteger(dayIndex) || dayIndex < 0) {
+    throw new RangeError(`非法的时间坐标：${String(dayIndex)}（必须是非负安全整数）`);
   }
-  const totalDays = Math.floor(dayIndex);
+  const totalDays = dayIndex;
   const year = Math.floor(totalDays / DAYS_PER_YEAR) + 1;
   const dayOfYear = totalDays % DAYS_PER_YEAR;
   const month = Math.floor(dayOfYear / DAYS_PER_MONTH) + 1;
@@ -95,14 +109,21 @@ export function compareDates(a: WorldClockDate, b: WorldClockDate): number {
 
 /** 指定时间单位对应的日数；支持数量倍乘（如 2 个月 = 56 日）。 */
 export function timeUnitToDays(unit: TimeUnit, amount = 1): number {
-  if (!Number.isInteger(amount) || amount < 0) throw new Error(`非法的时间推进数量：${amount}`);
+  if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) {
+    throw new RangeError(`非法的时间推进数量：${String(amount)}（必须是非负安全整数）`);
+  }
+  let days: number;
   switch (unit) {
-    case 'week': return amount * DAYS_PER_WEEK;
-    case 'month': return amount * DAYS_PER_MONTH;
-    case 'quarter': return amount * DAYS_PER_QUARTER;
-    case 'year': return amount * DAYS_PER_YEAR;
+    case 'week': days = amount * DAYS_PER_WEEK; break;
+    case 'month': days = amount * DAYS_PER_MONTH; break;
+    case 'quarter': days = amount * DAYS_PER_QUARTER; break;
+    case 'year': days = amount * DAYS_PER_YEAR; break;
     default: throw new Error(`未知的时间单位：${String(unit)}`);
   }
+  if (!Number.isSafeInteger(days)) {
+    throw new RangeError(`时间推进结果超出安全整数范围：${days}`);
+  }
+  return days;
 }
 
 function periodIndex(dayIndex: number, daysPerPeriod: number): number {
@@ -111,9 +132,14 @@ function periodIndex(dayIndex: number, daysPerPeriod: number): number {
 
 /** 从任意日期推进指定日数，保留原有月内/年内偏移，并返回跨越的周期边界数。 */
 export function advanceDate(date: WorldClockDate, days: number): AdvanceDateResult {
-  if (!Number.isInteger(days) || days < 0) throw new Error(`非法的推进日数：${days}`);
+  if (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 0) {
+    throw new RangeError(`非法的推进日数：${String(days)}（必须是非负安全整数）`);
+  }
   const startIndex = dateToDayIndex(date);
   const endIndex = startIndex + days;
+  if (!Number.isSafeInteger(endIndex)) {
+    throw new RangeError(`推进后的时间坐标超出安全整数范围：${endIndex}`);
+  }
   return {
     date: dayIndexToDate(endIndex),
     days,

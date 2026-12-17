@@ -164,6 +164,62 @@ test('[COMPAT] mid-month/week save and legacy save without month/week round-trip
   assert.equal(next.week, 1);
 });
 
+test('[REGRESSION] clock layer rejects NaN, Infinity, fractional and unsafe integer inputs', () => {
+  for (const badYear of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -1, 1.5, '2000']) {
+    assert.throws(() => normalizeGameDate({ year: badYear as number }), /年份/);
+    assert.throws(() => dateToDayIndex({ year: badYear as number }), /年份/);
+  }
+  for (const badField of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+    assert.throws(() => normalizeGameDate({ year: 1, month: badField }), /月份/);
+    assert.throws(() => normalizeGameDate({ year: 1, week: badField }), /周次/);
+    assert.throws(() => normalizeGameDate({ year: 1, day: badField }), /日期/);
+  }
+  for (const badIndex of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => dayIndexToDate(badIndex), /安全整数|非法的时间坐标/);
+  }
+  for (const badDays of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => advanceDate({ year: 1 }, badDays), /推进日数/);
+    assert.throws(() => timeUnitToDays('week', badDays), /推进数量/);
+  }
+  assert.throws(() => timeUnitToDays('unknown' as never), /未知的时间单位/);
+});
+
+test('[REGRESSION] clock arithmetic rejects results beyond the safe integer coordinate range', () => {
+  assert.throws(() => dateToDayIndex({ year: Number.MAX_SAFE_INTEGER }), /安全整数范围/);
+  assert.throws(() => timeUnitToDays('year', Number.MAX_SAFE_INTEGER), /安全整数范围/);
+  assert.throws(() => advanceDate({ year: 2, month: 1, week: 1, day: 1 }, Number.MAX_SAFE_INTEGER), /安全整数范围/);
+
+  // 最大安全坐标本身仍可往返（说明只拒绝越界而非一刀切限制上限）
+  const boundary = dayIndexToDate(Number.MAX_SAFE_INTEGER);
+  assert.equal(dateToDayIndex(boundary), Number.MAX_SAFE_INTEGER);
+});
+
+test('[CONTRACT] zero-length advance and split sequential advances match a single advance', () => {
+  const start = { year: 4, month: 7, week: 3, day: 5 };
+  const zero = advanceDate(start, 0);
+  assert.deepEqual(zero.date, start);
+  assert.deepEqual(zero.crossed, { weeks: 0, months: 0, quarters: 0, years: 0 });
+  const zeroByUnit = advanceByUnit(start, 'month', 0);
+  assert.deepEqual(zeroByUnit.date, start);
+  assert.equal(timeUnitToDays('year', 0), 0);
+
+  const once = advanceDate(start, 400);
+  const chunks = [1, 6, 27, 83, 219, 64];
+  let cursor = start;
+  const crossed = { weeks: 0, months: 0, quarters: 0, years: 0 };
+  for (const chunk of chunks) {
+    const step = advanceDate(cursor, chunk);
+    cursor = step.date;
+    crossed.weeks += step.crossed.weeks;
+    crossed.months += step.crossed.months;
+    crossed.quarters += step.crossed.quarters;
+    crossed.years += step.crossed.years;
+  }
+  assert.equal(chunks.reduce((a, b) => a + b, 0), 400);
+  assert.deepEqual(cursor, once.date);
+  assert.deepEqual(crossed, once.crossed);
+});
+
 test('twelve monthly turns roll over into the next year and birthday', () => {
   let state = createGame(cultivationScenario, 'local', 123);
   assert.equal(state.year, 1);
