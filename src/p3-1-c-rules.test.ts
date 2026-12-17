@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiDriver } from './core/api-driver.js';
+import { ApiDriver, parseNarrationEnhancement } from './core/api-driver.js';
 import { applyAutoTurn, applyChoice, createGame } from './core/engine.js';
 import { LocalDriver } from './core/local-driver.js';
 import { nextRandom } from './core/rng.js';
@@ -232,6 +232,42 @@ test('[P3.1-C] model list reads OpenAI-compatible model IDs and builds the model
   assert.equal(requestedUrl, 'https://api.deepseek.com/v1/models');
   assert.equal(requestedMethod, 'GET');
   assert.equal(requestedAuth, 'Bearer unit-test-key');
+});
+
+test('[H0-lite] narration enhancement sends local facts but accepts only a new narration string', async () => {
+  let requestBody = '';
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    requestBody = String(init?.body ?? '');
+    return new Response(JSON.stringify({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            narration: 'AI 改写后的叙事正文',
+            title: '试图改写的标题',
+            effect: { stats: { health: 100 } },
+          }),
+        },
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const driver = new ApiDriver({
+    baseUrl: 'https://example.invalid/v1', apiKey: 'unit-test-key', model: 'test-model', fetchImpl,
+  });
+  const text = await driver.enhanceNarration({
+    title: '本地事件', narration: '本地原文', choices: ['继续', '离开'], outcome: '本地结果',
+  });
+  assert.equal(text, 'AI 改写后的叙事正文');
+  const body = JSON.parse(requestBody) as { messages: Array<{ content: string }> };
+  assert.match(body.messages[0].content, /避免修辞堆砌/);
+  assert.match(body.messages[0].content, /不得更改事件事实/);
+  const user = JSON.parse(body.messages[1].content) as {
+    event: { title: string; narration: string; choices: string[]; outcome: string };
+  };
+  assert.deepEqual(user.event, {
+    title: '本地事件', narration: '本地原文', choices: ['继续', '离开'], outcome: '本地结果',
+  });
+  assert.equal(parseNarrationEnhancement('纯文本叙事正文'), '纯文本叙事正文');
+  assert.throws(() => parseNarrationEnhancement('{"title":"只有标题"}'), /格式无效/);
 });
 
 test('[P3.1-C] pending API choices survive switching to auto without another request or extra roll', async () => {

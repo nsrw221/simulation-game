@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { mountApp } from './ui/app.js';
 import { mountMetaPanel } from './ui/meta-panel.js';
-import { createGame } from './core/engine.js';
-import { saveGame } from './core/save.js';
+import { applyAutoTurn, createGame } from './core/engine.js';
+import { LocalDriver } from './core/local-driver.js';
+import { loadGameResult, saveGame } from './core/save.js';
 import {
   emptyMeta,
   generatePendingReward,
@@ -58,6 +59,12 @@ function endedState(seed = 42): WorldState {
     ending: '测试结局：你在山门前坐化。',
     endingRank: { rank: 'B', score: 50, title: '测试称号', reason: '测试评定' },
   };
+}
+
+async function localPendingState(seed = 42): Promise<WorldState> {
+  const base = createGame(cultivationScenario, 'local', seed);
+  const { presentation, nextRngState } = await new LocalDriver().presentTurn(base, cultivationScenario);
+  return { ...base, pending: presentation, rngState: nextRngState };
 }
 
 const wait = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -311,6 +318,125 @@ test('duplicate claim clicks do not grant the same run reward twice', () => {
     assert.equal(after.talents.length, reward.pickCount);
     assert.equal(after.claimedRunIds?.filter((id) => id === ended.runId).length, 1);
   } finally {
+    dom.window.close();
+  }
+});
+
+async function mountLocalNarrationTest(seed = 42) {
+  const harness = setupDom();
+  const originalFetch = globalThis.fetch;
+  const state = await localPendingState(seed);
+  harness.win.localStorage.setItem('simulation-game:api:v1', JSON.stringify({
+    baseUrl: 'https://example.invalid/v1', apiKey: 'test-key', model: 'test-model',
+  }));
+  assert.equal(saveGame(harness.win.localStorage, 'simulation-game:save:v1', state).ok, true);
+  let requestBody = '';
+  let resolveFetch: ((value: Response) => void) | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    requestBody = String(init?.body ?? '');
+    return await new Promise<Response>((resolve) => { resolveFetch = resolve; });
+  }) as typeof fetch;
+  mountApp(harness.root);
+  return {
+    ...harness, state, originalFetch,
+    getRequestBody: () => requestBody,
+    getResolveFetch: () => resolveFetch,
+    response: (narration: string) => new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ narration }) } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  };
+}
+
+test('local event stays interactive and AI narration enhancement only changes presentation', async () => {
+  const h = await mountLocalNarrationTest();
+  try {
+    const button = h.root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]');
+    assert.ok(button);
+    assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending?.narration);
+    button!.click();
+    await waitFor(() => h.getResolveFetch() !== undefined);
+    assert.ok(h.getRequestBody().includes(h.state.pending!.narration));
+    assert.equal(h.root.querySelector<HTMLButtonElement>('[data-choice]')?.disabled, false);
+
+    h.getResolveFetch()!(h.response('AI 增强后的叙事'));
+    await waitFor(() => h.root.querySelector('.narration p')?.textContent === 'AI 增强后的叙事');
+    assert.match(h.root.querySelector('[data-narrative-notice]')?.textContent ?? '', /规则结果未变/);
+    assert.equal(h.root.querySelectorAll('[data-choice]').length, h.state.pending!.choices.length);
+    const saved = loadGameResult(h.win.localStorage, 'simulation-game:save:v1').value;
+    assert.equal(saved?.pending?.narration, h.state.pending!.narration);
+    assert.equal(saved?.turn, h.state.turn);
+    assert.equal(saved?.rngState, h.state.rngState);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('an old AI narration response is discarded after the player advances', async () => {
+  const h = await mountLocalNarrationTest();
+  try {
+    h.root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]')!.click();
+    await waitFor(() => h.getResolveFetch() !== undefined);
+    const choiceId = h.state.pending!.choices[0].id;
+    h.root.querySelector<HTMLButtonElement>(`[data-choice="${choiceId}"]`)!.click();
+    await waitFor(() => (loadGameResult(h.win.localStorage, 'simulation-game:save:v1').value?.turn ?? h.state.turn) > h.state.turn);
+    h.getResolveFetch()!(h.response('来自上一回合的迟到增强'));
+    await wait(30);
+    assert.doesNotMatch(h.root.textContent ?? '', /来自上一回合的迟到增强/);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('AI narration failure keeps local text and shows an inline notice', async () => {
+  const h = await mountLocalNarrationTest();
+  try {
+    globalThis.fetch = (async () => { throw new Error('测试网络失败'); }) as typeof fetch;
+    h.root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]')!.click();
+    await waitFor(() => h.root.querySelector('[data-narrative-notice]') !== null);
+    assert.match(h.root.querySelector('[data-narrative-notice]')?.textContent ?? '', /保留本地原文.*测试网络失败/);
+    assert.equal(h.root.querySelector('.narration p')?.textContent, h.state.pending?.narration);
+    assert.equal(h.root.querySelector('[data-choice]')?.hasAttribute('disabled'), false);
+    assert.equal(h.win.document.querySelector('dialog'), null);
+  } finally {
+    globalThis.fetch = h.originalFetch;
+    h.dom.window.close();
+  }
+});
+
+test('local spectator view exposes AI enhancement without blocking its controls', async () => {
+  const { dom, win, root } = setupDom();
+  const originalFetch = globalThis.fetch;
+  try {
+    const base = createGame(cultivationScenario, 'local', 42);
+    base.autoPlay = true;
+    const driver = new LocalDriver();
+    const { result, nextRngState } = await driver.presentAutoTurn(base, cultivationScenario);
+    const state = { ...applyAutoTurn(base, result, nextRngState, cultivationScenario), autoPlay: true, paused: true };
+    win.localStorage.setItem('simulation-game:api:v1', JSON.stringify({
+      baseUrl: 'https://example.invalid/v1', apiKey: 'test-key', model: 'test-model',
+    }));
+    assert.equal(saveGame(win.localStorage, 'simulation-game:save:v1', state).ok, true);
+    let resolveFetch: ((value: Response) => void) | undefined;
+    globalThis.fetch = (async () => await new Promise<Response>((resolve) => { resolveFetch = resolve; })) as typeof fetch;
+    mountApp(root);
+    const button = root.querySelector<HTMLButtonElement>('[data-action="enhance-narrative"]');
+    assert.ok(button);
+    assert.match(button?.textContent ?? '', /最近一回合/);
+    button!.click();
+    await waitFor(() => resolveFetch !== undefined);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="toggle-auto"]')?.disabled, false);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')?.disabled, false);
+    resolveFetch!(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ narration: 'AI 观海增强正文' }) } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await waitFor(() => root.querySelector('.tl-item.current p')?.textContent === 'AI 观海增强正文');
+    const saved = loadGameResult(win.localStorage, 'simulation-game:save:v1').value;
+    assert.equal(saved?.timeline.at(-1)?.narration, state.timeline.at(-1)?.narration);
+    assert.equal(saved?.pending, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
     dom.window.close();
   }
 });
