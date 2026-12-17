@@ -1,5 +1,5 @@
 import type { ActionNarration, DriverOptions, ModeDriver } from './driver.js';
-import { LocalDriver } from './local-driver.js';
+import { isEventEligible, LocalDriver } from './local-driver.js';
 import { sanitizeEffect } from './rules.js';
 import { ACTION_TYPES } from './free-action.js';
 import { attributeLabel, scenarioAttributes } from './attributes.js';
@@ -83,6 +83,38 @@ export function parseAutoPayload(text: string): AutoTurnResult {
   };
 }
 
+const EVENT_GATE_ERROR = 'AI 返回了未满足本地触发条件的事件';
+
+function sameEffect(left: unknown, right: unknown): boolean {
+  return JSON.stringify(sanitizeEffect(left)) === JSON.stringify(sanitizeEffect(right));
+}
+
+function matchingTurnEvent(scene: Omit<TurnPresentation, 'source'>, scenario: Scenario) {
+  return scenario.eventPool.find(event =>
+    event.title === scene.title && event.narration === scene.narration &&
+    event.choices.length === scene.choices.length &&
+    event.choices.every((choice, index) => {
+      const candidate = scene.choices[index];
+      return choice.label === candidate.label && choice.outcomeText === candidate.outcomeText &&
+        sameEffect(choice.effect, candidate.effect);
+    }),
+  );
+}
+
+function matchingAutoEvent(result: AutoTurnResult, scenario: Scenario) {
+  for (const event of scenario.eventPool) {
+    if (event.title !== result.title || event.narration !== result.narration) continue;
+    const choice = event.choices.find(choice =>
+      choice.outcomeText === result.outcome && sameEffect(choice.effect, result.effect));
+    if (choice) return { event, choice };
+  }
+  return undefined;
+}
+
+function checkEventGate(state: WorldState, scenario: Scenario, event: Scenario['eventPool'][number]): void {
+  if (!isEventEligible(state, scenario, event)) throw new Error(EVENT_GATE_ERROR);
+}
+
 /** 解析“自由行动意图”响应；未知分类降级为 other，绝不从模型读取数值效果。 */
 export function parseActionIntentPayload(text: string, rawAction: string): ActionIntent {
   const data: unknown = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
@@ -151,6 +183,7 @@ export class ApiDriver implements ModeDriver {
     callSignal?.throwIfAborted();
     this.config.signal?.throwIfAborted();
     if (this.config.fallbackToLocal === false) throw error;
+    if (error instanceof Error && error.message === EVENT_GATE_ERROR) return '事件未满足本地触发条件';
     if (error instanceof Error && /^HTTP \d{3}$/.test(error.message)) return error.message;
     if (error instanceof Error && error.name === 'TimeoutError') return '请求超时';
     return '请检查网络、设置或返回格式';
@@ -173,6 +206,21 @@ export class ApiDriver implements ModeDriver {
   async presentTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {
     try {
       const scene = parseTurnPayload(await this.request(state, scenario, false, options?.signal));
+      const event = matchingTurnEvent(scene, scenario);
+      if (event) {
+        checkEventGate(state, scenario, event);
+        return {
+          presentation: {
+            ...scene,
+            eventId: event.id,
+            choices: scene.choices.map((choice, index) => ({
+              ...choice, id: event.choices[index].id, eventId: event.id,
+            })),
+            source: 'api' as const,
+          },
+          nextRngState: state.rngState,
+        };
+      }
       return { presentation: { ...scene, source: 'api' as const }, nextRngState: state.rngState };
     } catch (error) {
       const reason = this.checkFallback(error, options?.signal);
@@ -185,7 +233,16 @@ export class ApiDriver implements ModeDriver {
   async presentAutoTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {
     if (state.pending) return this.fallback.presentAutoTurn(state, scenario, options);
     try {
-      return { result: parseAutoPayload(await this.request(state, scenario, true, options?.signal)), nextRngState: state.rngState };
+      const result = parseAutoPayload(await this.request(state, scenario, true, options?.signal));
+      const match = matchingAutoEvent(result, scenario);
+      if (match) {
+        checkEventGate(state, scenario, match.event);
+        return {
+          result: { ...result, eventId: match.event.id, label: match.choice.label },
+          nextRngState: state.rngState,
+        };
+      }
+      return { result, nextRngState: state.rngState };
     } catch (error) {
       const reason = this.checkFallback(error, options?.signal);
       const { result, nextRngState } = await this.fallback.presentAutoTurn(state, scenario, options);

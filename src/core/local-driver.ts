@@ -14,17 +14,18 @@ const interlude: ScenarioEvent = {
   ],
 };
 
-function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
+export function isEventEligible(state: WorldState, scenario: Scenario, event: ScenarioEvent): boolean {
   const realm = state.characters[state.playerId].realmIndex;
-  const seen = new Set(state.timeline.map(entry => entry.eventId));
-  const eligible = scenario.eventPool.filter(event =>
-    event.weight > 0 && Number.isFinite(event.weight) && event.choices.length > 0 &&
+  return event.weight > 0 && Number.isFinite(event.weight) && event.choices.length > 0 &&
     realm >= (event.minRealm ?? 0) &&
     (!event.requiredFlag || state.flags.includes(event.requiredFlag)) &&
     (!event.excludedFlag || !state.flags.includes(event.excludedFlag)) &&
-    (!event.once || !seen.has(event.id)) &&
-    checkRequirement(state, event.requirement).ok,
-  );
+    (!event.once || !state.timeline.some(entry => entry.eventId === event.id)) &&
+    checkRequirement(state, event.requirement).ok;
+}
+
+function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
+  const eligible = scenario.eventPool.filter(event => isEventEligible(state, scenario, event));
   // 优先避开最近三年；小事件池逐步缩短冷却，绝不直接重放上一个事件。
   for (let depth = 3; depth > 0; depth--) {
     const recent = state.timeline.slice(-depth);

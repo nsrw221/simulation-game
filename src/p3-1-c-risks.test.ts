@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiDriver, parseAutoPayload, parseTurnPayload } from './core/api-driver.js';
-import { createGame } from './core/engine.js';
+import { applyAutoTurn, applyChoice, createGame } from './core/engine.js';
 import { LocalDriver } from './core/local-driver.js';
 import { loadGameResult, saveGame } from './core/save.js';
 import { GameSession } from './core/session.js';
@@ -417,10 +417,10 @@ function restrictedAutoContent(): string {
   });
 }
 
-function makeRestrictedApiDriver(kind: 'turn' | 'auto', calls: string[]): ApiDriver {
+function makeRestrictedApiDriver(kind: 'turn' | 'auto', calls: string[], override?: string): ApiDriver {
   const mockFetch: typeof fetch = async () => {
     calls.push(kind);
-    const content = kind === 'auto' ? restrictedAutoContent() : restrictedTurnContent();
+    const content = override ?? (kind === 'auto' ? restrictedAutoContent() : restrictedTurnContent());
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -450,7 +450,7 @@ test('[A-06][CONTRACT] local manual and auto turns exclude the restricted event 
   assert.notEqual(auto.result.title, restrictedEvent.title);
 });
 
-test('[A-06][RISK] mocked API manual turn must not surface the event local gating excludes', async (t) => {
+test('[A-06][CONTRACT] mocked API manual turn rejects the event local gating excludes', async () => {
   const fixture = parseTurnPayload(restrictedTurnContent());
   assert.equal(fixture.title, restrictedEvent.title);
 
@@ -460,18 +460,15 @@ test('[A-06][RISK] mocked API manual turn must not surface the event local gatin
 
   const state = createGame(restrictedScenario, 'api', SEED);
   const calls: string[] = [];
-  const { presentation } = await makeRestrictedApiDriver('turn', calls).presentTurn(state, restrictedScenario);
+  const { presentation, nextRngState } = await makeRestrictedApiDriver('turn', calls).presentTurn(state, restrictedScenario);
   assert.deepEqual(calls, ['turn']);
-
-  assert.equal(presentation.source, 'api');
-  if (presentation.title === fixture.title && presentation.narration === fixture.narration &&
-      presentation.choices[0]?.outcomeText === restrictedEvent.choices[0].outcomeText) {
-    t.todo('A-06 手动 API 展示未满足条件的秘境事件');
-  }
+  assert.equal(presentation.source, 'local');
   assert.notEqual(presentation.title, restrictedEvent.title);
+  assert.match(presentation.narration, /事件未满足本地触发条件/);
+  assert.equal(nextRngState, local.nextRngState);
 });
 
-test('[A-06][RISK] mocked API auto turn must not surface the event local gating excludes', async (t) => {
+test('[A-06][CONTRACT] mocked API auto turn rejects the event local gating excludes', async () => {
   const fixture = parseAutoPayload(restrictedAutoContent());
   assert.equal(fixture.title, restrictedEvent.title);
 
@@ -481,14 +478,75 @@ test('[A-06][RISK] mocked API auto turn must not surface the event local gating 
 
   const state = createGame(restrictedScenario, 'api', SEED);
   const calls: string[] = [];
-  const { result } = await makeRestrictedApiDriver('auto', calls).presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
+  const { result, nextRngState } = await makeRestrictedApiDriver('auto', calls).presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
   assert.deepEqual(calls, ['auto']);
-
-  assert.doesNotMatch(result.narration, /本月使用本地事件/);
-  if (result.title === fixture.title && result.narration === fixture.narration &&
-      result.outcome === fixture.outcome) {
-    t.todo('A-06 看海 API 直接返回未满足条件的秘境结果');
-  }
   assert.notEqual(result.title, restrictedEvent.title);
   assert.notEqual(result.outcome, restrictedEvent.choices[0].outcomeText);
+  assert.match(result.narration, /事件未满足本地触发条件/);
+  assert.equal(nextRngState, local.nextRngState);
+});
+
+
+test('[A-06][CONTRACT] mocked API manual turn allows a matching event when its conditions are met', async () => {
+  const state = createGame(restrictedScenario, 'api', SEED);
+  state.characters[state.playerId].realmIndex = 2;
+  state.flags.push(RESTRICTED_FLAG);
+  const calls: string[] = [];
+
+  const { presentation, nextRngState } = await makeRestrictedApiDriver('turn', calls).presentTurn(state, restrictedScenario);
+  assert.deepEqual(calls, ['turn']);
+  assert.equal(presentation.source, 'api');
+  assert.equal(presentation.eventId, restrictedEvent.id);
+  assert.equal(presentation.title, restrictedEvent.title);
+  assert.deepEqual(presentation.choices.map(choice => choice.id), ['enter', 'leave']);
+  assert.ok(presentation.choices.every(choice => choice.eventId === restrictedEvent.id));
+  assert.equal(nextRngState, state.rngState);
+  state.pending = presentation;
+  const next = applyChoice(state, presentation.choices[0], nextRngState, restrictedScenario);
+  assert.equal(next.characters[next.playerId].stats.comprehension, 55);
+  assert.equal(next.timeline.at(-1)?.eventId, restrictedEvent.id);
+});
+
+test('[A-06][CONTRACT] mocked API auto turn allows a matching event when its conditions are met', async () => {
+  const state = createGame(restrictedScenario, 'api', SEED);
+  state.characters[state.playerId].realmIndex = 2;
+  state.flags.push(RESTRICTED_FLAG);
+  state.autoPlay = true;
+  const calls: string[] = [];
+
+  const { result, nextRngState } = await makeRestrictedApiDriver('auto', calls).presentAutoTurn(state, restrictedScenario);
+  assert.deepEqual(calls, ['auto']);
+  assert.equal(result.eventId, restrictedEvent.id);
+  assert.equal(result.title, restrictedEvent.title);
+  assert.equal(result.label, restrictedEvent.choices[0].label);
+  assert.equal(result.outcome, restrictedEvent.choices[0].outcomeText);
+  assert.equal(nextRngState, state.rngState);
+  const next = applyAutoTurn(state, result, nextRngState, restrictedScenario);
+  assert.equal(next.characters[next.playerId].stats.comprehension, 55);
+  assert.equal(next.timeline.at(-1)?.eventId, restrictedEvent.id);
+});
+
+test('[A-06][CONTRACT] original API scenes are not rejected by title alone', async () => {
+  const state = createGame(restrictedScenario, 'api', SEED);
+  const manualContent = JSON.parse(restrictedTurnContent()) as { narration: string };
+  manualContent.narration = '你在山道边发现一块普通石碑，这与受限的秘境事件无关。';
+  const autoContent = JSON.parse(restrictedAutoContent()) as { narration: string; outcome: string; effect: object };
+  autoContent.narration = manualContent.narration;
+  autoContent.outcome = '你记下碑文，继续赶路。';
+  autoContent.effect = {};
+  const calls: string[] = [];
+
+  const manual = await makeRestrictedApiDriver('turn', calls, JSON.stringify(manualContent))
+    .presentTurn(state, restrictedScenario);
+  const auto = await makeRestrictedApiDriver('auto', calls, JSON.stringify(autoContent))
+    .presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
+
+  assert.deepEqual(calls, ['turn', 'auto']);
+  assert.equal(manual.presentation.source, 'api');
+  assert.equal(manual.presentation.title, restrictedEvent.title);
+  assert.equal(manual.presentation.eventId, undefined);
+  assert.equal(auto.result.title, restrictedEvent.title);
+  assert.equal(auto.result.eventId, undefined);
+  assert.equal(auto.result.outcome, autoContent.outcome);
+  assert.doesNotMatch(auto.result.narration, /事件未满足本地触发条件/);
 });
