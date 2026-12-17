@@ -172,6 +172,7 @@ test('[REGRESSION] clock layer rejects NaN, Infinity, fractional and unsafe inte
   for (const badYear of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -1, 1.5, '2000']) {
     assert.throws(() => normalizeGameDate({ year: badYear as number }), /年份/);
     assert.throws(() => dateToDayIndex({ year: badYear as number }), /年份/);
+    assert.throws(() => formatDate(badYear as number), /年份/);
   }
   for (const badField of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
     assert.throws(() => normalizeGameDate({ year: 1, month: badField }), /月份/);

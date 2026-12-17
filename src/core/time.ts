@@ -168,6 +168,10 @@ export function advanceWorldClock(state: WorldClockDate, unit: TimeUnit): Advanc
 }
 
 export function formatDate(year: number, month?: number, week?: number, unit: TimeUnit = 'month', day?: number): string {
+  assertSafeInteger(year, '年份', 1);
+  if (month !== undefined) assertSafeInteger(month, '月份');
+  if (week !== undefined) assertSafeInteger(week, '周次');
+  if (day !== undefined) assertSafeInteger(day, '日期');
   if (!month) return `第 ${year} 年`;
   if (unit === 'year') return `第 ${year} 年`;
   if (unit === 'quarter') return `第 ${year} 年第 ${Math.ceil(month / 3)} 季`;
