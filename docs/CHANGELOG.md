@@ -37,6 +37,15 @@
 - **范围控制**：本轮未修改生产代码、测试代码、世界卡协议、存档结构，未新增依赖，未发布产品版本或新增版本标签。
 - **验证记录**：文档修订前后 `npm test` 均为 193 项通过；`npm run build` 成功；`git diff --check` 通过。当前进度与后续顺序见 [NEXT.md](../NEXT.md) 和规划文档 v1.5。
 
+## 人物生命周期一致性与组合式人物生成小样（2026-12-18，未发布版本）
+
+- 修复人物生命周期缺陷：`isCharacterDead()` 增加 `age >= lifespan` 判定，寿终时同步将 NPC 气血置 0；`evolveYear()` 在行为提案前排除已故人物，杜绝死亡人物破境回血或散播流言；`engine.applyEffects()` 与 `applyHiddenBranch()` 跳过已故 NPC 的 `npcEffects`，普通行为不再覆盖死亡文本。
+- 扩展代码侧事件参与门槛：修仙 `old-friend`（莫老樵）、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study`（苏晚晴）在对应人物已故/坐化时不再进入候选池，本地手动、看海与模拟 API 共用同一检查；已呈现的 `pending` 回合保持兼容可读。
+- 修正上一轮路线测试在突破失败时丢弃失败状态的问题：现在保留失败消耗的灵力、气血/心性惩罚与已推进的 RNG 状态。
+- 组合式人物生成最小验证：新增 `src/core/character-gen.ts`，以固定 5 次局内随机数按权重与兼容条件组合原型、出身、性格与目标，无合法组合时失败封闭；修仙 `WANDERER_ARCHETYPE` 在 4 位固定涌现 NPC 之后可生成 1 名 `npc_gen_wanderer`，固定人物与前 4 位涌现人物保持不变。
+- 目标与性格驱动行为：`proposeCompanionYearlyAction()` 按目标类别（修炼/经营/探索/寻亲/守山）与特质计算社交、成长、践行、静养权重，并结算差异化属性变化与高好感赠礼；未伪造经济或信息传播系统。
+- 工程验收：`npm test` 223 项通过（新增 `src/p3-character-lifecycle.test.ts` 9 项）；`npm run build` 成功（35 modules）；`git diff --check` 通过。未改存档结构、世界卡 JSON 协议或外部依赖。
+
 ## 组合式世界模拟校准与人物模块化小样（2026-12-18，未发布版本）
 
 - 规划文档升级至 v1.6：将模块化架构、可组合世界、程序化生成、多智能体模拟和涌现式玩法归入既有 P3/P4/C1/C2/H2，不新增阶段编号；架构文档记录五类候选对象与现有代码的映射及未实现边界。

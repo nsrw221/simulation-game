@@ -1,6 +1,9 @@
 import { nextRandom } from '../core/rng.js';
+import {
+  generateCharacterFromArchetype, type CharacterArchetype, type GoalCategory,
+} from '../core/character-gen.js';
 import { isCharacterDead } from '../core/rules.js';
-import type { Character, Scenario, WorldState } from '../core/types.js';
+import type { Character, Scenario, Stats, WorldState } from '../core/types.js';
 import { cultivationEvents } from './cultivation-events.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
@@ -29,7 +32,7 @@ export const INITIAL_COMPANIONS: readonly CompanionTemplate[] = [
   },
 ];
 
-const EMERGENT_NPC_TEMPLATES: readonly CompanionTemplate[] = [
+export const EMERGENT_NPC_TEMPLATES: readonly CompanionTemplate[] = [
   { id: 'npc_liu', name: '柳青禾', age: 19, goal: '在坊市开一间自己的药铺', traits: ['细心', '倔强'], realmIndex: 1, lastAction: '初来乍到，在坊市打听药材行情。' },
   { id: 'npc_zhao', name: '赵铁山', age: 28, goal: '拜入青云宗外门', traits: ['直率', '好武'], realmIndex: 1, lastAction: '在山门外等了半日，仍未见到执事。' },
   { id: 'npc_bai', name: '白芷', age: 22, goal: '寻找失散多年的兄长', traits: ['沉静', '机敏'], realmIndex: 1, lastAction: '一路打听消息，在茶棚歇脚。' },
@@ -37,32 +40,162 @@ const EMERGENT_NPC_TEMPLATES: readonly CompanionTemplate[] = [
 ];
 
 /** 由静态模板创建独立运行时人物，避免局内状态污染模板。 */
-export function makeCompanion(template: CompanionTemplate): Character {
+export function makeCompanion(
+  template: CompanionTemplate,
+  overrides?: Partial<Pick<Character, 'lifespan' | 'stats' | 'lastAction'>>,
+): Character {
   return {
     id: template.id,
     name: template.name,
     age: template.age,
-    lifespan: 130,
+    lifespan: overrides?.lifespan ?? 130,
     realmIndex: template.realmIndex ?? 1,
-    stats: { health: 80, spirit: 40, comprehension: 55, mindset: 50 },
+    stats: { health: 80, spirit: 40, comprehension: 55, mindset: 50, ...overrides?.stats },
     traits: [...template.traits],
     memory: [],
     goal: template.goal,
     affinity: template.affinity ?? 50,
-    lastAction: template.lastAction ?? '与你初识于山道。',
+    lastAction: overrides?.lastAction ?? template.lastAction ?? '与你初识于山道。',
     ...(template.relationships ? { relationships: { ...template.relationships } } : {}),
   };
 }
 
+/** 游历散修原型：固定人物之外的半随机人物小样（代码侧内容，不进入世界卡 JSON）。 */
+export const WANDERER_ARCHETYPE: CharacterArchetype = {
+  id: 'cultivation-wanderer',
+  namePool: ['阿禾', '陈青', '顾舟', '韩山', '林霜', '苏木', '石头', '小满'],
+  ageMin: 18,
+  ageMax: 32,
+  realmIndex: 1,
+  lifespan: 120,
+  baseStats: { health: 75, spirit: 30, comprehension: 50, mindset: 50 },
+  origins: [
+    { module: { id: 'mountain-village', label: '山村出身', statBias: { health: 5, mindset: 3 }, traits: ['朴实'] }, weight: 3 },
+    { module: { id: 'market-family', label: '坊市商户', statBias: { spirit: 5, comprehension: 5 } }, weight: 2 },
+    { module: { id: 'fallen-clan', label: '没落修家', statBias: { comprehension: 8, health: -5 } }, weight: 1 },
+  ],
+  personalities: [
+    { module: { id: 'diligent', trait: '勤恳', goalWeights: { 'sect-ambition': 2, 'herb-shop': 1.5 } }, weight: 3 },
+    { module: { id: 'competitive', trait: '好胜', goalWeights: { 'sect-ambition': 2, 'ancient-secrets': 1.5 } }, weight: 2 },
+    {
+      module: {
+        id: 'free-spirited', trait: '散漫',
+        compatibleGoals: ['herb-shop', 'ancient-secrets', 'reunite-kin'],
+      },
+      weight: 1,
+    },
+  ],
+  goals: [
+    {
+      module: {
+        id: 'sect-ambition', text: '拜入青云宗并在内门考核中站稳脚跟', category: 'cultivation',
+        statBias: { spirit: 10 },
+      },
+      weight: 3,
+    },
+    {
+      module: {
+        id: 'herb-shop', text: '在坊市开一间自己的药铺', category: 'livelihood',
+        statBias: { comprehension: 5, mindset: 5 },
+      },
+      weight: 2,
+    },
+    {
+      module: {
+        id: 'ancient-secrets', text: '寻访散落山间的古修洞府与残篇', category: 'exploration',
+        statBias: { comprehension: 8, spirit: 4 },
+      },
+      weight: 1,
+    },
+    {
+      module: {
+        id: 'reunite-kin', text: '寻找失散多年的兄长', category: 'relationship',
+        statBias: { health: 5, mindset: 5 },
+      },
+      weight: 1,
+    },
+  ],
+};
+
+/** 用确定性种子生成一名游历散修；相同种子与内容版本结果一致。 */
+export function generateCultivationCompanion(
+  id: string,
+  seed: number,
+): { companion: Character; profileId: string; nextRngState: number } {
+  const { profile, nextRngState } = generateCharacterFromArchetype(WANDERER_ARCHETYPE, seed);
+  return {
+    companion: makeCompanion({
+      id, name: profile.name, age: profile.age, goal: profile.goal, traits: profile.traits,
+      realmIndex: profile.realmIndex,
+    }, { lifespan: profile.lifespan, stats: profile.stats, lastAction: '初到青云山下，在茶棚歇脚。' }),
+    profileId: `${profile.archetypeId}:${profile.originId}:${profile.personalityId}:${profile.goalId}`,
+    nextRngState,
+  };
+}
+
+/** 将人物目标归入当前规则支持的五类方向；不改变未识别的作者目标文本。 */
+export function classifyCompanionGoal(goal?: string): GoalCategory {
+  const text = goal ?? '';
+  if (/宗门|内门|外门|修炼|破境|大道|长生/.test(text)) return 'cultivation';
+  if (/药铺|坊市|生意|营生|积攒/.test(text)) return 'livelihood';
+  if (/游记|山川|洞府|遗迹|寻访/.test(text)) return 'exploration';
+  if (/兄长|亲人|旧友|恩人/.test(text)) return 'relationship';
+  return 'guard';
+}
+
+function hasTrait(npc: Character, ...traits: string[]): boolean {
+  return traits.some((trait) => npc.traits.includes(trait));
+}
+
+function giftForGoal(category: GoalCategory, npc: Character, player: Character, year: number) {
+  if (category === 'livelihood') {
+    return {
+      actionText: '从药铺挑了一包滋补药草给你送来。',
+      news: `${npc.name}送来一包配好的药草（气血 +5，心性 +2）。`,
+      memory: `第${year}年：从药铺挑了滋补药草给${player.name}送去。`,
+      playerStats: { health: 5, mindset: 2 },
+    };
+  }
+  if (category === 'exploration') {
+    return {
+      actionText: '把山里采到的一株灵草和笔记给你送来。',
+      news: `${npc.name}送来山里采的灵草与见闻（灵力 +6，悟性 +2）。`,
+      memory: `第${year}年：把山里采的灵草和笔记送给了${player.name}。`,
+      playerStats: { spirit: 6, comprehension: 2 },
+    };
+  }
+  if (category === 'relationship') {
+    return {
+      actionText: '惦记着你的近况，送来干粮和几句宽慰。',
+      news: `${npc.name}送来干粮并宽慰了你一番（气血 +3，心性 +4）。`,
+      memory: `第${year}年：惦记着${player.name}，送来干粮宽慰。`,
+      playerStats: { health: 3, mindset: 4 },
+    };
+  }
+  return {
+    actionText: '得知你的近况，专程送来一匣灵丹。',
+    news: `${npc.name}念及旧谊，赠你一匣灵丹（气血 +8）。`,
+    memory: `第${year}年：念及旧谊，为${player.name}送来灵丹。`,
+    playerStats: { health: 8 },
+  };
+}
+
 export type CompanionYearlyProposal =
-  | { kind: 'gift'; actionText: string; news: string; memory: string }
-  | { kind: 'rumor'; actionText: string; news: string; memory: string }
+  | { kind: 'gift'; actionText: string; news: string; memory: string; playerStats: Partial<Stats>; affinityDelta: number }
+  | { kind: 'rumor'; actionText: string; news: string; memory: string; playerStats: Partial<Stats> }
   | { kind: 'breakthrough'; actionText: string; news: string }
-  | { kind: 'cultivate' | 'distant' | 'travel' | 'meditate'; actionText: string };
+  | {
+      kind: 'cultivate' | 'distant' | 'trade' | 'explore' | 'seek-kin' | 'travel' | 'meditate';
+      actionText: string;
+      npcStats: Partial<Stats>;
+      news?: string;
+      memory?: string;
+    };
 
 /**
- * 最小目标/状态驱动边界：根据人物当前好感、修为与既有随机掷骰形成候选行动提案；
- * 不直接修改状态，由 evolveYear 统一结算。保持原有阈值与随机顺序不变。
+ * 目标与性格驱动的年度行动提案：
+ * 根据人物目标类别、特质、好感与修为计算四类行动的效用权重，再用既有年度掷骰选择；
+ * 不直接修改状态，由 evolveYear 统一结算。
  */
 export function proposeCompanionYearlyAction(
   npc: Character,
@@ -71,14 +204,23 @@ export function proposeCompanionYearlyAction(
   year = 1,
 ): CompanionYearlyProposal {
   const affinity = npc.affinity ?? 50;
-  if (roll < 0.18) {
+  const category = classifyCompanionGoal(npc.goal);
+  const socialWeight = 18 + (hasTrait(npc, '重情', '健谈') ? 8 : 0) + (hasTrait(npc, '孤僻') ? -6 : 0);
+  const growthWeight = Math.max(6,
+    24 + (category === 'cultivation' ? 18 : 0)
+      + (hasTrait(npc, '勤恳', '好胜') ? 8 : 0) + (hasTrait(npc, '懒散') ? -8 : 0));
+  const pursuitWeight = Math.max(6,
+    26 + (category === 'livelihood' || category === 'exploration' || category === 'relationship' ? 16 : 0)
+      + (category === 'guard' ? 6 : 0) + (hasTrait(npc, '细心', '博学') ? 6 : 0)
+      + (hasTrait(npc, '懒散') ? -8 : 0));
+  const restWeight = 24 + (hasTrait(npc, '豁达', '懒散') ? 8 : 0) + (npc.stats.mindset < 40 ? 6 : 0);
+  const total = socialWeight + growthWeight + pursuitWeight + restWeight;
+  const cursor = roll * total;
+
+  if (cursor < socialWeight) {
     if (affinity >= 60) {
-      return {
-        kind: 'gift',
-        actionText: '得知你的近况，专程送来一匣灵丹。',
-        news: `${npc.name}念及旧谊，赠你一匣灵丹（气血 +8）。`,
-        memory: `第${year}年：念及旧谊，为${player.name}送来灵丹。`,
-      };
+      const gift = giftForGoal(category, npc, player, year);
+      return { kind: 'gift', ...gift, affinityDelta: 3 };
     }
     if (affinity <= 30) {
       return {
@@ -86,11 +228,12 @@ export function proposeCompanionYearlyAction(
         actionText: '在坊市散播对你不利的流言。',
         news: `${npc.name}与你交恶，坊间流言令你的心境蒙尘（心性 -6）。`,
         memory: `第${year}年：在坊市散布关于${player.name}的流言。`,
+        playerStats: { mindset: -6 },
       };
     }
-    return { kind: 'distant', actionText: '在山道上远远望见你，驻足片刻便离开了。' };
+    return { kind: 'distant', actionText: '在山道上远远望见你，驻足片刻便离开了。', npcStats: {} };
   }
-  if (roll < 0.45) {
+  if (cursor < socialWeight + growthWeight) {
     if (npc.stats.spirit >= 40 && npc.realmIndex < CULTIVATION_REALMS.length - 1) {
       return {
         kind: 'breakthrough',
@@ -98,10 +241,43 @@ export function proposeCompanionYearlyAction(
         news: `听闻${npc.name}破境成功，宗门上下一片哗然。`,
       };
     }
-    return { kind: 'cultivate', actionText: '在静室中吐纳，灵力缓缓增长。' };
+    return { kind: 'cultivate', actionText: '在静室中吐纳，灵力缓缓增长。', npcStats: { spirit: 12 } };
   }
-  if (roll < 0.75) return { kind: 'travel', actionText: '下了一趟山，在坊市换回些山野见闻。' };
-  return { kind: 'meditate', actionText: '在院中打坐，日子平静。' };
+  if (cursor < socialWeight + growthWeight + pursuitWeight) {
+    if (category === 'livelihood') {
+      return {
+        kind: 'trade', actionText: '在坊市照看药铺，核对新收的药材。',
+        npcStats: { comprehension: 3, mindset: 1 },
+        news: `${npc.name}在坊市照看药铺，分辨药材的眼力又精进了些。`,
+        memory: `第${year}年：在坊市经营药铺，药材眼力有所精进。`,
+      };
+    }
+    if (category === 'exploration') {
+      return {
+        kind: 'explore', actionText: '背着纸笔进山，记录灵物与旧路。',
+        npcStats: { comprehension: 3, spirit: 2 },
+        news: `${npc.name}从山里带回新的见闻，游记又厚了一页。`,
+        memory: `第${year}年：进山记录灵物与旧路，游记添了新页。`,
+      };
+    }
+    if (category === 'relationship') {
+      return {
+        kind: 'seek-kin', actionText: '托下山的人打听兄长的消息。',
+        npcStats: { mindset: 3, comprehension: 1 },
+        news: `${npc.name}托人打听兄长的消息，仍未有回信。`,
+        memory: `第${year}年：托下山的人继续打听兄长的消息。`,
+      };
+    }
+    return { kind: 'travel', actionText: '下了一趟山，在坊市换回些山野见闻。', npcStats: {} };
+  }
+  return { kind: 'meditate', actionText: '在院中打坐，日子平静。', npcStats: { mindset: 1 } };
+}
+
+function applyStatDelta(stats: Stats, delta: Partial<Stats>): void {
+  for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
+    const value = delta[key];
+    if (value) stats[key] = Math.max(0, Math.min(100, stats[key] + value));
+  }
 }
 
 /** 每年结算后演化同行者：应用候选行动提案、更新关系与涌现人物，返回当年动态。 */
@@ -110,6 +286,14 @@ export function evolveYear(state: WorldState): string[] {
   const player = state.characters[state.playerId];
   for (const npc of Object.values(state.characters)) {
     if (npc.id === state.playerId) continue;
+    if (isCharacterDead(npc)) {
+      // 已死亡/坐化人物不再成长或参与年度行为；补齐旧档寿终状态，避免普通文本覆盖后“复活”。
+      if (npc.age >= npc.lifespan) {
+        npc.stats.health = 0;
+        if (!npc.lastAction?.includes('坐化')) npc.lastAction = '寿元已尽，安然坐化。';
+      }
+      continue;
+    }
     npc.age += 1;
     const actedByPlayer = npc.lastActionYear === state.year;
     const updateAction = (text: string) => {
@@ -117,27 +301,26 @@ export function evolveYear(state: WorldState): string[] {
     };
     npc.lastActionYear = state.year;
     npc.affinity = Math.max(0, Math.min(100, (npc.affinity ?? 50)));
-    const { value, nextState } = nextRandom(state.rngState);
-    state.rngState = nextState;
 
     if (npc.age >= npc.lifespan) {
-      if (!npc.lastAction?.includes('坐化')) {
-        npc.lastAction = '寿元已尽，安然坐化。';
-        news.push(`${npc.name}坐化了，你想起与他的最后一面。`);
-        player.stats.mindset = Math.max(0, player.stats.mindset - 4);
-      }
+      npc.stats.health = 0;
+      npc.lastAction = '寿元已尽，安然坐化。';
+      news.push(`${npc.name}坐化了，你想起与他的最后一面。`);
+      player.stats.mindset = Math.max(0, player.stats.mindset - 4);
       continue;
     }
 
+    const { value, nextState } = nextRandom(state.rngState);
+    state.rngState = nextState;
     const proposal = proposeCompanionYearlyAction(npc, player, value, state.year);
     updateAction(proposal.actionText);
     if (proposal.kind === 'gift') {
-      player.stats.health = Math.min(100, player.stats.health + 8);
-      npc.affinity = Math.min(100, (npc.affinity ?? 50) + 3);
+      applyStatDelta(player.stats, proposal.playerStats);
+      npc.affinity = Math.max(0, Math.min(100, (npc.affinity ?? 50) + proposal.affinityDelta));
       npc.memory.push(proposal.memory);
       news.push(proposal.news);
     } else if (proposal.kind === 'rumor') {
-      player.stats.mindset = Math.max(0, player.stats.mindset - 6);
+      applyStatDelta(player.stats, proposal.playerStats);
       npc.memory.push(proposal.memory);
       news.push(proposal.news);
     } else if (proposal.kind === 'breakthrough') {
@@ -146,8 +329,10 @@ export function evolveYear(state: WorldState): string[] {
       npc.stats.spirit = 10;
       npc.stats.health = Math.min(100, npc.stats.health + 10);
       news.push(proposal.news);
-    } else if (proposal.kind === 'cultivate') {
-      npc.stats.spirit = Math.min(100, npc.stats.spirit + 12);
+    } else {
+      applyStatDelta(npc.stats, proposal.npcStats);
+      if ('memory' in proposal && proposal.memory) npc.memory.push(proposal.memory);
+      if ('news' in proposal && proposal.news) news.push(proposal.news);
     }
     // 好感随共同经历缓慢漂移：玩家顺遂则有人亲近，有人嫉妒。
     const currentAffinity = npc.affinity ?? 50;
@@ -181,7 +366,7 @@ export function evolveYear(state: WorldState): string[] {
     }
   }
 
-  // NPC 涌现：每年有一定机会遇到新人物，最多保留 4 位涌现同行者。
+  // NPC 涌现：优先按作者顺序遇到 4 位固定涌现人物；全部出现后，小概率生成组合式游历散修。
   if (Object.keys(state.characters).length < 7) {
     const { value, nextState } = nextRandom(state.rngState);
     state.rngState = nextState;
@@ -199,6 +384,24 @@ export function evolveYear(state: WorldState): string[] {
         state.characters[newcomer.id] = newcomer;
         news.push(`${template.name}出现在你的生活里：${template.goal}。`);
       }
+    }
+  } else if (!state.characters.npc_gen_wanderer
+    && Object.values(state.characters).filter((c) => c.id !== state.playerId && !isCharacterDead(c)).length < 7) {
+    const { value, nextState } = nextRandom(state.rngState);
+    state.rngState = nextState;
+    if (value < 0.2) {
+      const generated = generateCultivationCompanion('npc_gen_wanderer', state.rngState);
+      state.rngState = generated.nextRngState;
+      const newcomer = generated.companion;
+      newcomer.lastActionYear = state.year;
+      newcomer.relationships = {};
+      for (const other of Object.values(state.characters)) {
+        if (other.id === state.playerId || other.id === newcomer.id || isCharacterDead(other)) continue;
+        newcomer.relationships[other.id] = 50;
+        other.relationships = { ...(other.relationships ?? {}), [newcomer.id]: 50 };
+      }
+      state.characters[newcomer.id] = newcomer;
+      news.push(`${newcomer.name}出现在你的生活里：${newcomer.goal}。`);
     }
   }
   return news;
@@ -282,9 +485,17 @@ export const cultivationScenario: Scenario = {
     },
   ],
   canPresentEvent(state, eventId) {
-    if (eventId !== 'inheritance-study') return true;
-    const su = state.characters.npc_su;
-    return Boolean(su && !isCharacterDead(su));
+    const requiredNpc: Record<string, string> = {
+      'old-friend': 'npc_mo',
+      'rival-duel': 'npc_su',
+      'cave-return': 'npc_su',
+      'inheritance-study': 'npc_su',
+      'sect-exam': 'npc_su',
+    };
+    const npcId = requiredNpc[eventId];
+    if (!npcId) return true;
+    const npc = state.characters[npcId];
+    return Boolean(npc && !isCharacterDead(npc));
   },
   createInitialState(mode, seed) {
     const companions = Object.fromEntries(INITIAL_COMPANIONS.map((template) => [template.id, makeCompanion(template)]));

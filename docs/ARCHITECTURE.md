@@ -57,7 +57,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 - NPC 演化、自动突破和年度成长只在跨年时发生；局内事件、隐藏分支和结局判定仍每次行动检查。
 - 旧存档缺少 `month` / `week` / `timeUnit` 时按 1 月、第 1 周、月推进兼容。
 - 同行者之间有 `relationships` 关系值（0–100），每年在跨年演化中缓慢变化，达到阈值会产生关系动态；每年还有概率涌现新的同行者并被写入人物列表。当前只有修仙世界实现 `evolveYear`，普通世界卡 NPC 为静态数据。
-- 人物存活统一由 `isCharacterDead()`（`rules.ts`）判定（气血归零或 `lastAction` 含“坐化”），供事件参与门槛、自由行动与界面复用。
+- 人物存活统一由 `isCharacterDead()`（`rules.ts`）判定（气血归零、`age >= lifespan` 或 `lastAction` 含“坐化”），供事件参与门槛、自由行动、NPC 效果结算与界面复用；寿终时同步将 NPC 气血置 0，已故人物不再参与年度成长或覆盖死亡状态。
 
 ### 组合式模块化校准（v1.6）
 
@@ -71,9 +71,15 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 | 世界卡 | `WorldModule`（`schemaVersion: 2`）、`world-schema`、`compileWorldModule`、`worldSnapshot` | 继续只接受纯 JSON；不允许脚本；`dependencies` 仍只做世界 ID 存在性检查 |
 | 世界实例 | `WorldState`（`characters`、`flags`、`society`、`timeline`、`log`、`rngState`、`pending`） | 人物运行时状态与静态模板隔离；尚无结构化因果父节点或事件实例对象 |
 
-- **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。
+- **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地手动/看海与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。修仙已对 `old-friend`（莫老樵）、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study`（苏晚晴）启用该门槛；`inner-demon` 属回忆，`sect-invite` 为避免锁死宗门主线而保留。
 - **苏晚晴共享传承小样**：`ancient-cave:seal` → `cave-return:share`（`shared-inheritance`）→ `inheritance-study`（青灯拆篇，要求 `npc_su` 存活且可参与）。互校/分篇研读写入链记录 `inheritance-studied` 并增加好感，独留总纲则降低好感并写入 NPC 记忆；独享 `inheritance` 与雷劫路线不变。
 - **信息、知识与记忆边界（未实现）**：当前只有玩家记忆、NPC 记忆和 flags；尚无人物已知事实/错误认知/传闻传播模型。“外门风声”类后续必须先有真实信息来源，“分道或同契”类契约需先验证关系模型，均不在本轮实现。
+
+### 人物生命周期、组合生成与目标行为（v1.7）
+
+- **生命周期一致性**：`evolveYear()` 在年度行为前排除已故人物；自然寿终将 `health` 置 0，覆盖普通文本也不会复活。`engine.applyEffects()` 与 `applyHiddenBranch()` 跳过已故 NPC 的 `npcEffects`。已呈现给玩家的 `pending` 回合仍是权威事实来源，保证旧档可读；新回合在结算后的最新状态上检查参与资格。
+- **组合式人物生成（代码侧小样）**：`src/core/character-gen.ts` 的 `generateCharacterFromArchetype()` 以固定 5 次局内随机抽取组合原型、出身、性格与目标，按权重与兼容条件过滤，无合法组合时失败封闭。修仙 `WANDERER_ARCHETYPE`（3 种出身、3 种性格、4 类目标）在 4 位固定涌现 NPC 全部出现后，以小概率补充 1 名 `npc_gen_wanderer`；固定人物与前 4 位涌现人物的顺序、属性保持不变。这不是完整程序化世界或通用人物编辑器。
+- **目标与性格驱动行为**：`proposeCompanionYearlyAction()` 用 `classifyCompanionGoal()` 将目标归入修炼/经营/探索/寻亲/守山五类，结合特质（如重情、好胜、细心、懒散、豁达）计算社交、成长、践行、静养四类行动权重，再由年度掷骰选择并结算真实属性变化（如经营药铺提升悟性/心性、山中探索提升悟性/灵力、高好感时按目标赠送不同补给）。当前仍无独立经济或资源系统。
 
 ## 跨局奖励与 runId
 

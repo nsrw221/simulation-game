@@ -1,4 +1,4 @@
-import { clampStat } from './rules.js';
+import { clampStat, isCharacterDead } from './rules.js';
 import { getSociety } from './society.js';
 import type {
   Choice, ChoiceEffect, ChoiceRequirement, HiddenBranch, Scenario, Stats, WorldRules, WorldState,
@@ -126,7 +126,7 @@ export function applyHiddenBranch(state: WorldState, branch: HiddenBranch, scena
   if (branch.reward.lifespan) player.lifespan = Math.max(1, player.lifespan + branch.reward.lifespan);
   for (const npcEffect of branch.reward.npcEffects ?? []) {
     const npc = state.characters[npcEffect.npcId];
-    if (!npc || npc.id === player.id) continue;
+    if (!npc || npc.id === player.id || isCharacterDead(npc)) continue;
     if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
       npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
     }

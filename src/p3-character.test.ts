@@ -50,9 +50,9 @@ async function playSharedRoute(seed: number, studyChoice: 'cross-check' | 'split
       && state.characters.player.stats.spirit >= 30
       && state.characters.player.stats.health > 20) {
       const result = attemptBreakthrough(state, scenario);
-      if (!result.success) break;
       state = result.state;
-      route.push(`breakthrough:${state.characters.player.realmIndex}`);
+      route.push(`breakthrough:${state.characters.player.realmIndex}:${result.success ? 'success' : 'failure'}`);
+      if (!result.success) break;
     }
     const { presentation, nextRngState } = await driver.presentTurn(state, scenario);
     const eventId = presentation.eventId ?? '';
@@ -107,7 +107,7 @@ test('[CONTRACT] companion yearly proposals separate decision from settlement', 
   const breakthrough = proposeCompanionYearlyAction({ ...su, stats: { ...su.stats, spirit: 45 }, realmIndex: 1 }, player, 0.3);
   assert.equal(breakthrough.kind, 'breakthrough');
   assert.equal(proposeCompanionYearlyAction({ ...su, stats: { ...su.stats, spirit: 10 } }, player, 0.3).kind, 'cultivate');
-  assert.equal(proposeCompanionYearlyAction(su, player, 0.5).kind, 'travel');
+  assert.equal(proposeCompanionYearlyAction(su, player, 0.7).kind, 'travel');
   assert.equal(proposeCompanionYearlyAction(su, player, 0.9).kind, 'meditate');
   // 提案函数不得修改传入人物状态
   assert.equal(su.realmIndex, 1);
@@ -155,8 +155,8 @@ test('[CONTRACT] solo inheritance never offers the shared-inheritance follow-up'
       && state.characters.player.stats.spirit >= 30
       && state.characters.player.stats.health > 25) {
       const result = attemptBreakthrough(state, scenario);
-      if (!result.success) break;
       state = result.state;
+      if (!result.success) break;
     }
     const { presentation, nextRngState } = await driver.presentTurn(state, scenario);
     const eventId = presentation.eventId ?? '';

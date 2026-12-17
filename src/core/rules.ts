@@ -5,9 +5,11 @@ export function clampStat(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-/** 统一的同行者/人物存活判定：气血归零或寿尽坐化均不可再参与事件与交互。 */
-export function isCharacterDead(character: Pick<Character, 'stats' | 'lastAction'>): boolean {
-  return character.stats.health <= 0 || (character.lastAction ?? '').includes('坐化');
+/** 统一的同行者/人物存活判定：气血归零、年龄达到寿元或寿尽坐化均不可再参与事件与交互。 */
+export function isCharacterDead(character: Pick<Character, 'stats' | 'lastAction' | 'age' | 'lifespan'>): boolean {
+  return character.stats.health <= 0
+    || character.age >= character.lifespan
+    || (character.lastAction ?? '').includes('坐化');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

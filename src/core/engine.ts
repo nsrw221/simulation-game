@@ -1,6 +1,6 @@
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
-import { clampStat } from './rules.js';
+import { clampStat, isCharacterDead } from './rules.js';
 import { applySocialImpact } from './society.js';
 import {
   formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
@@ -67,7 +67,7 @@ function applyEffects(state: WorldState, effect: ChoiceEffect, scenario: Scenari
   if (effect.addMemory) player.memory.push(`${dateLabel(state)}：${effect.addMemory}`);
   for (const npcEffect of effect.npcEffects ?? []) {
     const npc = state.characters[npcEffect.npcId];
-    if (!npc || npc.id === player.id) continue;
+    if (!npc || npc.id === player.id || isCharacterDead(npc)) continue;
     if (typeof npcEffect.affinity === 'number' && Number.isFinite(npcEffect.affinity)) {
       npc.affinity = Math.max(0, Math.min(100, Math.round((npc.affinity ?? 50) + npcEffect.affinity)));
     }
