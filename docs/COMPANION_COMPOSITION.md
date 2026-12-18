@@ -171,7 +171,7 @@ interface CompanionSceneContent {
 ## 7. 标题防重
 
 - 有场景时标题固定为：`同道求助 · ${npc.name} · ${scene.label}`。无场景或 `label` 缺失时保持旧标题，不补随机后缀。
-- `eventId` 永远是 `companion-request`，15 个场景不拆成新事件 ID。现有 `dynamicEventWeight`（按 `eventId` 计数）和最近 3 回合按 `eventId`/标题排除的规则不改；标题多样**不能成为绕过冷却的新事件身份**。
+- `eventId` 永远是 `companion-request`，15 个场景不拆成新事件 ID。现有 `dynamicEventWeight`（按 `eventId` 计数）和按最近 3、2、1 条历史逐步放宽排除（比较原型 ID 或原型标题，均无候选则插入间奏）的规则不改；标题多样**不能成为绕过冷却的新事件身份**。
 - 15 个 `label` 必须在标准化后唯一，避免不同键产生同一完整标题；此外标题不得与静态 `scenario.eventPool` 的任何标题相同（当前固定前缀已基本保证，用测试兜底）。
 - 同一个人物同一情景在冷却结束后再次出现时标题可重复；本次不要求引入通用标题去重表或永久唯一标题。动态权重、最近近因排除和后续更多内容才是长局重复控制手段。
 - `timeline.title` 只是展示字段，不承担新规则判定。当前 `p3-event-composition.test.ts` 有一条旧标题精确断言；未来接入场景后，新事件的断言应改为新格式，**旧 pending 的精确标题断言不得改**。
@@ -214,14 +214,14 @@ interface CompanionSceneContent {
 
 - **技术覆盖**：15 键都要有内容、单元构造状态都能解析、展示合法。
 - **自动自然覆盖**：按现有看海基线，只需保证已出现的 9 个键（合计 62 次事件）切到新标题且不回归；新增的 `exploration`/`relationship` 六个键先在手动/构造路线验证，自动未出现不判为内容缺陷。
-- **不可达边界**：莫老樵一旦死亡，`guard` 在自动看海及所有后续游戏里没有替代承载者；组合散修永远不会 `guard`。若内容计划把 `guard` 做成可由多个人物承担的通用大类，那需要先改人物生成，而不是在 15 个键里假装可达。
+- **不可达边界**：按现有内置模板，莫老樵死亡后该局没有新的守山模板。分类函数将空白或未识别目标也归为 `guard`，因此通用正文不可假定固定外貌或身份；组合散修永远不会 `guard`。若内容计划把 `guard` 做成可由多个人物承担的通用大类，那需要先改人物生成，而不是在 15 个键里假装可达。
 
 ## 9. 旧 pending、旧卡与 API 边界
 
 ### 9.1 旧 pending 冻结（最高优先级兼容）
 
 - `LocalDriver.presentTurn` 在 `state.pending` 存在时原样返回（`local-driver.ts:77`）；`pending` 已保存标题、正文和选项。读档、刷新、看海恢复都不能重新查内容模块或重新组合。
-- 标题、正文、选项文案、选中 ID 和效果都按存档里的冻结值结算；当前规则变化不能让旧待选添加/删除选项。旧 3 选项请求即使当前满足共享传承门槛，也不能新增 `use-shared-inheritance`；反过来，旧待选已含该选项但当前灵力不足或 NPC 已故，也必须能按 ID 结算（现有回归已覆盖）。
+- 标题、正文、选项文案、选中 ID 和效果都按存档里的冻结值结算；当前规则变化不能让旧待选添加/删除选项。旧 3 选项请求即使当前满足共享传承门槛，也不能新增 `use-shared-inheritance`；反过来，旧待选已含该选项但当前灵力不足，也必须能按 ID 结算。已故参与者的旧待选应单独构造回归，区分冻结选择与已故人物的效果处理。
 - 本设计不要求给 `TurnPresentation` 加 `sceneKey` 等必填字段；旧档没有这些字段仍要可读。若未来确需内部元数据，只能作为可选、非展示、非结算依据的字段，不能改变冻结语义。
 - 世界状态版本、存档协议不变；角色、事件标题、选择 ID 的不变量保证旧档按原 ID 查询。
 - 现有固定种子/旧组合 pending 回归（`src/pending-composition-regression.test.ts` 及 `src/p3-event-composition.test.ts` 的旧 pending 部分）必须继续保持通过。
@@ -266,7 +266,7 @@ const variant = requestVariant(category);
 const experienceText = COMPANION_EXPERIENCE_TEXT['use-shared-inheritance'];
 
 // 显示字段只替换内容稿的【姓名】；【玩家】留在既有代码生成的效果记忆里
-const render = (template: string) => template.replaceAll('【姓名】', npc.name);
+const render = (template: string) => template.replaceAll('【姓名】', () => npc.name);
 
 const situation: EventSituation = {
   archetypeId: event.id,
@@ -287,10 +287,11 @@ const baseSource: ChoiceSource = {
 // experienceSource 与 isSharedInheritanceRequest 完全沿用现有实现
 
 // 先决定规则选项（含 experience 追加），再按 ID 覆盖显示文案
+const baseTexts: Readonly<Record<string, CompanionChoiceText | undefined>> = scene?.choiceText ?? {};
 const choices = composeChoices(situation, [baseSource, experienceSource]).map((choice) => {
   const text = choice.id === 'use-shared-inheritance'
     ? experienceText
-    : scene?.choiceText?.[choice.id];
+    : baseTexts[choice.id];
   return {
     ...choice,
     label: text?.label ? render(text.label) : choice.label,
@@ -299,7 +300,7 @@ const choices = composeChoices(situation, [baseSource, experienceSource]).map((c
   };
 });
 
-const baseNarration = scene
+const baseNarration = scene?.narration?.trim()
   ? render(scene.narration)
   : variant.narration(npc, player);
 const shared = isSharedInheritanceRequest(situation);
@@ -308,7 +309,7 @@ const SHARED_INHERITANCE_LEAD =
   '你忽然想起，洞府里那卷古修手书你们各抄了一份；眼前卡住的关口，正合手书里的旧注。';
 const narration = shared ? `${baseNarration}${SHARED_INHERITANCE_LEAD}` : baseNarration;
 
-const title = scene?.label
+const title = scene?.label?.trim()
   ? `同道求助 · ${npc.name} · ${scene.label}`
   : `同道求助 · ${npc.name}`;
 ```
