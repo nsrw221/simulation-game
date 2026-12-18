@@ -6,7 +6,7 @@ import { attributeLabel, scenarioAttributes } from './attributes.js';
 import { buildWorldPrompt } from './world-module.js';
 import { checkRequirement, constraintPrompt } from './world-rules.js';
 import type {
-  ActionIntent, ActionResolution, AutoTurnResult, Scenario, Stats, TurnPresentation, WorldState,
+  ActionIntent, ActionResolution, AutoTurnResult, ChoiceEffect, Scenario, Stats, TurnPresentation, WorldState,
 } from './types.js';
 
 export interface ApiDriverConfig {
@@ -123,6 +123,7 @@ export function parseAutoPayload(text: string): AutoTurnResult {
 
 const EVENT_GATE_ERROR = 'AI 返回了未满足本地触发条件的事件';
 const LOCAL_STATE_ERROR = 'AI 原创剧情试图改写本地剧情状态';
+const LOCAL_EXCLUSIVE_ERROR = 'AI 原创剧情包含本地专属行动';
 const DEFAULT_NARRATIVE_GUIDE = '默认叙事：像呈现一个正在运行的世界，不像写一篇必须精彩的小说。根据人物身份、利益、目标和已知信息写合理的行为与对话，以事实和因果推进，允许平淡、直接、琐碎和不完整的表达。避免修辞堆砌、刻意象征、机械制造悬念、每个事件都追求高潮、模板化对白和无实际价值的环境描写；不得替玩家决定感受或尚未选择的行为。';
 
 export interface NarrativeEnhancementFacts {
@@ -178,6 +179,10 @@ function addRequirementFlags(requirement: Scenario['eventPool'][number]['require
 function addEffectFlags(effect: Scenario['eventPool'][number]['choices'][number]['effect'], flags: Set<string>): void {
   if (effect.setFlag) flags.add(effect.setFlag);
   for (const flag of effect.setFlags ?? []) flags.add(flag);
+}
+
+function apiEffectAllowed(state: WorldState, scenario: Scenario, effect: ChoiceEffect): boolean {
+  return scenario.canAcceptApiEffect?.(state, effect) ?? true;
 }
 
 /** API 原创剧情可以叙事，但不能替本地事件图写入剧情标记或推进成长阶段。 */
@@ -311,6 +316,7 @@ export class ApiDriver implements ModeDriver {
     if (this.config.fallbackToLocal === false) throw error;
     if (error instanceof Error && error.message === EVENT_GATE_ERROR) return '事件未满足本地触发条件';
     if (error instanceof Error && error.message === LOCAL_STATE_ERROR) return LOCAL_STATE_ERROR;
+    if (error instanceof Error && error.message === LOCAL_EXCLUSIVE_ERROR) return LOCAL_EXCLUSIVE_ERROR;
     if (error instanceof Error && /^HTTP \d{3}/.test(error.message)) return error.message;
     if (error instanceof Error && error.name === 'TimeoutError') return '请求超时';
     return '请检查网络、设置或返回格式';
@@ -428,6 +434,9 @@ export class ApiDriver implements ModeDriver {
         originalApiEffectTouchesLocalState(state, scenario, choice.effect))) {
         throw new Error(LOCAL_STATE_ERROR);
       }
+      if (scene.choices.some((choice) => !apiEffectAllowed(state, scenario, choice.effect))) {
+        throw new Error(LOCAL_EXCLUSIVE_ERROR);
+      }
       return { presentation: { ...scene, source: 'api' as const }, nextRngState: state.rngState };
     } catch (error) {
       const reason = this.checkFallback(error, options?.signal);
@@ -457,6 +466,9 @@ export class ApiDriver implements ModeDriver {
       }
       if (originalApiEffectTouchesLocalState(state, scenario, result.effect)) {
         throw new Error(LOCAL_STATE_ERROR);
+      }
+      if (!apiEffectAllowed(state, scenario, result.effect)) {
+        throw new Error(LOCAL_EXCLUSIVE_ERROR);
       }
       return { result, nextRngState: state.rngState };
     } catch (error) {

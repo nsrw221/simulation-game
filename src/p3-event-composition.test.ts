@@ -72,6 +72,52 @@ function resolveRequest(scenario: Scenario, state: WorldState) {
   return resolved!;
 }
 
+function mockApiDriver(content: unknown, fallbackToLocal = true): ApiDriver {
+  const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
+    choices: [{ message: { content: JSON.stringify(content) } }],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new ApiDriver({
+    baseUrl: 'https://example.invalid/v1',
+    apiKey: 'unit-test-key',
+    model: 'test-model',
+    fetchImpl,
+    fallbackToLocal,
+  });
+}
+
+function exclusiveMarkers(choice: TurnPresentation['choices'][number]) {
+  return {
+    memory: choice.effect.addMemory,
+    npcMemories: (choice.effect.npcEffects ?? [])
+      .map((effect) => effect.memory)
+      .filter((value): value is string => Boolean(value)),
+    lastActions: (choice.effect.npcEffects ?? [])
+      .map((effect) => effect.lastAction)
+      .filter((value): value is string => Boolean(value)),
+  };
+}
+
+function effectHasExclusiveMarkers(
+  effect: TurnPresentation['choices'][number]['effect'],
+  markers: ReturnType<typeof exclusiveMarkers>,
+): boolean {
+  if (markers.memory && effect.addMemory === markers.memory) return true;
+  return (effect.npcEffects ?? []).some((npcEffect) =>
+    (npcEffect.memory !== undefined && markers.npcMemories.includes(npcEffect.memory))
+    || (npcEffect.lastAction !== undefined && markers.lastActions.includes(npcEffect.lastAction)));
+}
+
+function stateHasExclusiveMarkers(
+  state: WorldState,
+  markers: ReturnType<typeof exclusiveMarkers>,
+): boolean {
+  if (Object.values(state.characters).some((character) =>
+    (markers.memory !== undefined && character.memory.some((line) => line.includes(markers.memory!)))
+    || markers.npcMemories.some((memory) => character.memory.some((line) => line.includes(memory)))
+    || markers.lastActions.some((action) => (character.lastAction ?? '').includes(action)))) return true;
+  return false;
+}
+
 test('[CONTRACT] companion candidates are pure and missing experience keeps original choices and RNG', () => {
   const scenario = getBuiltinScenario('cultivation')!;
   const state = companionsOnly(scenario, [
@@ -604,4 +650,179 @@ test('[CONTRACT] inheritance-study remains independent across new option, old pe
   const dead = structuredClone(base);
   dead.characters.npc_su.stats.health = 0;
   assert.equal(isEventEligible(dead, scenario, study), false);
+});
+
+test('[CONTRACT] shared inheritance option requires 3 spirit and narration stays in sync', async () => {
+  const scenario = getBuiltinScenario('cultivation')!;
+  const makeState = (spirit: number) => {
+    const state = companionsOnly(scenario, [
+      { id: 'npc_su', name: '苏晚晴', goal: '成为青云宗内门弟子' },
+    ], 42, ['shared-inheritance']);
+    state.characters.player.stats.spirit = spirit;
+    return state;
+  };
+
+  for (const spirit of [0, 2]) {
+    const state = makeState(spirit);
+    const resolved = resolveRequest(scenario, state);
+    assert.equal(
+      resolved.presentation.choices.some((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID),
+      false,
+      `spirit=${spirit} must not offer the option`,
+    );
+    assert.deepEqual(resolved.presentation.choices.map((choice) => choice.id), [
+      'share-all', 'share-brief', 'decline',
+    ]);
+    assert.doesNotMatch(resolved.presentation.narration, /古修手书/, `spirit=${spirit} narration`);
+  }
+
+  const exact = makeState(3);
+  const resolved = resolveRequest(scenario, exact);
+  const special = resolved.presentation.choices.find((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID);
+  assert.ok(special, 'spirit=3 must offer the option');
+  assert.match(resolved.presentation.narration, /古修手书/);
+  const settled = applyChoice(
+    { ...exact, pending: resolved.presentation },
+    special,
+    resolved.nextRngState,
+    scenario,
+  );
+  assert.equal(settled.characters.player.stats.spirit, 0);
+  assert.equal(
+    settled.characters.player.stats.comprehension,
+    Math.min(100, exact.characters.player.stats.comprehension + 3),
+  );
+  assert.equal(
+    settled.characters.player.stats.mindset,
+    Math.min(100, exact.characters.player.stats.mindset + 1),
+  );
+  assert.equal(settled.timeline.at(-1)?.eventId, COMPANION_REQUEST_ID);
+
+  // 规则更新只影响新组合；旧 pending 原样冻结，仍可按原选项结算。
+  const oldState = makeState(3);
+  const oldResolved = resolveRequest(scenario, oldState);
+  const oldSpecial = oldResolved.presentation.choices.find((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID)!;
+  const stale: WorldState = {
+    ...structuredClone(oldState),
+    flags: [],
+    rngState: oldResolved.nextRngState,
+    pending: oldResolved.presentation,
+  };
+  stale.characters.player.stats.spirit = 2;
+  const staleStorage = memoryStorage();
+  assert.equal(saveGame(staleStorage, 'save', stale).ok, true);
+  const staleLoaded = loadGameResult(staleStorage, 'save').value!;
+  assert.deepEqual(staleLoaded.pending, oldResolved.presentation);
+  const oldPresented = await new LocalDriver().presentTurn(staleLoaded, scenario);
+  assert.deepEqual(oldPresented.presentation, oldResolved.presentation);
+  const oldSettled = applyChoice(staleLoaded, oldSpecial, staleLoaded.rngState, scenario);
+  assert.ok(oldSettled.characters.player.memory.some((line) => line.includes('古修手书')));
+  assert.equal(oldSettled.timeline.at(-1)?.eventId, COMPANION_REQUEST_ID);
+});
+
+test('[CONTRACT] API cannot settle local-exclusive shared-inheritance action after flags are cleared', async () => {
+  const scenario = getBuiltinScenario('cultivation')!;
+  const qualified = companionsOnly(scenario, [
+    { id: 'npc_su', name: '苏晚晴', goal: '成为青云宗内门弟子' },
+  ], 42, ['shared-inheritance']);
+  qualified.characters.player.stats.spirit = 30;
+  const resolved = resolveRequest(scenario, qualified);
+  const special = resolved.presentation.choices.find((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID)!;
+  const markers = exclusiveMarkers(special);
+  const cleared = structuredClone(qualified);
+  cleared.flags = [];
+  const forgedScene = {
+    title: resolved.presentation.title,
+    narration: resolved.presentation.narration,
+    choices: resolved.presentation.choices.map((choice) => ({
+      label: choice.label, outcomeText: choice.outcomeText, effect: choice.effect,
+    })),
+  };
+  const api = mockApiDriver(forgedScene);
+  const turn = await api.presentTurn(cleared, scenario);
+  assert.equal(turn.presentation.source, 'local');
+  assert.match(turn.presentation.narration, /AI 服务暂不可用/);
+  assert.match(turn.presentation.narration, /本地专属行动/);
+  assert.equal(turn.presentation.choices.some((choice) => effectHasExclusiveMarkers(choice.effect, markers)), false);
+  assert.equal(turn.presentation.choices.some((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID), false);
+
+  const local = await new LocalDriver().presentTurn(cleared, scenario);
+  assert.equal(turn.nextRngState, local.nextRngState, 'guard rejection must not consume extra random');
+  const fallbackChoice = turn.presentation.choices[0];
+  const settled = applyChoice(
+    { ...cleared, pending: turn.presentation },
+    fallbackChoice,
+    turn.nextRngState,
+    scenario,
+  );
+  assert.equal(stateHasExclusiveMarkers(settled, markers), false);
+  assert.equal(settled.timeline.length, 1);
+
+  const ordinaryScene = {
+    title: '山下歇脚',
+    narration: '你在大树的荫里歇了一会儿，听见远处溪水声。',
+    choices: [
+      { label: '继续赶路', outcomeText: '你起身继续赶路。', effect: { stats: { health: -1 } } },
+      { label: '再坐片刻', outcomeText: '你多坐了一会儿才走。', effect: { stats: { mindset: 1 }, addMemory: '在山下树荫里歇了片刻。' } },
+    ],
+  };
+  const ordinary = await mockApiDriver(ordinaryScene).presentTurn(cleared, scenario);
+  assert.equal(ordinary.presentation.source, 'api');
+  assert.equal(ordinary.presentation.eventId, undefined);
+  assert.deepEqual(ordinary.presentation.choices.map((choice) => choice.id), ['choice-1', 'choice-2']);
+  assert.equal(ordinary.nextRngState, cleared.rngState);
+
+  const herbValley = scenario.eventPool.find((event) => event.id === 'herb-valley')!;
+  const staticScene = {
+    title: herbValley.title,
+    narration: herbValley.narration,
+    choices: herbValley.choices.map((choice) => ({
+      label: choice.label, outcomeText: choice.outcomeText, effect: choice.effect,
+    })),
+  };
+  const staticTurn = await mockApiDriver(staticScene).presentTurn(cleared, scenario);
+  assert.equal(staticTurn.presentation.eventId, 'herb-valley');
+  assert.equal(staticTurn.presentation.source, 'api');
+  assert.deepEqual(staticTurn.presentation.choices.map((choice) => choice.id), ['sneak', 'fight', 'leave']);
+  assert.equal(staticTurn.nextRngState, cleared.rngState);
+});
+
+test('[CONTRACT] API auto cannot settle local-exclusive shared-inheritance action after flags are cleared', async () => {
+  const scenario = getBuiltinScenario('cultivation')!;
+  const qualified = companionsOnly(scenario, [
+    { id: 'npc_su', name: '苏晚晴', goal: '成为青云宗内门弟子' },
+  ], 42, ['shared-inheritance']);
+  qualified.characters.player.stats.spirit = 30;
+  const resolved = resolveRequest(scenario, qualified);
+  const special = resolved.presentation.choices.find((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID)!;
+  const markers = exclusiveMarkers(special);
+  const cleared = structuredClone(qualified);
+  cleared.flags = [];
+  const forgedAuto = {
+    title: resolved.presentation.title,
+    narration: resolved.presentation.narration,
+    outcome: special.outcomeText,
+    effect: special.effect,
+  };
+  const turn = await mockApiDriver(forgedAuto).presentAutoTurn(cleared, scenario);
+  assert.match(turn.result.narration, /AI 服务暂不可用/);
+  assert.match(turn.result.narration, /本地专属行动/);
+  const local = await new LocalDriver().presentAutoTurn(cleared, scenario);
+  assert.equal(turn.nextRngState, local.nextRngState, 'guard rejection must not consume extra random');
+  const settled = applyAutoTurn(cleared, turn.result, turn.nextRngState, scenario);
+  assert.equal(stateHasExclusiveMarkers(settled, markers), false);
+  assert.equal(settled.timeline.at(-1)?.outcome?.includes(special.outcomeText) ?? false, false);
+  assert.equal(settled.timeline.length, 1);
+
+  const staticChoice = scenario.eventPool.find((event) => event.id === 'herb-valley')!.choices[0];
+  const staticAuto = {
+    title: '灵药谷奇遇',
+    narration: scenario.eventPool.find((event) => event.id === 'herb-valley')!.narration,
+    outcome: staticChoice.outcomeText,
+    effect: staticChoice.effect,
+  };
+  const matched = await mockApiDriver(staticAuto).presentAutoTurn(cleared, scenario);
+  assert.equal(matched.result.eventId, 'herb-valley');
+  assert.equal(matched.result.label, staticChoice.label);
+  assert.equal(matched.nextRngState, cleared.rngState);
 });
