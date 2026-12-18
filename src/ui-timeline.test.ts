@@ -234,3 +234,90 @@ test('[CONTRACT] reviewing history freezes the rendered window and offers return
     dom.window.close();
   }
 });
+
+test('[CONTRACT] reaching the bottom without unread entries resumes following on the next advance', async () => {
+  const { dom, win, root, storage } = setupDom();
+  const scrollHeight = Object.getOwnPropertyDescriptor(win.Element.prototype, 'scrollHeight')!;
+  const clientHeight = Object.getOwnPropertyDescriptor(win.Element.prototype, 'clientHeight')!;
+  try {
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const state = autoStateWithHistory(45);
+    assert.equal(saveGame(storage, 'simulation-game:save:v1', state).ok, true);
+    mountApp(root);
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+
+    root.querySelector<HTMLButtonElement>('[data-action="load-earlier"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-action="load-earlier"]')!.click();
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, 45);
+    assert.equal(root.querySelector('[data-action="load-earlier"]'), null);
+
+    const scrollEl = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    scrollEl.scrollTop = 600;
+    scrollEl.dispatchEvent(new win.Event('scroll'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')?.hidden, true);
+
+    root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')!.click();
+    await waitFor(() => loadGameResult(storage, 'simulation-game:save:v1').value?.timeline.length === 46);
+    const newestTitle = loadGameResult(storage, 'simulation-game:save:v1').value!.timeline.at(-1)!.title;
+    await waitFor(() => root.querySelector('.timeline-scroll .tl-item.current .tl-title')?.textContent === newestTitle);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')?.hidden, true);
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 1000);
+  } finally {
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', scrollHeight);
+    Object.defineProperty(win.Element.prototype, 'clientHeight', clientHeight);
+    dom.window.close();
+  }
+});
+
+test('[CONTRACT] unread entries keep the review window frozen even after scrolling to the bottom', async () => {
+  const { dom, win, root, storage } = setupDom();
+  const scrollHeight = Object.getOwnPropertyDescriptor(win.Element.prototype, 'scrollHeight')!;
+  const clientHeight = Object.getOwnPropertyDescriptor(win.Element.prototype, 'clientHeight')!;
+  try {
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const state = autoStateWithHistory(30);
+    assert.equal(saveGame(storage, 'simulation-game:save:v1', state).ok, true);
+    mountApp(root);
+
+    const scrollEl = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    scrollEl.scrollTop = 100;
+    scrollEl.dispatchEvent(new win.Event('scroll'));
+    root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')!.click();
+    await waitFor(() => {
+      const button = root.querySelector<HTMLButtonElement>('[data-action="return-latest"]');
+      return Boolean(button && !button.hidden && /\+1/.test(button.textContent ?? ''));
+    });
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+
+    const frozenScrollEl = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    frozenScrollEl.scrollTop = 600;
+    frozenScrollEl.dispatchEvent(new win.Event('scroll'));
+    assert.match(
+      root.querySelector('[data-action="return-latest"]')?.textContent ?? '',
+      /返回最新（\+1）/,
+    );
+
+    root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')!.click();
+    await waitFor(() => loadGameResult(storage, 'simulation-game:save:v1').value?.timeline.length === 32);
+    await waitFor(() => /返回最新（\+2）/.test(
+      root.querySelector('[data-action="return-latest"]')?.textContent ?? '',
+    ));
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+    assert.equal(root.querySelector('.timeline-scroll .tl-item.current'), null);
+
+    root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')!.click();
+    const newestTitle = loadGameResult(storage, 'simulation-game:save:v1').value!.timeline.at(-1)!.title;
+    await waitFor(() => root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')?.hidden === true);
+    await waitFor(() => root.querySelector('.timeline-scroll .tl-item.current .tl-title')?.textContent === newestTitle);
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 1000);
+    assert.ok(root.querySelector('.timeline-scroll .tl-item.current .narrative-enhance-row'));
+  } finally {
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', scrollHeight);
+    Object.defineProperty(win.Element.prototype, 'clientHeight', clientHeight);
+    dom.window.close();
+  }
+});

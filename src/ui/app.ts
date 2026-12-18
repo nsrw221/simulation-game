@@ -680,6 +680,8 @@ export function mountApp(root: HTMLElement): void {
     const show = total > 0 && (hasNewer || !nearBottom);
     button.hidden = !show;
     if (show) button.textContent = hasNewer ? `返回最新（+${total - timelineEnd}）` : '返回最新';
+    // 无未读且已滚回底部时恢复跟随；有未读或远离底部时保持冻结，由“返回最新”显式恢复。
+    timelineFollowing = !hasNewer && nearBottom;
   }
 
   function render(): void {
