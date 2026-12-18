@@ -71,7 +71,9 @@ test('[CONTRACT] fantasy loot chain requires the right prior choice and flags', 
   assert.equal(fantasyWorld.contentVersion, 2);
   assert.equal(scenario.worldCard?.contentVersion, 2);
   assert.equal(disposition.once, true);
-  assert.deepEqual(disposition.requirement, { requiredFlags: ['ruin-loot'] });
+  assert.deepEqual(disposition.requirement, {
+    requiredFlags: ['ruin-loot'], excludedFlags: ['loot-decided', 'loot-reviewed'],
+  });
   assert.deepEqual(disposition.choices.map((choice) => choice.id), ['keep', 'hand-over', 'lose']);
   assert.deepEqual(held.requirement, {
     requiredFlags: ['ruin-loot', 'loot-decided', 'loot-kept'],
@@ -91,6 +93,12 @@ test('[CONTRACT] fantasy loot chain requires the right prior choice and flags', 
   assert.equal(isEventEligible(loot, scenario, disposition), true);
   assert.equal(isEventEligible(loot, scenario, held), false);
   assert.equal(isEventEligible(loot, scenario, gone), false);
+
+  for (const flag of ['loot-decided', 'loot-reviewed']) {
+    const incomplete = stateWithFlags(scenario, ['ruin-loot', flag]);
+    assert.equal(isEventEligible(incomplete, scenario, disposition), false, flag);
+  }
+  for (const review of [held, gone]) assert.equal(review.once, true);
 
   const kept = stateWithFlags(scenario, ['ruin-loot', 'loot-decided', 'loot-kept']);
   assert.equal(isEventEligible(kept, scenario, held), true);
@@ -391,4 +399,31 @@ test('[CONTRACT] fixed-seed spectator mode settles the loot chain once', async (
   for (const id of NEW_EVENT_IDS) {
     assert.equal(isEventEligible(state, scenario, eventFrom(scenario.eventPool, id)), false);
   }
+});
+
+test('marking the ruins closes the loot route and a settled oath ending cannot draw a review', async () => {
+  const scenario = getBuiltinScenario('fantasy-adventure')!;
+  const driver = new LocalDriver();
+  let state = createGame(scenario, 'local', 1);
+  for (const id of ['track', 'mark']) {
+    const { presentation, nextRngState } = await driver.presentTurn(state, scenario);
+    const choice = presentation.choices.find(item => item.id === id);
+    assert.ok(choice);
+    state = applyChoice({ ...state, pending: presentation }, choice, nextRngState, scenario);
+  }
+  assert.ok(!state.flags.includes('ruin-loot'));
+  for (const id of ['fantasy-ruins', ...NEW_EVENT_IDS]) {
+    assert.equal(isEventEligible(state, scenario, eventFrom(scenario.eventPool, id)), false);
+  }
+
+  const before = stateWithFlags(scenario, ['ruin-loot', 'loot-decided', 'loot-kept']);
+  before.characters.player.realmIndex = 1;
+  const oath = eventFrom(scenario.eventPool, 'fantasy-oath-break');
+  const { presentation, nextRngState } = await driver.presentTurn(before, { ...scenario, eventPool: [oath] });
+  const ended = applyChoice({ ...before, pending: presentation },
+    presentation.choices.find(c => c.id === 'take-coin')!, nextRngState, scenario);
+  assert.equal(ended.status, 'ended');
+  assert.match(ended.ending ?? '', /背誓者/);
+  assert.equal(ended.pending, undefined);
+  assert.ok(!ended.flags.includes('loot-reviewed'));
 });
