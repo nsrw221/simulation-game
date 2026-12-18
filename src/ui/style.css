@@ -380,6 +380,57 @@ body.game-active { overflow: hidden; }
 .tl-secret { border-left-color: #7c6237; }
 .tl-secret p { color: #e6ce86; }
 .tl-secret .tl-secret-title { color: #f0d878; font-weight: 600; }
+.tl-action-details {
+  margin: 8px 0 4px;
+  padding-left: 9px;
+  border-left: 1px solid #2b3644;
+  font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #b9c1cb;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.tl-action-summary {
+  cursor: pointer;
+  color: #8fa3bd;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+}
+.tl-action-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 4px 2px 0;
+}
+.tl-action-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.tl-action-key { color: #7f8b99; flex-shrink: 0; }
+.tl-action-val { color: #c3ccd6; min-width: 0; }
+.tl-action-input { white-space: pre-wrap; }
+.tl-action-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.tl-action-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  border: 1px solid #3a4656;
+  color: #b6c2d2;
+}
+.tl-action-badge.is-success { color: #8ed49c; border-color: #2e4d36; background: #1e3326; }
+.tl-action-badge.is-partial { color: #e0c07a; border-color: #5a4a28; background: #2e2718; }
+.tl-action-badge.is-failure { color: #e39a9a; border-color: #553030; background: #382222; }
+.tl-action-badge.is-blocked { color: #b6c2d2; border-color: #465468; background: #232c38; }
+.tl-action-reasons ul { margin: 2px 0 0; padding-left: 16px; }
+.tl-action-note { color: #8b96a4; }
 .tl-item .deltas { margin: 6px 0 2px; }
 .delta { padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; }
 .return-latest {
