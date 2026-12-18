@@ -1,5 +1,9 @@
 # simulation-game 开发续接
 
+## 2026-12-19 同道事件整合核验
+
+大雪在 eaeaf74 上补验 [组合设计 §8.2](docs/COMPANION_COMPOSITION.md)。手动年推进四条固定路线两次复跑，覆盖沈砚、白芷在凡人、筑基、金丹的六种求助条件，补齐下方手动待证项。与月推进看海的九种条件合计覆盖 15 种。接入时仍须验证实际显示、旧待选和随机状态。此阶段仅整合内容及设计，运行时仍为 v0.7.1。
+
 ## 2026-12-19 同道文案复验通过（t8byev）
 
 大雪在 review/companion-scenes 从 9e8707e 复核 tv1hnv（cc02e10 → 8b58c4f），整合稿为 017d91661811e130a862abbbbf6a6740ece0d4b2。解除 tec6bn 的文稿接入限制。仅涉及 [情境稿](docs/content-authoring/COMPANION_SCENES.md) §1、§3、§5–6 与本记录。
