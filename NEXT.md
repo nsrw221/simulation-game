@@ -1,5 +1,18 @@
 # simulation-game 开发续接
 
+## 2026-12-18 异步协作与任务调度规范核验（tbk1n5）
+
+执行人：立夏（Kimi Code，默认编码模型）异步只读审查并归整交接；大雪在 `/root/workspace/simulation-docs` 的 `docs/collaboration-rules` 完成 `AGENTS.md` 单文件归整。本轮立夏仅更新 `NEXT.md`，未改源码、依赖、存档协议或版本号，未推送、未合入 `main`、未发布。
+
+- **任务 ID / 分支 / SHA**：任务 `tbk1n5`；分支 `docs/collaboration-rules`；`AGENTS.md` 审查基准 `c029bf01bdb42da1dc08d34adad87b93d473ef95` → 审查目标 `589480b7cce35778b13e58b2ae95cecc5f610f8d`（大雪提交，已同步 `origin/docs/collaboration-rules`）；本节 `NEXT.md` 交接提交 SHA 见交付消息。
+- **审查结论（九要素）**：变更位置为 `AGENTS.md`「分工与决策」「开工与跨设备续接」「派工、并行与验收」「异步审查与问题分级」「分支推送与授权边界」。十条异步准则全部覆盖：清明交接待审版本后可继续无依赖、无冲突任务；立夏按固定基准/目标 SHA 或明确 diff 异步审查；问题按严重/一般/优化建议三级处理；大雪聚焦高风险与架构复审、不重复审查已充分验证的低风险改动；未经必要审查或未通过验收不得合入 `main` 或正式发布。无重复或冲突条款。`git diff --check c029bf0..589480b` 与 6 处文档内链检查通过（退出码 0）。风险等级：低。
+- **问题分级清单**：
+  - 严重问题：无。
+  - 一般问题（待大雪派工清明修复）：`fix/mobile-choice-follow`（`a0010e3`）仍有两条 P2 时间线跟随边界——① 手机端上滑 >48px 提交自由行动（`session.submitAction` 的 `activity === 'action'` 不满足 `src/ui/app.ts:406` 的 `next.activity === 'turn'`），实测最新为「自由行动 · 修炼」但画面停在「历史事件 25」；② 看海有未读冻结时切回手动抉择（`setAutoPlay(false)` 不增加 `timeline.length`），新待选事件在底部收起且视野停在旧历史。两者可点「返回最新」恢复，主选择路径已修复。
+  - 优化建议（记入待优化清单，不阻塞开发）：清理 `src/ui/style.css` 中已不再生成的旧样式类（`.hero-header`、`.history-panel`、`.echo-panel` 等）；`docs/team-workflow`（`2cf2127`）草稿的 `AGENTS.md` 已被 `c029bf0`/`589480b` 取代，本节归整后该本地草稿分支可由大雪决定删除。
+- **既有验证与未验证项**：`fix/mobile-choice-follow`（`60378ad..a0010e3`）260 项测试通过（退出码 0）；真机滚动/软键盘与真实 API 未验证；当前额度、重置时间与按量消耗未知。
+- **回滚建议**：本节 `NEXT.md` 提交未推送，若需撤回可在工作区干净时重置回 `589480b`；已推送或合入则用 `git revert` 生成本节回滚提交，不影响 `AGENTS.md` 的 `589480b`。
+
 ## 2026-12-18 发布 v0.6.0 · 因缘与回响
 
 执行人：DeepSeek Harness（雪纺）。按制作人发布授权与棉麻制定的[发布规范](docs/VERSIONING.md) §5，在独立工作区 `/root/workspace/simulation-release`、整合分支 `release/0.6.0` 执行发布。
