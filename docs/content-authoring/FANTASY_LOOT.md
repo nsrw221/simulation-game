@@ -24,11 +24,11 @@
 - **准入**：`requiredFlags: ['ruin-loot']`，`excludedFlag: 'loot-decided'`（并保持 `once: true`）。旧存档若已带 `ruin-loot` 而无 `loot-decided`，可正常触发；已冻结的旧 `pending` 不重算。
 - **选项与写入契约**：
 
-| 选项 ID | 玩家意图 | 必写 flag | 建议可见代价与反馈（数值以清明实现为准） |
+| 选项 ID | 玩家意图 | 必写 flag | 实际效果（对齐清明 `#138` 与 `9dc5add`） |
 |---|---|---|---|
-| `keep` | 自己留存遗物 | `loot-decided`、`loot-kept` | 保留物证，不获得即时声望；可承担营地追问或研究成本（如意志/洞察小幅变化），为后续 `held` 开门 |
-| `hand-over` | 主动上交营地 | `loot-decided`、`loot-handed`、`loot-gone` | 失去遗物持有权，换取格里姆信任/营地认可（`npcEffects` 写记忆与好感、意志或社会秩序正向反馈）；之后只能走 `gone` |
-| `lose` | 为救人主动舍弃遗物 | `loot-decided`、`loot-lost`、`loot-gone` | 为救助他人（流民/同伴）放弃遗物，承受生命或体力代价、意志正向反馈；不得写成背弃誓约，之后走 `gone` |
+| `keep` | 自己留存遗物 | `loot-decided`、`loot-kept` | **无属性变化**。保留物证与后续 `held` 出示路线，不获得即时声望 |
+| `hand-over` | 主动上交营地 | `loot-decided`、`loot-handed`、`loot-gone` | **无属性变化**。失去遗物持有权，营地认可由叙事与后续 `gone` 段承接，不预设好感数值 |
+| `lose` | 为救人主动舍弃遗物 | `loot-decided`、`loot-lost`、`loot-gone` | **无属性变化**。救人动机、体力付出与后续反馈仅作叙事呈现，不构成背弃誓约；之后走 `gone` |
 
 > **防缺标双保险（`#117`）**：`hand-over` 与 `lose` 必须同时写 `loot-gone`，不能只写 `loot-handed` / `loot-lost`；`held` 版除要求 `loot-kept` 外，还须显式排除 `loot-gone`、`loot-handed`、`loot-lost`，防止旧档或异常状态缺标时误触。
 
@@ -44,11 +44,11 @@
 
 - **共用与专属选项契约**（用 `composeChoices` 组合 `recall` / `leave`，仅持有版追加 `present`；全部写 `loot-reviewed`）：
 
-| 选项 ID | 适用版本 | 语义边界 | 必写 / 禁写 flag |
-|---|---|---|---|
-| `recall` | `held` / `gone` 共用 | 凭记忆口述石廊机关与位置，配合营地核对；无物证时说服力有限 | 写 `loot-reviewed`；禁写 `loot-handed` / `loot-gone` |
-| `present` | 仅 `held` | 当场出示遗物供核对机关，**出示不等于转交**；物证价值高于口述 | 写 `loot-reviewed`；**禁写** `loot-handed`、`loot-lost`、`loot-gone`，保留 `loot-kept` |
-| `leave` | `held` / `gone` 共用 | 不拿遗物或口述邀功，退出核对、回到营地日常 | 写 `loot-reviewed`；不改变持有状态 |
+| 选项 ID | 适用版本 | 语义边界 | 必写 / 禁写 flag | 实际效果（对齐清明 `#138` 与 `9dc5add`） |
+|---|---|---|---|---|
+| `recall` | `held` / `gone` 共用 | 凭记忆口述石廊机关与位置，配合营地核对；无物证时说服力有限 | 写 `loot-reviewed`；禁写 `loot-handed` / `loot-gone` | 洞察 +1 |
+| `present` | 仅 `held` | 当场出示遗物供核对机关，**出示不等于转交**；物证价值高于口述 | 写 `loot-reviewed`；**禁写** `loot-handed`、`loot-lost`、`loot-gone`，保留 `loot-kept` | 洞察 +2（高于 `recall` 的 +1） |
+| `leave` | `held` / `gone` 共用 | 不拿遗物或口述邀功，退出核对、回到营地日常 | 写 `loot-reviewed`；不改变持有状态 | 无属性变化 |
 
 - **结算一致性**：手动与看海共用同一冻结选项列表；读档不重抽；API 原创内容不得伪造 `loot-*` 专属事实，沿用既有静态匹配与 `canAcceptApiEffect` 边界。
 
@@ -76,10 +76,10 @@
     - 契约对齐：写 `loot-decided`、`loot-kept`；不开即时声望，保留物证与后续 `fantasy-loot-held` 的出示路线。
   - **`hand-over`（把铜盘交给格里姆登记）**
     - 结果正文：你把铜盘放到格里姆面前的旧桌上，让他拓下盘背的纹路，登记进营地名册。格里姆把它锁进木匣，说下次有人进遗迹，先照着这上面的纹路走。东西不再属于你，但营地欠你一份人情。
-    - 契约对齐：写 `loot-decided`、`loot-handed`、`loot-gone`；格里姆写入好感与记忆，后续只能走 `fantasy-loot-gone`。
+    - 契约对齐：写 `loot-decided`、`loot-handed`、`loot-gone`；**无属性变化**（对齐清明 `#138` / `9dc5add`），营地认可由叙事与后续 `gone` 段承接，后续只能走 `fantasy-loot-gone`。
   - **`lose`（拿铜盘换救人药钱）**
     - 结果正文：旧路边抬回来的驮夫腿上中了陷坑，老医师翻遍药箱，说再凑不齐药钱，那条腿就保不住。你把铜盘塞进他手里，又帮着把人抬进药棚，守到后半夜，肩背酸得抬不起来。第二天驮夫退了烧，拉着你的手连声道谢，你空着皮囊回营帐，铜盘换了一个人站起来。
-    - 契约对齐：写 `loot-decided`、`loot-lost`、`loot-gone`；承受生命/体力小幅代价与意志正向反馈，不构成背弃誓约，后续走 `fantasy-loot-gone`。
+    - 契约对齐：写 `loot-decided`、`loot-lost`、`loot-gone`；**无属性变化**（对齐清明 `#138` / `9dc5add`），救人的体力付出与后续反馈仅作叙事呈现，不构成背弃誓约，后续走 `fantasy-loot-gone`。
 
 ### 4.2 第二段·持有版：`fantasy-loot-held`
 
@@ -88,10 +88,10 @@
 - **选项与结果**：
   - **`recall`（只凭记忆口述机关）**
     - 结果正文：你凭记忆指出翻板、箭孔和那段塌了半边的旧墙，格里姆边听边记，最后把笔一收，说记性和证物终究不一样，先按你说的画，错了再改。你走出营帐，背后有人照着新图收拾绳索。
-    - 契约对齐：写 `loot-reviewed`；不写 `loot-handed` / `loot-gone`，口述说服力有限，不虚构额外奖励。
+    - 契约对齐：写 `loot-reviewed`，**洞察 +1**；不写 `loot-handed` / `loot-gone`，口述说服力有限，不虚构额外奖励。
   - **`present`（出示铜盘核对，但不转交）**
     - 结果正文：你把铜盘放到图纸上，盘背的凹槽与翻板、箭孔一一对上，格里姆的手指在纹路上停了一下，把几处死路重新描过。看完，他把铜盘推还给你，说东西你留着，图改对了就行。
-    - 契约对齐：写 `loot-reviewed`；保留 `loot-kept`，**不写** `loot-handed` / `loot-lost` / `loot-gone`；物证核对价值高于口述，但出示后遗物仍在玩家身上。
+    - 契约对齐：写 `loot-reviewed`，**洞察 +2**；保留 `loot-kept`，**不写** `loot-handed` / `loot-lost` / `loot-gone`；物证核对价值高于口述，但出示后遗物仍在玩家身上。
   - **`leave`（不拿遗物邀功，退出核对）**
     - 结果正文：你不想拿这枚铜盘换人情，只说自己没记全，格里姆也不留你，让你下次巡逻顺路再核一遍。你领了日常的巡哨，铜盘仍贴在旧剑旁，图的事暂时翻篇。
     - 契约对齐：写 `loot-reviewed`；保留 `loot-kept`，提供平静退出路线。
@@ -103,7 +103,7 @@
 - **选项与结果**：
   - **`recall`（凭记忆口述机关）**
     - 结果正文：你把石廊的翻板、箭孔和那段塌了半边的旧墙一一说了，连哪里该贴左壁走都没漏。格里姆边听边记，最后说没有东西对证，就先按你说的画，错了再改。新图晾在桌上，你转身时，听见他叫人把旧图收进木匣。
-    - 契约对齐：写 `loot-reviewed`；不写 `loot-kept`；兼容已上交与为救人舍弃两种前因，差异由第一段冻结的 `outcome` 与玩家记忆承载。
+    - 契约对齐：写 `loot-reviewed`，**洞察 +1**；不写 `loot-kept`；兼容已上交与为救人舍弃两种前因，差异由第一段冻结的 `outcome` 与玩家记忆承载。
   - **`leave`（不再多言，回营地日常）**
     - 结果正文：你不愿只凭几句旧事在名册上再添一笔，转身去领了日常的巡逻。格里姆也不拦，只把图纸收回木匣。旧路还是那条旧路，下一次轮到你出营时，天刚亮。
     - 契约对齐：写 `loot-reviewed`；不写 `loot-kept`，提供无物版平静退出路线。
@@ -112,7 +112,7 @@
 
 - 三版标题、正文、选项与结果均对应第 2 节 flag 契约，未新增 `items`、金币等未实现字段；`present` 明确出示不转交，无物版不出现 `present`。
 - `lose` 的救人对象是旧路边受伤驮夫与灰石镇老医师，不新增可读写 NPC 实体，不构成背弃誓约；不指定已故 NPC 出场。
-- 具体属性、好感与社会影响数值以清明 `feature/fantasy-loot` 实现为准；本稿仅约束文本与因果，不预设未验证的奖励数额。
+- 具体属性、好感与社会影响数值以清明 `feature/fantasy-loot`（`9dc5add`）实现为准，本稿已按 `#138` 同步：`disposition` 三选项均无属性变化，`held:recall` 洞察 +1、`held:present` 洞察 +2、`gone:recall` 洞察 +1，两种 `leave` 均无属性变化；文学稿可直接替换占位文案，事件/选项 ID、flag 与准入条件不变。
 
 ## 5. 验收与回滚
 
