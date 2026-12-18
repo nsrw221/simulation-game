@@ -1,5 +1,19 @@
 # simulation-game 开发续接
 
+## 2026-12-19 阶段复核与版本同步（t23ofo，批次 2026-12-19-r1）
+
+执行人：立夏（K2.8 Preview，独立复核；大雪已接回唯一整合人）。本分支仅更新 `NEXT.md`，不改运行时、存档协议、世界卡、产品版本或标签；未合并 `main`、未发布。整合人：大雪。
+
+- **分支与远端一致性（`git fetch origin --prune` 后）**：`main` 本地与远端均为 `ba45cffdc82db1fd3c57d01f076af96a0b963d5a`（v0.7.0 后的诊断文档整合提交）；`analysis/growth-cost-model` 本地与远端均为 `3f224a8718ae77acf321d1a2301a309a88ede2f6`（清明在大雪 th5ej5 预核后追加的修正提交）；`fix/api-fallback-hardening` 为 `76af7dd3e660691fd851885a3f63106547a1c92d`，其后续修复在 `fix/api-settings-recovery` `bb5a272b291dc1eb2ca06f7028edc3c522b0c811`（API 行为复验由 tqi2kg 单独执行）；`docs/versioning-cleanup` 为 `4ea14042b6420815c118e8f732807c824ec635f7`；同道变体设计原稿 `docs/companion-variant-design` 为 `7a08875be787113d092c91a5e407917991695c45`，大雪修订稿 `docs/companion-contract` 为 `bf5b5aa`。各工作区均无未提交改动。
+- **范围与兼容核验**：
+  - `analysis/growth-cost-model`（`ba45cff..3f224a8`）仅新增 `scripts/growth-cost-model.mjs` 与 `docs/GROWTH_COST_MODEL.md`，不改运行时。`3f224a8` 已修复大雪 th5ej5 指出的口径缺陷：去掉虚构的 manual/auto 8 组与 `timeUnitMedianSpreadUnder25Pct`，输出 `timeUnitBalance.evaluated=false`，并补齐 `advanceOneWeek` 截断边界与全经过周吐纳假设说明。
+  - `docs/versioning-cleanup`（`ba45cff..4ea1404`）仅改 `NEXT.md`、`docs/CHANGELOG.md`、`docs/VERSIONING.md`，明确 PATCH/MINOR/MAJOR 边界、`YYYY-MM-DD-rN` 日期迭代号及规划稿/单局存档/局外存档/世界卡协议/世界内容修订的分域命名，不改 `package.json` 与标签。
+  - `docs/companion-variant-design`（`ba45cff..7a08875`）及大雪修订 `bf5b5aa` 仅改 `docs/COMPANION_VARIANT_DESIGN.md`，不含运行时改动。
+- **独立验证（命令与退出码）**：在 `3f224a8` 复跑 `npm test` 279 项通过（0 失败/跳过/TODO，退出码 0）；`npm run build` 成功（37 modules，退出码 0）；`node scripts/growth-cost-model.mjs 1 200 200` 输出 SHA-256 为 `2314f442b2a4ba8eb6e5036203520ed682d22540fdcd70094492fa80a1417b24`，与 `GROWTH_COST_MODEL.md` §8 完全一致；四档单位视图各 200 局到达炼气/筑基，`timeUnitBalance.evaluated=false`、`coverageComplete=true`。`git diff --check` 通过（退出码 0）。
+- **合并预检**：`git merge-tree` 核对 `main`（`ba45cff`）与 `3f224a8`、`bb5a272`、`4ea1404`、`bf5b5aa` 四者均无冲突标记；实际合并仍须大雪在 tqi2kg API 复验与规则参数确认后统一执行。
+- **遗留问题**：① tqi2kg「恢复差异复验」尚未完成，API 运行时变更在复验通过前不放行；② 成长成本模型中的训练质量判定（正常/部分/失手）、是否保留旧版失败属性扣减、巩固/用药及完整事件与看海策略，仍待制作人与大雪确认后才可实施；③ 真实 API、真机与规则修改后的 1600 局对照模拟未验证；当前客户端额度与重置时间未知。
+- **回滚建议**：本复核分支未合入前删除 `review/stage-sync-2026-12-19` 即可；`main` 保持 `ba45cff` 未动。
+
 ## 2026-12-18 修仙长局反馈 · 诊断与设计待确认
 
 本轮仅在 `analysis/cultivation-plan`（基线 main/v0.7.0 `84a13f8`）整合，不改变产品版本或部署。先读[制作人决策稿](docs/CULTIVATION_REVIEW.md)与[规划 v1.8](docs/DEVELOPMENT_PLAN.md)。日级 `ce2d108`、v3 和发布备注分支保持隔离。下文此前任务状态为历史记录。
