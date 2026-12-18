@@ -1,5 +1,13 @@
 # simulation-game 开发续接
 
+## 2026-12-19 同道文案复验通过（t8byev）
+
+大雪在 review/companion-scenes 从 9e8707e 复核 tv1hnv（cc02e10 → 8b58c4f），整合稿为 017d91661811e130a862abbbbf6a6740ece0d4b2。解除 tec6bn 的文稿接入限制。仅涉及 [情境稿](docs/content-authoring/COMPANION_SCENES.md) §1、§3、§5–6 与本记录。
+
+- 已去除提前重逢、钱物奖励、秘境开放、破境和宗门身份预设。整合时将旧识改为失散兄长的待核线索，闲话改为半日，去除固定守门身份及未经验证的行情变化。
+- 组合设计 §2、正文和索引的 15 键与短标题相符。单人构造验证 36 个基础选项 ID 与顺序，事件组合、冻结待选、动态事件和人物生命周期测试 31 项通过，git diff --check 通过。
+- 文稿风险低。未接入运行时，未做新版试玩。手动自然触发探索和寻亲仍待接入时验证。看海基线仍为 9 键。若需撤回，保留审查分支，继续使用 v0.7.1。
+
 ## 2026-12-19 同道求助首审（tec6bn）
 
 大雪在 `review/companion-scenes` 以 `508d006` 为基线，整合立夏 `cc02e10` [情境稿](docs/content-authoring/COMPANION_SCENES.md) §2–4 和清明 `b2dd0f7` [组合设计](docs/COMPANION_COMPOSITION.md) §5–11。接口经修订可用，原稿存在中风险叙事冲突，已退修 tv1hnv，复验前不得接入。
