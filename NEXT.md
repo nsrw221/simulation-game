@@ -1,10 +1,18 @@
 # simulation-game 开发续接
 
-## 2026-12-18 事件组合分支
+## 2026-12-18 事件组合实现与自审
 
-棉麻从 main `bc0ad82` 建立 `feature/event-composition`，新增[事件与选项组合设计](docs/EVENT_COMPOSITION.md)和本交接。基线 npm test 230 项通过。雪纺在独立工作区开发、自测、自审并提交报告，推送该分支后由棉麻复核。当前无合并、发布或协议迁移。移动端时间线与日级时间仍在各自分支。额度、重置时间与按量消耗未知。
+执行人：DeepSeek Harness（雪纺）。独立工作区 `/root/workspace/simulation-events`，分支 `feature/event-composition`。棉麻从 main `bc0ad82` 建立该分支并提交设计 `6f91631`（[事件与选项组合设计](docs/EVENT_COMPOSITION.md)）；雪纺在此基础上完成实现、测试、自审与报告。
 
-2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `dfcdf41`
+- **实现提交**：`e8283e853ffdb7072e497fd3ce786d6dd8fc34d3`（`feat: compose event choices from reusable sources`）。
+- **自审报告**：[2026-12-18 事件与选项组合实现：开发模型自审](docs/reviews/2026-12-18-event-composition.md)。
+- **改动文件**：新增 `src/core/event-composition.ts`、`src/event-composition.test.ts`、`src/p3-event-composition.test.ts`；修改 `src/scenarios/cultivation.ts`、`src/scenarios/urban.ts`、本文件和上述报告。未改世界卡 schema、存档结构、随机算法、API 信任边界或依赖。
+- **玩法影响**：通用 `composeChoices` 汇合只读情境的选项来源并克隆效果；`companion-request` 在存活的苏晚晴、修行动机、`shared-inheritance` 同时满足时追加带灵力代价的 `use-shared-inheritance`（不写 flag、不替代或重复结算青灯拆篇）；都市普通/内推调整改用同一函数静态组装，两个事件 ID、选项顺序、效果、条件、权重及 `urbanWorld` 运行时 JSON 保持不变。
+- **验证结果**：`npm test` 244 项通过（基线 230，新增 14），`npm run build` 成功（36 modules），`git diff --check` 通过；固定种子 5 正常开局可走到新选项；都市世界卡运行时 JSON 与改动前完全一致。模拟 API 只验证静态事件匹配与防伪造，未调用真实 API。
+- **未验证/遗留**：真实浏览器/手机人工试玩、真实游戏 API、真实玩家长局体验未验证；当前额度、重置时间与按量消耗未知。`docs/content-authoring/` 与 `docs/ARCHITECTURE.md` 未在本轮允许改动范围内同步，待整合人处理。新选项按“追加”位于 `decline` 之后；如需改为“婉拒最后”，由复核决定。
+- **下一步**：棉麻独立复核 `feature/event-composition`；复核前不合入 `main`、不推送 `main`、不发布版本或打标签。移动端时间线与日级时间仍在各自独立分支。
+
+2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次设计基线 `6f91631`
 
 ## 最近一次交接（2026-12-18 事件调度优化与修仙内容扩充）
 
