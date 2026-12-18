@@ -1,0 +1,36 @@
+name: Publish v0.7.0 release notes
+on:
+  push:
+    branches: [release/0.7.0-notes]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'nsrw221/simulation-game'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the existing annotated tag and publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: nsrw221/simulation-game
+        run: |
+          set -eu
+          tag=$(gh api repos/$GH_REPO/git/ref/tags/v0.7.0 --jq .object.sha)
+          test "$tag" = 28e9ccc0ee37db28289c753e49e3ec0420947061
+          test "$(gh api repos/$GH_REPO/git/tags/$tag --jq .object.sha)" = 84a13f85aea737e65262587da9ae90b14352d5f1
+          if ! gh release view v0.7.0 >/dev/null 2>&1; then
+            gh release create v0.7.0 --verify-tag --title 'v0.7.0 铜盘与归途' --notes-file - <<'NOTES'
+          **[进入 Alpha 试玩](https://nsrw221.github.io/simulation-game/)**
+
+          - 新开《边陲佣兵》，巡逻追查足迹，进入遗迹后带回铜盘。保留、上交或换药救人，将改变下一次核图时能做的事。
+          - 自由行动可展开「判定详情」，回看原始输入、成功率、掷骰与受阻原因。
+          - 手机上做出选择、执行行动或切回手动后可看到最新结果。切换倍速时保留已展开的历史。
+
+          西幻内容版本升至 2。旧局保留开局快照，存档与世界卡协议不变。日级时间仍在独立开发。
+
+          279 项自动化测试通过。已验证 Chromium 手机视口，未验证真机和真实 API。
+
+          [更新记录](https://github.com/nsrw221/simulation-game/blob/v0.7.0/docs/CHANGELOG.md) · [发布核验](https://github.com/nsrw221/simulation-game/blob/v0.7.0/docs/reviews/2026-12-18-release-0.7.0.md)
+          NOTES
+          fi
+          gh release view v0.7.0 --json url,name,isDraft
