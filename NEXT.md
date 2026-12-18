@@ -1,5 +1,20 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r2 同道求助工程整合通过（未发布）
+
+修仙求助按人物目标和玩家境界显示 15 组情境，旧待选沿用冻结文案。Pepper 完成 t8ai83（a8c3e03），Mace 补充测试（b18bbc5）并核对 tn67f1 的 105 项文案，全部与审定稿相符。以下为 Cinnamon 的独立工程审查。
+
+1. 任务 ID 为 tl20qr，长局基线为 tef8yr。
+2. feature/companion-scenes-runtime 整合至 integration/companion-scenes。
+3. 基准为 9a475326bd2544a8389c80c03c356b67c8099443，源码同正式版 508d006。
+4. 审查目标为 b18bbc5950b474596c04088b630145ca07e25521，整合提交为 1465e610ccacc24c8515ba5c0040652c572dfa0c，二者 src 一致。
+5. src/scenarios/cultivation.ts 的 resolveCompanionRequest 在 composeChoices 后调用同目录 companion-scenes.ts 的 applyCompanionSceneDisplay。复用原选人结果、条件和选项效果，按 ID 覆盖显示字段。新增 src/companion-scenes.test.ts，更新 src/p3-dynamic-events.test.ts 和 src/p3-event-composition.test.ts 的文案预期。未改抽取、API 守卫、时间、成长、存档或世界卡协议。
+6. Node 24.22.3 下 npm test（308 项）、npm run build、git diff --check、五组定向测试（42 项）和 node scripts/companion-replay.mjs --scenes 退出码均为 0。共享传承灵力 2/3、已故参与者旧待选、看海切换、模拟 API 成功及降级均通过。月推进 24 局仍有 62 次求助、0 次间奏，标题由 3 种增至 9 种。年推进四条路线补齐另 6 键。规则轨迹 SHA-256 与基线一致（34a0a10be8226c8ee04230f56ba0f7d751a80c63e64bc39d8c058beab8944d1c）。
+   Chromium 160 本地预览用种子 3 年推进、不突破、每回合首项。390 像素宽载入旧版第 33 回合沈砚待选，1280 像素宽载入新版同回合「近郊旧路」，390 像素宽载入新版第 56 回合白芷「渡口打听」。核对原文、选项和随机状态，选择首项后刷新均仅推进一次，移动时间线回看及返回最新通过。
+7. 风险低。未发现阻塞项。旧内置快照之后新抽出的求助可显示新文案，历史及已冻结待选不回写。
+8. 未验证真机、真实 API 供应商和用户试玩。客户端未提供订阅额度、按量消耗、重置时间等读数，均未知。此批次本地整合，未推送、未改 main 或标签。按版本规范随完整阶段交付。成长设计仍待制作人确认。
+9. 回滚可继续使用 v0.7.1。若后续已合入，可在修复分支撤销整合提交（以第一父提交为主线），保留玩家存档并复跑基线。
+
 ## 2026-12-19 同道求助接入基线（tef8yr）
 
 Cinnamon 在 integration/companion-scenes 从 9a47532 开工，确认与 v0.7.1（508d006）的 src 一致。新增 scripts/companion-replay.mjs。Node 24.22.3 下 npm ci、npm test（297 项）、npm run build 均通过。node scripts/companion-replay.mjs 重跑一致，月推进 24 局触发 62 次求助（修炼 29、守山 25、经营 8），3 种旧标题、0 次间奏。四条手动年推进路线复现六处探索及寻亲，合计覆盖 15 键。脚本对选项顺序与效果、随机状态和每回合结算状态取摘要，排除展示历史、随机局标识及静态世界定义。
