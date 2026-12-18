@@ -2,6 +2,8 @@
 
 2026-12-19 · 清明（DeepSeek Harness）· 任务 `tr8cfa` · 基线 main `508d0062bcc0a3c4f49c49c6135b19de63919bea`
 
+> **接入状态（2026-12-19-r2）**　15 组情境已在整合分支接入，尚未发布。下文的源码行号、旧标题和 §8.2 的触发统计描述 v0.7.1 基线。实际展示由 [companion-scenes.ts](../src/scenarios/companion-scenes.ts) 的 `applyCompanionSceneDisplay` 处理。运行 `npm test` 后执行 `node scripts/companion-replay.mjs --scenes` 可核对 15 组标题与规则轨迹，验收结果见 [NEXT.md](../NEXT.md)。
+
 - **范围**：只设计「同道求助」的 5 类动机 × 3 个玩家境界段内容如何接到现有组合链路；不改运行时、测试、存档协议、世界卡 schema、`NEXT.md` 或版本标签。
 - **输入依据**：基线的 [cultivation.ts](../src/scenarios/cultivation.ts)、[event-composition.ts](../src/core/event-composition.ts)、[local-driver.ts](../src/core/local-driver.ts)、[types.ts](../src/core/types.ts)、[api-driver.ts](../src/core/api-driver.ts)；已验收的 [同道变体与高境界事件分层设计](COMPANION_VARIANT_DESIGN.md) 和 [事件与选项组合设计](EVENT_COMPOSITION.md)。
 - **一句话**：15 个新场景只负责标题后缀、叙事和已有选项的文案；选择 ID、顺序、效果以及历史扩展仍由代码规则拥有。第一版不增加任何选择来源、RNG 抽取或存档字段。
@@ -12,7 +14,7 @@
 2. 本地驱动先把原型加入事件池并计算动态权重；`LocalDriver.presentTurn` 先处理 `pending`（`local-driver.ts:76-92`），否则消耗一次随机决定事件。`presentAutoTurn` 复用同一个 `presentTurn` 再按统一随机下标选选项，所以手动和看海共用同一套组合结果。
 3. `resolveCompanionRequest`（`cultivation.ts:492-557`）在事件选定后，用**一次**随机抽取参与者；随后按 `classifyCompanionGoal`（`cultivation.ts:142-149`）得到 5 类 `GoalCategory`，构造 `EventSituation`，再调用 `composeChoices`。
 4. 当前 `base` 来源是 `requestVariant(category).choices(npc, player)`，`experience` 来源是苏晚晴共享传承（`cultivation.ts:334-371, 530-542`）。`composeChoices`（`event-composition.ts:38-81`）按声明顺序合并、拒绝空/重复 ID，并克隆每个选项及效果。
-5. 当前标题固定为 `同道求助 · ${npc.name}`（`cultivation.ts:550`），没有情境后缀。
+5. v0.7.1 的标题固定为 `同道求助 · ${npc.name}`（`cultivation.ts:550`），没有情境后缀。
 
 因此，新内容必须在第 3 步选完参与者后做一次**纯展示查表**，不能改变第 2 步的随机数消耗，也不能改变第 4 步的选项来源顺序。
 
@@ -206,7 +208,7 @@ interface CompanionSceneContent {
 - `cultivation`（苏晚晴）、`guard`（莫老樵）、`livelihood`（柳青禾）三个动机，合计 **62** 次，3 种旧标题；
 - 已观察的 9 个键是上述三个动机 × `early/foundation/advanced`；`relationship` 与 `exploration` 在该样本中为 0 次。
 - 扩大到 300 个自动看海种子后 `exploration` 仍未见，`relationship` 只出现极少的 advanced 请求。自动年度突破会让玩家较早到化神并结束；固定涌现人物按 柳青禾→赵铁山→白芷→沈砚 顺序进入，人物未入场自然不会有其动机事件。这是内容可达性问题，不是这 15 个场景键本身的文案问题；除非另改入队/自动突破规则，不应在自动长局验收里强求全 15 键自然出现。
-- 手动年推进已在三个境界段分别观察到探索与寻亲，见下表。这里验证现有求助与选键条件，尚未接入[修订文案](content-authoring/COMPANION_SCENES.md)。
+- 手动年推进已在三个境界段分别观察到探索与寻亲，见下表。当时验证的是求助与选键条件，基线尚未接入[修订文案](content-authoring/COMPANION_SCENES.md)。
 
 统计口径：在该基线上用 `LocalDriver` + `applyAutoTurn` 做本地看海，种子从 1 起、每局最多 150 回合并采用开局默认月推进；从每回合结果的 `effect.npcEffects` 取参与者 ID，再用当时的 `classifyCompanionGoal` 与 `player.realmIndex` 归类。上述为本次只读统计，未改运行代码。
 

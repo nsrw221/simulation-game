@@ -11,6 +11,14 @@ import { getBuiltinScenario } from '../dist/scenarios/registry.js';
 const scenario = getBuiltinScenario('cultivation');
 const trace = createHash('sha256');
 const record = value => trace.update(JSON.stringify(value) + '\n');
+const titles = {
+  cultivation: ['行气关口', '稳脉之法', '凝丹养婴'],
+  exploration: ['近郊旧路', '遗迹机关', '秘境探幽'],
+  livelihood: ['守铺帮工', '药铺进货', '灵材贸易'],
+  relationship: ['渡口打听', '故人回信', '南地寻亲'],
+  guard: ['门槛闲话', '守山见闻', '局势对谈'],
+};
+const checkScenes = process.argv.includes('--scenes');
 const scenes = new Map();
 const counts = new Map();
 let interludes = 0;
@@ -30,7 +38,11 @@ class ReplayDriver extends LocalDriver {
       const npc = state.characters[choices[0].effect.npcEffects[0].npcId];
       const motive = classifyCompanionGoal(npc.goal);
       const realm = state.characters[state.playerId].realmIndex;
-      const key = motive + '/' + (realm < 2 ? 'early' : realm === 2 ? 'foundation' : 'advanced');
+      const index = realm < 2 ? 0 : realm === 2 ? 1 : 2;
+      const key = motive + '/' + ['early', 'foundation', 'advanced'][index];
+      if (checkScenes) {
+        assert.equal(title, `同道求助 · ${npc.name} · ${titles[motive][index]}`, key);
+      }
       counts.set(motive, (counts.get(motive) ?? 0) + 1);
       if (!scenes.has(key)) scenes.set(key, new Set());
       scenes.get(key).add(title);
@@ -52,6 +64,7 @@ for (let seed = 1; seed <= 24; seed++) {
 console.log('月推进看海', Object.fromEntries(counts), '间奏', interludes,
   '情境', scenes.size, '标题', new Set([...scenes.values()].flatMap(set => [...set])).size);
 assert.equal(scenes.size, 9);
+assert.equal(interludes, 0);
 assert.deepEqual(Object.fromEntries(counts), { cultivation: 29, guard: 25, livelihood: 8 });
 
 async function manual(seed, target, expected) {
@@ -75,6 +88,7 @@ async function manual(seed, target, expected) {
     if (expected[i]) {
       assert.equal(pending.eventId, 'companion-request');
       assert.equal(choice.id, expected[i]);
+      assert.equal(choice.effect.npcEffects[0].npcId, choice.id === 'join-trip' ? 'npc_shen' : 'npc_bai');
       console.log({ seed, target, turn: i, title: pending.title });
     }
     const result = await session.choose(choice.id);
@@ -100,21 +114,3 @@ const digest = trace.digest('hex');
 console.log('全部情境', scenes.size, '规则轨迹', digest);
 assert.equal(digest, '34a0a10be8226c8ee04230f56ba0f7d751a80c63e64bc39d8c058beab8944d1c',
   '与 v0.7.1 的选项、效果、随机或结算轨迹不一致');
-
-// 在接入后的版本追加 --scenes，同时核验每次求助的实际标题。
-if (process.argv.includes('--scenes')) {
-  const titles = {
-    cultivation: ['行气关口', '稳脉之法', '凝丹养婴'],
-    exploration: ['近郊旧路', '遗迹机关', '秘境探幽'],
-    livelihood: ['守铺帮工', '药铺进货', '灵材贸易'],
-    relationship: ['渡口打听', '故人回信', '南地寻亲'],
-    guard: ['门槛闲话', '守山见闻', '局势对谈'],
-  };
-  for (const [motive, names] of Object.entries(titles)) {
-    for (const [index, band] of ['early', 'foundation', 'advanced'].entries()) {
-      const key = motive + '/' + band;
-      assert.ok(scenes.has(key), key);
-      for (const title of scenes.get(key)) assert.equal(title.split(' · ')[2], names[index], key);
-    }
-  }
-}
