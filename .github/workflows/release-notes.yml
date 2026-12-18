@@ -1,0 +1,36 @@
+name: Publish v0.6.0 release notes
+on:
+  push:
+    branches: [release/0.6.0-notes]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'nsrw221/simulation-game'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the existing annotated tag and publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: nsrw221/simulation-game
+        run: |
+          set -eu
+          tag=$(gh api repos/$GH_REPO/git/ref/tags/v0.6.0 --jq .object.sha)
+          test "$tag" = 82fb938e7235765e1b172cad22330865ea765b2c
+          test "$(gh api repos/$GH_REPO/git/tags/$tag --jq .object.sha)" = 60378ad476227750c92ef8b9aa82d5ac83c8902f
+          if ! gh release view v0.6.0 >/dev/null 2>&1; then
+            gh release create v0.6.0 --verify-tag --title 'v0.6.0 因缘与回响' --notes-file - <<'NOTES'
+          **[进入 Alpha 试玩](https://nsrw221.github.io/simulation-game/)**
+
+          - 手机端以时间线呈现人物和世界动态。回看历史时可保留阅读位置，返回底部后继续跟随新进展。
+          - 与苏晚晴共享过传承、灵力至少为 3 时，她的修行求助会多出一种解法。都市内推也复用同一组选项组合规则。
+          - 增加人物生成、事件避重与可选 AI 叙事增强，离线模式仍可独立游玩。
+
+          存档和世界卡协议不变，旧存档里的待选事件继续沿用原选项。日级时间系统暂未纳入。
+
+          已通过 254 项自动化测试。真实 API 和本次整合后的真机体验尚未验证。专属记忆校验仅匹配原文。
+
+          [完整更新记录](https://github.com/nsrw221/simulation-game/blob/v0.6.0/docs/CHANGELOG.md) · [发布自审](https://github.com/nsrw221/simulation-game/blob/v0.6.0/docs/reviews/2026-12-18-release-0.6.0.md)
+          NOTES
+          fi
+          gh release view v0.6.0 --json url,name,isDraft
