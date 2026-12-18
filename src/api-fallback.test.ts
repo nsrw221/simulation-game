@@ -166,7 +166,7 @@ test('[api-fallback] network and timeout failures are structured and retryable',
   }
 });
 
-test('[T8] intent failure falls back to local parsing and keeps the action flow', async () => {
+test('[T8] intent failure falls back to local parsing and records the local source', async () => {
   resetApiHealth();
   const fetchImpl: typeof fetch = async (_input, init) => {
     const kind = requestKind(init);
@@ -185,10 +185,34 @@ test('[T8] intent failure falls back to local parsing and keeps the action flow'
     const actionEntry = after.timeline.filter((entry) => entry.action).at(-1);
     assert.ok(actionEntry?.action);
     assert.equal(actionEntry.action.intent.actionType, 'cultivate');
-    assert.equal(actionEntry.action.source, 'api');
+    assert.equal(actionEntry.action.source, 'local');
     assert.doesNotMatch(actionEntry.narration, /AI 服务暂不可用/);
     assert.match(session.getSnapshot().warning, /AI 服务暂不可用/);
     assert.match(session.getSnapshot().warning, /返回格式无效/);
+  } finally {
+    session.dispose();
+    resetApiHealth();
+  }
+});
+
+test('[T8] a 401-paused session records a locally parsed action source', async () => {
+  resetApiHealth();
+  let fetchCalls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    fetchCalls++;
+    return httpFailure(401);
+  };
+  const session = sessionFor(config(), fetchImpl);
+  try {
+    assert.equal((await session.start('api')).ok, true);
+    assert.equal((await session.submitAction('盘膝吐纳')).ok, true);
+    const actionEntry = session.getState()!.timeline.filter((entry) => entry.action).at(-1);
+    assert.ok(actionEntry?.action);
+    assert.equal(actionEntry.action.intent.actionType, 'cultivate');
+    assert.equal(actionEntry.action.source, 'local');
+    assert.equal(fetchCalls, 1, 'the circuit must not fetch again before an explicit recovery');
+    assert.doesNotMatch(actionEntry.narration, /AI 服务暂不可用/);
+    assert.match(session.getSnapshot().warning, /401/);
   } finally {
     session.dispose();
     resetApiHealth();
@@ -248,6 +272,7 @@ test('[T9] narration failure falls back to localActionNarration without changing
       const entry = session.getState()!.timeline.filter((item) => item.action).at(-1);
       assert.ok(entry?.action);
       assert.equal(entry.action.intent.actionType, 'cultivate');
+      assert.equal(entry.action.source, 'api');
       assert.doesNotMatch(entry.narration, /AI 服务暂不可用/);
       assert.match(session.getSnapshot().warning, /AI 服务暂不可用/);
     } finally {
@@ -377,35 +402,104 @@ test('[T11] 429 without Retry-After uses 5s, 15s and 60s backoff steps', async (
   }
 });
 
-test('[api-fallback] successful testConnection resets the circuit', async () => {
+test('[api-fallback] testConnection only clears the current scope and configuration', async () => {
   resetApiHealth();
   const base = config();
   const state = createGame(cultivationScenario, 'api', 17);
   let fetchCalls = 0;
-  let fail = true;
   const fetchImpl: typeof fetch = async () => {
     fetchCalls++;
-    return fail ? httpFailure(401) : contentResponse(TURN);
+    return httpFailure(429, { 'Retry-After': '300' });
   };
   try {
-    const driver = new ApiDriver({ ...base, fetchImpl });
-    const first = await driver.presentTurn(state, cultivationScenario);
-    assert.equal(first.presentation.source, 'local');
-    assert.equal(fetchCalls, 1);
-    assert.match(driver.getLastNotice(), /401/);
+    const a = new ApiDriver({ ...base, fetchImpl });
+    a.setHealthScope('scope-a');
+    const b = new ApiDriver({ ...base, fetchImpl });
+    b.setHealthScope('scope-b');
+    await a.presentTurn(state, cultivationScenario);
+    await b.presentTurn(state, cultivationScenario);
+    assert.equal(fetchCalls, 2);
 
-    fail = false;
     const tester = new ApiDriver({
       ...base, fallbackToLocal: false,
       fetchImpl: async () => contentResponse('OK'),
     });
+    tester.setHealthScope('scope-a');
     assert.equal(await tester.testConnection(), 'OK');
-    assert.equal(driver.getLastNotice(), '');
+    assert.equal(a.getLastNotice(), '');
+    assert.match(b.getLastNotice(), /429/);
 
-    const retried = await driver.presentTurn(state, cultivationScenario);
-    assert.equal(fetchCalls, 2);
-    assert.equal(retried.presentation.source, 'api');
+    await a.presentTurn(state, cultivationScenario);
+    await b.presentTurn(state, cultivationScenario);
+    assert.equal(fetchCalls, 3, 'B must remain in its 300-second backoff');
   } finally {
+    resetApiHealth();
+  }
+});
+
+test('[api-fallback] session recovery clears only the current session and its warning', async () => {
+  resetApiHealth();
+  const base = config();
+  let fetchCalls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    fetchCalls++;
+    return httpFailure(401);
+  };
+  const a = sessionFor(base, fetchImpl);
+  const b = sessionFor(base, fetchImpl);
+  try {
+    assert.equal((await a.start('api', true)).ok, true);
+    assert.equal((await b.start('api', true)).ok, true);
+    assert.equal((await a.stepAuto()).ok, true);
+    assert.equal((await b.stepAuto()).ok, true);
+    assert.equal(fetchCalls, 2);
+    assert.match(a.getSnapshot().warning, /401/);
+    assert.match(b.getSnapshot().warning, /401/);
+
+    a.recoverApiHealth();
+    assert.equal(a.getSnapshot().warning, '');
+
+    assert.equal((await a.stepAuto()).ok, true);
+    assert.equal(fetchCalls, 3, 'A may retry after explicit recovery');
+    assert.equal((await b.stepAuto()).ok, true);
+    assert.equal(fetchCalls, 3, 'B must keep its open circuit');
+  } finally {
+    a.dispose();
+    b.dispose();
+    resetApiHealth();
+  }
+});
+
+test('[api-fallback] a session-bound enhancement driver shares the session circuit', async () => {
+  resetApiHealth();
+  const base = config();
+  let fetchCalls = 0;
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    fetchCalls++;
+    if (fetchCalls === 1) return httpFailure(401);
+    return contentResponse(AUTO);
+  };
+  const session = sessionFor(base, fetchImpl);
+  try {
+    assert.equal((await session.start('api', true)).ok, true);
+    const enhancer = session.bindApiDriver(new ApiDriver({
+      ...base,
+      fetchImpl,
+      fallbackToLocal: false,
+    }));
+    await assert.rejects(enhancer.enhanceNarration({ title: '山道暂歇', narration: '测试' }), /401/);
+    assert.equal(fetchCalls, 1);
+
+    assert.equal((await session.stepAuto()).ok, true);
+    assert.equal(fetchCalls, 1, 'the H1 401 must pause the session-scoped driver too');
+    assert.match(session.getSnapshot().warning, /401/);
+
+    session.recoverApiHealth();
+    assert.equal(session.getSnapshot().warning, '');
+    assert.equal((await session.stepAuto()).ok, true);
+    assert.equal(fetchCalls, 2);
+  } finally {
+    session.dispose();
     resetApiHealth();
   }
 });

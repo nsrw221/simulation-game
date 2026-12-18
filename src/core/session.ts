@@ -1,4 +1,5 @@
 import type { ModeDriver } from './driver.js';
+import { clearApiHealthScope } from './api-driver.js';
 import {
   applyAutoTurn, applyChoice, applyFreeActionResult, attemptBreakthrough, createGame, deleteGame,
   loadGameResult, saveGame,
@@ -15,6 +16,10 @@ let nextApiHealthScope = 1;
 type ApiNoticeDriver = ModeDriver & {
   setHealthScope?: (scope: string) => void;
   getLastNotice?: () => string;
+};
+
+type IntentSourceDriver = ModeDriver & {
+  getLastIntentSource?: () => GameMode;
 };
 
 export interface SessionResult<T = void> {
@@ -106,10 +111,24 @@ export class GameSession {
   }
 
   private createDriver(mode: GameMode): ModeDriver {
-    const driver = this.deps.createDriver(mode);
+    return this.bindApiDriver(this.deps.createDriver(mode));
+  }
+
+  /**
+   * 把 UI 直接创建的 API 驱动（如叙事增强）纳入当前会话健康作用域。
+   * 设置恢复只清本会话记录，不触碰其他会话。
+   */
+  bindApiDriver<T extends ModeDriver>(driver: T): T {
     const scoped = driver as ApiNoticeDriver;
     if (typeof scoped.setHealthScope === 'function') scoped.setHealthScope(this.apiHealthScope);
     return driver;
+  }
+
+  /** 显式保存设置或连接成功后：清当前会话的 API 健康状态与过期 API 提示。 */
+  recoverApiHealth(): void {
+    clearApiHealthScope(this.apiHealthScope);
+    this.apiNotice = '';
+    this.emit();
   }
 
   /** 将 API 降级/熔断提示带到状态栏；不把它写进剧情正文或时间线。 */
@@ -118,6 +137,14 @@ export class GameSession {
     if (typeof source.getLastNotice !== 'function') return;
     const notice = source.getLastNotice();
     if (notice) this.apiNotice = notice;
+  }
+
+  private intentSourceOf(driver: ModeDriver): GameMode {
+    const source = driver as IntentSourceDriver;
+    const reported = typeof source.getLastIntentSource === 'function'
+      ? source.getLastIntentSource()
+      : driver.mode;
+    return reported === 'api' || reported === 'local' ? reported : driver.mode;
   }
 
   private commitState(next: WorldState): SessionResult {
@@ -273,6 +300,7 @@ export class GameSession {
       const intent = await driver.interpretAction(state, this.scenario, text, { signal });
       if (epoch !== this.epoch) return;
       this.noteDriver(driver);
+      const intentSource = this.intentSourceOf(driver);
       const { resolution, nextRngState } = adjudicateAction(state, this.scenario, intent);
       const narration = await driver.narrateAction(state, this.scenario, intent, resolution, { signal });
       if (epoch !== this.epoch) return;
@@ -281,7 +309,7 @@ export class GameSession {
         text,
         intent,
         check: resolution.check,
-        source: driver.mode,
+        source: intentSource,
       };
       const result: AutoTurnResult = {
         title: narration.title,
@@ -374,6 +402,7 @@ export class GameSession {
 
   dispose(): void {
     this.cancelCurrent();
+    clearApiHealthScope(this.apiHealthScope);
     this.listeners.clear();
   }
 }

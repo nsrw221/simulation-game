@@ -6,7 +6,7 @@ import { attributeLabel, scenarioAttributes } from './attributes.js';
 import { buildWorldPrompt } from './world-module.js';
 import { checkRequirement, constraintPrompt } from './world-rules.js';
 import type {
-  ActionIntent, ActionResolution, AutoTurnResult, ChoiceEffect, Scenario, Stats, TurnPresentation, WorldState,
+  ActionIntent, ActionResolution, AutoTurnResult, ChoiceEffect, GameMode, Scenario, Stats, TurnPresentation, WorldState,
 } from './types.js';
 
 export interface ApiDriverConfig {
@@ -53,6 +53,7 @@ export class ApiRequestError extends Error {
 }
 
 interface ApiHealthRecord {
+  owner: string;
   config: string;
   state: 'ok' | 'backoff' | 'open';
   retryAt: number;
@@ -71,8 +72,30 @@ export function resetApiHealth(): void {
   API_HEALTH.clear();
 }
 
+/** 显式清除某个会话作用域内的健康状态；不触碰其他会话。 */
+export function clearApiHealthScope(scope: string): void {
+  const owner = `session:${scope}`;
+  for (const [key, record] of API_HEALTH) {
+    if (record.owner === owner) API_HEALTH.delete(key);
+  }
+}
+
+// 仅用于内存去重，避免模块级健康缓存保留 API Key 明文；不是安全存储或加密。
+function hashConfigValue(value: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
 function configFingerprint(config: Pick<ApiDriverConfig, 'baseUrl' | 'apiKey' | 'model'>): string {
-  return JSON.stringify([config.baseUrl, config.apiKey, config.model]);
+  return hashConfigValue(JSON.stringify([
+    config.baseUrl.trim(),
+    config.apiKey.trim(),
+    config.model.trim(),
+  ]));
 }
 
 function fetchIdentity(fetchImpl: typeof fetch): number {
@@ -394,6 +417,7 @@ export class ApiDriver implements ModeDriver {
   readonly mode = 'api' as const;
   private readonly fallback = new LocalDriver();
   private healthScope = '';
+  private lastIntentSource: GameMode = 'api';
   constructor(private readonly config: ApiDriverConfig) {}
 
   /** 由 GameSession 注入会话作用域；同一会话内新建的 ApiDriver 共享熔断与退避状态。 */
@@ -406,19 +430,31 @@ export class ApiDriver implements ModeDriver {
     return this.peekHealth()?.notice ?? '';
   }
 
-  private peekHealth(): ApiHealthRecord | undefined {
+  /** 最近一次自由行动意图的实际来源：API 解析成功为 api，降级本地解析为 local。 */
+  getLastIntentSource(): GameMode {
+    return this.lastIntentSource;
+  }
+
+  private healthOwner(): string {
+    if (this.healthScope) return `session:${this.healthScope}`;
     const fetchImpl = this.config.fetchImpl ?? globalThis.fetch;
-    const identity = this.healthScope ? ['session', this.healthScope] : ['direct', fetchIdentity(fetchImpl)];
-    return API_HEALTH.get([...identity, configFingerprint(this.config)].join('\u0000'));
+    return `direct:${fetchIdentity(fetchImpl)}`;
+  }
+
+  private healthKey(): string {
+    return [this.healthOwner(), configFingerprint(this.config)].join('\u0000');
+  }
+
+  private peekHealth(): ApiHealthRecord | undefined {
+    return API_HEALTH.get(this.healthKey());
   }
 
   private healthRecord(): ApiHealthRecord {
-    const fetchImpl = this.config.fetchImpl ?? globalThis.fetch;
-    const identity = this.healthScope ? ['session', this.healthScope] : ['direct', fetchIdentity(fetchImpl)];
-    const key = [...identity, configFingerprint(this.config)].join('\u0000');
+    const key = this.healthKey();
     let record = API_HEALTH.get(key);
     if (!record) {
       record = {
+        owner: this.healthOwner(),
         config: configFingerprint(this.config),
         state: 'ok',
         retryAt: 0,
@@ -430,11 +466,9 @@ export class ApiDriver implements ModeDriver {
     return record;
   }
 
-  private clearHealthForConfig(): void {
-    const config = configFingerprint(this.config);
-    for (const [key, record] of API_HEALTH) {
-      if (record.config === config) API_HEALTH.delete(key);
-    }
+  private clearHealthForCurrentConfig(): void {
+    // 只清当前 owner + 当前配置，绝不遍历清除同配置的其他会话/直连作用域。
+    API_HEALTH.delete(this.healthKey());
   }
 
   private assertApiAvailable(): void {
@@ -601,7 +635,7 @@ export class ApiDriver implements ModeDriver {
       0,
       'ignore',
     );
-    this.clearHealthForConfig();
+    this.clearHealthForCurrentConfig();
     return reply.slice(0, 200);
   }
 
@@ -769,9 +803,11 @@ export class ApiDriver implements ModeDriver {
       const content = await this.requestRaw(system, user, options?.signal, 0.2);
       const intent = parseActionIntentPayload(content, text);
       this.markHealthy();
+      this.lastIntentSource = 'api';
       return intent;
     } catch (error) {
       this.checkFallback(error, options?.signal, 'interpret');
+      this.lastIntentSource = 'local';
       return parseLocalAction(text);
     }
   }
