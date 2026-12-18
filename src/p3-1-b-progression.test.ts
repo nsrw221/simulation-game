@@ -54,6 +54,9 @@ function choiceFor(
         'fantasy-captain': 'accept',
         'fantasy-legend': 'lead',
         'fantasy-oath-break': 'refuse',
+        'fantasy-loot-disposition': 'keep',
+        'fantasy-loot-held': 'present',
+        'fantasy-loot-gone': 'recall',
         'quiet-interlude': 'rest',
       } as Record<string, string>)[eventId];
       const chosen = id ? choices.get(id) : undefined;
@@ -279,9 +282,11 @@ test('[LEGACY] fantasy-adventure normal route reaches the captain ending through
   assert.deepEqual(route, [
     'fantasy-patrol:track',
     'fantasy-ruins:enter',
+    'fantasy-loot-disposition:keep',
+    'fantasy-loot-held:present',
     'fantasy-trial:pass',
-    'fantasy-oath-break:refuse',
     'fantasy-captain:accept',
+    'fantasy-oath-break:refuse',
     'fantasy-patrol:track',
     'quiet-interlude:rest',
     'fantasy-patrol:report',
@@ -289,11 +294,14 @@ test('[LEGACY] fantasy-adventure normal route reaches the captain ending through
     'fantasy-patrol:report',
     'fantasy-legend:lead',
   ]);
+  assert.equal(route.filter((entry) => entry.startsWith('fantasy-loot-disposition:')).length, 1);
+  assert.equal(route.filter((entry) => entry.startsWith('fantasy-loot-held:')).length, 1);
+  assert.equal(route.some((entry) => entry.startsWith('fantasy-loot-gone:')), false);
   assert.equal(state.status, 'ended');
   assert.match(state.ending ?? '', /^【佣兵团的旗帜】/);
   assert.equal(state.characters.player.realmIndex, 3);
   assert.deepEqual(state.characters.player.stats, {
-    health: 71, spirit: 52, comprehension: 51, mindset: 60,
+    health: 71, spirit: 52, comprehension: 53, mindset: 60,
   });
   assert.deepEqual(state.flags.filter((flag) => flag.startsWith('secret:')), ['secret:fantasy-captain-ending']);
   assert.equal(scenario.id, 'fantasy-adventure');
