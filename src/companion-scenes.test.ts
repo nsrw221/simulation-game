@@ -455,3 +455,138 @@ test('[CONTRACT] API success keeps its own copy while local fallback resolves th
   assert.ok(fallback.presentation.narration.includes('苏晚晴'));
   assert.equal(fallback.presentation.narration.includes('【姓名】'), false);
 });
+
+/** 固定选项契约（docs/content-authoring/COMPANION_SCENES.md §2），任何变体不得改数值。 */
+function frozenEffects(
+  category: GoalCategory,
+  npc: { id: string; name: string },
+  playerName: string,
+): Record<string, Choice['effect']> {
+  const { id, name } = npc;
+  switch (category) {
+    case 'cultivation':
+      return {
+        'share-all': {
+          stats: { spirit: -2, comprehension: 4 },
+          addMemory: `与${name}对谈修炼心得，互为印证。`,
+          npcEffects: [{ npcId: id, affinity: 3, memory: `与${playerName}对谈修炼心得，获益良多。`, lastAction: '与你对谈修炼心得。' }],
+        },
+        'share-brief': {
+          stats: { comprehension: 2 },
+          npcEffects: [{ npcId: id, affinity: 1, memory: `听${playerName}点了两处行气要害。` }],
+        },
+        decline: { npcEffects: [{ npcId: id, affinity: -1, memory: `${playerName}婉拒了讨教心得的请求。` }] },
+      };
+    case 'exploration':
+      return {
+        'join-trip': {
+          stats: { health: -3, comprehension: 5 },
+          addMemory: `与${name}结伴探查山外旧路。`,
+          npcEffects: [{ npcId: id, affinity: 2, memory: `与${playerName}结伴探查旧路，互有照拂。`, lastAction: '与你结伴探路归来。' }],
+        },
+        'scout-first': {
+          stats: { health: -1, comprehension: 3, mindset: 1 },
+          npcEffects: [{ npcId: id, affinity: -1, memory: `${playerName}让他先行探路，入夜才赶上。` }],
+        },
+        decline: { npcEffects: [{ npcId: id, affinity: -1, memory: `${playerName}推掉了结伴探路的邀约。` }] },
+      };
+    case 'livelihood':
+      return {
+        'help-shop': {
+          stats: { health: -2, mindset: 2, comprehension: 2 },
+          addMemory: `替${name}守了一日药铺，学着认了几味药。`,
+          npcEffects: [{ npcId: id, affinity: 3, memory: `${playerName}替他守了一日铺面。`, lastAction: '验完货回来，谢你看铺。' }],
+        },
+        decline: { npcEffects: [{ npcId: id, affinity: -1, memory: `${playerName}推掉了守铺的请求。` }] },
+      };
+    case 'relationship':
+      return {
+        'help-inquire': {
+          stats: { comprehension: 2, mindset: 2 },
+          addMemory: `应下替${name}打听亲人下落的托付。`,
+          npcEffects: [{ npcId: id, affinity: 4, memory: `${playerName}应下替他打听亲人的下落。`, lastAction: '托你打听亲人的下落。' }],
+        },
+        decline: { npcEffects: [{ npcId: id, affinity: -2, memory: `${playerName}没有应下打听亲人的请求。` }] },
+      };
+    case 'guard':
+      return {
+        'sit-listen': {
+          stats: { mindset: 3, health: 1 },
+          addMemory: `听${name}讲今年山里山外的事。`,
+          npcEffects: [{ npcId: id, affinity: 2, memory: `与${playerName}门槛闲话半日。`, lastAction: '与你门槛闲话。' }],
+        },
+        decline: { npcEffects: [{ npcId: id, affinity: -1, memory: `${playerName}赶着修炼，没留下闲话。` }] },
+      };
+  }
+}
+
+test('[CONTRACT] per-motive choice effects match the approved frozen contract', () => {
+  for (const category of CATEGORIES) {
+    const { scenario, state, npc } = companionState(category, REALM_BY_BAND.early);
+    const { presentation } = resolveCompanion(scenario, state);
+    const expected = frozenEffects(category, npc, state.characters.player.name);
+    assert.deepEqual(
+      presentation.choices.map((choice) => [choice.id, choice.effect]),
+      Object.entries(expected),
+      `${category} effects must stay on the frozen contract`,
+    );
+  }
+});
+
+test('[CONTRACT] settling the shared inheritance choice applies frozen deltas and writes no flag', () => {
+  const { scenario, state } = companionState('cultivation', REALM_BY_BAND.foundation, {
+    flags: ['shared-inheritance'], spirit: 3,
+  });
+  const resolved = resolveCompanion(scenario, state);
+  const special = resolved.presentation.choices.at(-1)!;
+  const before = structuredClone(state.characters);
+  const settled = applyChoice({ ...state, pending: resolved.presentation }, special, resolved.nextRngState, scenario);
+  assert.equal(settled.characters.player.stats.spirit, before.player.stats.spirit - 3);
+  assert.equal(settled.characters.player.stats.comprehension, before.player.stats.comprehension + 3);
+  assert.equal(settled.characters.player.stats.mindset, before.player.stats.mindset + 1);
+  assert.equal(settled.characters.npc_su.affinity, (before.npc_su.affinity ?? 50) + 3);
+  assert.equal(settled.characters.npc_su.lastAction, '借共同传承解开了行气关口。');
+  assert.deepEqual(settled.flags, state.flags, 'shared option must not write any flag');
+  assert.ok(settled.characters.player.memory.some((line) => line.includes('借共同传承替她解开行气关口')));
+  assert.ok(settled.characters.npc_su.memory.some((line) => line.includes('借共抄的古修手书拆解行气关口')));
+});
+
+test('[CONTRACT] scene titles are unique and never collide with the static event pool', () => {
+  const staticTitles = new Set(getBuiltinScenario('cultivation')!.eventPool.map((event) => event.title));
+  const titles = new Set<string>();
+  for (const category of CATEGORIES) {
+    for (const band of BANDS) {
+      const { scenario, state, npc } = companionState(category, REALM_BY_BAND[band]);
+      const { presentation } = resolveCompanion(scenario, state);
+      assert.ok(!titles.has(presentation.title), `duplicate title ${presentation.title}`);
+      titles.add(presentation.title);
+      assert.ok(!staticTitles.has(presentation.title), `${presentation.title} collides with a static event`);
+      assert.equal(presentation.title.split(' · ').length, 3);
+    }
+  }
+  assert.equal(titles.size, 15);
+});
+
+test('[CONTRACT] unknown choice ids in content never leak into displayed choices', () => {
+  const baseChoices: Choice[] = [
+    { id: 'share-all', label: '旧倾囊', outcomeText: '旧倾囊结果', effect: { stats: { comprehension: 4 } } },
+    { id: 'share-brief', label: '旧提点', outcomeText: '旧提点结果', effect: { stats: { comprehension: 2 } } },
+    { id: 'decline', label: '旧婉拒', outcomeText: '旧婉拒结果', effect: {} },
+  ];
+  const result = applyCompanionSceneDisplay({
+    category: 'cultivation', realmIndex: 2, npcName: '柳青禾',
+    fallbackNarration: '旧正文', choices: baseChoices, sharedInheritanceApplies: false,
+  }, {
+    'cultivation/foundation': {
+      label: '稳脉之法', narration: '新正文',
+      choiceText: { 'listen': { label: '伪造选项' } } as never,
+    },
+  });
+  assert.deepEqual(result.choices.map((choice) => choice.id), ['share-all', 'share-brief', 'decline']);
+  assert.ok(!result.choices.some((choice) => choice.label === '伪造选项'));
+  assert.deepEqual(
+    result.choices.map((choice) => choice.label),
+    ['旧倾囊', '旧提点', '旧婉拒'],
+    'unknown ids in content are ignored, keeping the code copy',
+  );
+});
