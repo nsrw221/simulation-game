@@ -19,7 +19,9 @@ Simulation Game 是一个以模拟流、无限流和文字 Roguelike 为核心�
 
 本项目的方向是让世界负责运行、人物负责生活、规则负责裁决、叙事系统负责呈现、AI 负责可选增强。
 
-## 已实现能力与设计思路（v0.6.0）
+## 已实现能力与设计思路（v0.7.0）
+
+**铜盘与归途**。新开《边陲佣兵》，在边境巡逻时追查足迹，遇到遗迹后选择进入。带回的铜盘如何处置，将改变营地核图时的选项。已有世界快照保持原内容。自由行动可在历史中展开「判定详情」，手机端主动推进后可直接看到最新结果。[完整变更记录](docs/CHANGELOG.md)
 
 以下为当前仓库已经实现的能力，不代表规划中的世界自主推进、独立事件调度、事件实例层、混合驱动或渐进式叙事已经完成。
 
@@ -99,7 +101,7 @@ npm run cli      # 编译后运行一次终端演示
 
 ## 版本与 Git 约定
 
-产品版本采用语义化版本 `MAJOR.MINOR.PATCH`，以 [package.json](./package.json) 的 `version` 为唯一来源，Git 发布标签使用 `vX.Y.Z`。当前版本为 `0.6.0`，完整规则与版本历史见 [docs/VERSIONING.md](./docs/VERSIONING.md)。
+产品版本采用语义化版本 `MAJOR.MINOR.PATCH`，以 [package.json](./package.json) 的 `version` 为唯一来源，Git 发布标签使用 `vX.Y.Z`。当前版本为 `0.7.0`，完整规则与版本历史见 [docs/VERSIONING.md](./docs/VERSIONING.md)。
 
 - `P0–P6`、`C0–C5`、`P3.1-A/B/C` 是开发阶段编号；规划文档里的 `v1.x` 是文档修订号；`schemaVersion`、`contentVersion` 等是数据或协议版本。它们都不是产品版本。
 - 已推送的 `backup/YYYYMMDD-<主题>` 标签作为历史备份保留，不再新增；新快照使用版本标签或普通分支。
