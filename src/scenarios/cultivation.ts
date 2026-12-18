@@ -9,6 +9,7 @@ import { isCharacterDead } from '../core/rules.js';
 import type {
   Character, Choice, ChoiceEffect, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
 } from '../core/types.js';
+import { applyCompanionSceneDisplay } from './companion-scenes.js';
 import { cultivationEvents } from './cultivation-events.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
@@ -537,19 +538,22 @@ function resolveCompanionRequest(
     applies: isSharedInheritanceRequest,
     choices: () => [sharedInheritanceChoice(npc)],
   };
-  const choices = composeChoices(situation, [baseSource, experienceSource]).map((choice) => ({
-    ...choice, eventId: event.id,
-  }));
   const sharedInheritanceApplies = isSharedInheritanceRequest(situation);
-  const narration = sharedInheritanceApplies
-    ? `${variant.narration(npc, player)}你忽然想起，洞府里那卷古修手书你们各抄了一份；眼前卡住的关口，正合手书里的旧注。`
-    : variant.narration(npc, player);
+  const composed = composeChoices(situation, [baseSource, experienceSource]);
+  const displayed = applyCompanionSceneDisplay({
+    category,
+    realmIndex: player.realmIndex,
+    npcName: npc.name,
+    fallbackNarration: variant.narration(npc, player),
+    choices: composed,
+    sharedInheritanceApplies,
+  });
   return {
     presentation: {
       eventId: event.id,
-      title: `同道求助 · ${npc.name}`,
-      narration,
-      choices,
+      title: displayed.title,
+      narration: displayed.narration,
+      choices: displayed.choices.map((choice) => ({ ...choice, eventId: event.id })),
       source: 'local',
     },
     nextRngState: nextState,

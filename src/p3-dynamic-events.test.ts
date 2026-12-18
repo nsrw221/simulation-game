@@ -51,25 +51,25 @@ test('[CONTRACT] companion request prototype only enters pool when a live candid
 });
 
 test('[CONTRACT] different goal categories produce distinct motivation, choices and effects', async () => {
-  const expectations: Record<string, { goal: string; title: string; choiceId: string; effectKey: string; npcAffinityDelta: number }> = {
+  const expectations: Record<string, { goal: string; narration: string; choiceId: string; effectKey: string; npcAffinityDelta: number }> = {
     cultivation: {
-      goal: '拜入青云宗并在内门考核中站稳脚跟', title: '求教', choiceId: 'share-all',
+      goal: '拜入青云宗并在内门考核中站稳脚跟', narration: '行气关口', choiceId: 'share-all',
       effectKey: 'comprehension', npcAffinityDelta: 3,
     },
     exploration: {
-      goal: '寻访散落山间的古修洞府与残篇', title: '结伴', choiceId: 'join-trip',
+      goal: '寻访散落山间的古修洞府与残篇', narration: '旧路', choiceId: 'join-trip',
       effectKey: 'comprehension', npcAffinityDelta: 2,
     },
     relationship: {
-      goal: '寻找失散多年的兄长', title: '问一声', choiceId: 'help-inquire',
+      goal: '寻找失散多年的兄长', narration: '渡口', choiceId: 'help-inquire',
       effectKey: 'comprehension', npcAffinityDelta: 4,
     },
     livelihood: {
-      goal: '在坊市开一间自己的药铺', title: '守', choiceId: 'help-shop',
+      goal: '在坊市开一间自己的药铺', narration: '药铺', choiceId: 'help-shop',
       effectKey: 'comprehension', npcAffinityDelta: 3,
     },
     guard: {
-      goal: '守着山门看尽人来人往', title: '过来坐会儿', choiceId: 'sit-listen',
+      goal: '守着山门看尽人来人往', narration: '旧酒壶', choiceId: 'sit-listen',
       effectKey: 'mindset', npcAffinityDelta: 2,
     },
   };
@@ -84,7 +84,7 @@ test('[CONTRACT] different goal categories produce distinct motivation, choices 
     const { presentation } = resolved!;
     assert.equal(presentation.eventId, COMPANION_REQUEST_ID);
     assert.match(presentation.title, /同道求助 · /);
-    assert.match(presentation.narration, new RegExp(expected.title));
+    assert.match(presentation.narration, new RegExp(expected.narration));
     const choice = presentation.choices.find((item) => item.id === expected.choiceId);
     assert.ok(choice, `${category} missing choice ${expected.choiceId}`);
     assert.ok(choice.effect.npcEffects?.some((effect) => effect.npcId === 'npc_test_liu'
