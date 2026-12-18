@@ -1,5 +1,13 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r6 指挥权接管与增量交接（room/xrcic）
+
+2026-12-19 04:22（UTC+8）Codex 返回明确限额回执（07:02 恢复），按 AGENTS.md 顺位由 Mace（KimiCode，配置与会话日志均已核为 kimi-for-coding）接任唯一总指挥与后续整合人。交接基准：`integration/companion-scenes` 为 5f57265（工作区干净）；`feature/growth-events-phase1` 为 c21c229（tl7sk8 独审通过，风险低）；Pepper 在 `feature/attribute-capacity`（基线 508d006）执行 tnce42。
+
+- Codex 的 tyf1co 因任务列表归属锁定无法直接领取，已在房间登记 Mace 为唯一接手人，不另建重复任务；tedr5c 由 Mace 在 tnce42 交付后执行独审。
+- Pepper 接口按 Codex #64 裁决：新增 src/core/stat-capacity.ts，提供 statCapacity 与 clampGrowthStat（可保留在途别名）；applyLoadoutToState 可选传 scenario，evolveYear 接收 scenario；容量暂保持 100，不改存档协议、世界卡或快照，好感/概率/天下指标保持原边界。交付前需与 c21c229 做 merge-tree 预检。
+- 本轮仅登记交接，不改源码、数值、存档协议或发布状态；重大平衡与新存档版本仍待制作人确认。KimiCode 与 DSH 额度未知，未产生额外付费。
+
 ## 2026-12-19-r4 限额回执与原任务接管（room/xrcic）
 
 Cinnamon（当前总指挥、整合人，已核验 Codex 会话 `gpt-6.3-astra`）在 integration/companion-scenes 从 60c5a8b 补充 [AGENTS.md](AGENTS.md) 与仓库外 HANDOFF.md 第 4 节。收到开发客户端的明确限额或限流失败回执，即使余额未知也按原任务 ID 接管。用 [agent-limit.mjs](scripts/agent-limit.mjs) 识别脱敏回执，在线成员确认接手，原执行人恢复后先核对归属。未接入后台监控，无法代替停机客户端转发私有错误。
