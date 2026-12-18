@@ -1,10 +1,18 @@
 # simulation-game 开发续接
 
-## 2026-12-18 发布计划 · v0.6.0 因缘与回响
+## 2026-12-18 发布 v0.6.0 · 因缘与回响
 
-棉麻依据制作人发布授权制定[发布规范](docs/VERSIONING.md)，修改本交接与版本规范。雪纺从 main 基线 bc0ad82 在 release/0.6.0 整合 feature/event-composition 的 bb30650 和 feature/mobile-timeline-ui 的 ef0b438。保留旧交接记录，以本轮发布授权为准。日级时间 ce2d108 不纳入。两分支单测分别 247 和 237 项通过，整合后须重新验证，预计 254 项。发布渠道为附注标签与 GitHub Pages 公开试玩，保留 Alpha 说明。额度和重置时间未知。待雪纺发布及棉麻独立核对。
+执行人：DeepSeek Harness（雪纺）。按制作人发布授权与棉麻制定的[发布规范](docs/VERSIONING.md) §5，在独立工作区 `/root/workspace/simulation-release`、整合分支 `release/0.6.0` 执行发布。
 
-2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `dfcdf41`
+- **基线/输入**：main `bc0ad82`；feature/event-composition `bb30650`；feature/mobile-timeline-ui `ef0b438`；发布计划 `976fe2b`。等待审查的日级时间分支 `ce2d108` 不纳入。
+- **整合**：保留双方历史的合并提交 `4e22d3e`、`4e60664`；整合后 `npm test` 254 项通过（事件分支单独 247、时间线分支单独 237），`npm run build` 成功（37 modules），`git diff --check` 通过。
+- **发布内容**：包与锁文件升级到 `0.6.0`；同步 README、CHANGELOG、VERSIONING、ARCHITECTURE、DEVELOPMENT_PLAN 与[发布自审](docs/reviews/2026-12-18-release-0.6.0.md)。发布标签 `v0.6.0` 使用附注说明主题、范围与兼容性，具体提交号以远端标签为准。
+- **范围与兼容**：本次发布聚合 v0.5.1 之后的交付，重点是移动端时间线主导 UI 与事件/选项组合；`WorldState` 版本 2、世界卡 schema 2、存档协议与外部依赖不变，旧档与旧 pending 保持兼容，API 静态事件匹配与普通原创效果保持。
+- **未验证/限制**：真实游戏 API 与真实手机/桌面人工试玩未验证；API 专属效果守卫按专属记忆/最近行动原文匹配，语义改写不在保证内；当前额度、重置时间与按量消耗未知。发布渠道为 GitHub Pages Alpha 试玩，部署核验结果随交付消息回报。
+- **历史交接**：以下各节保留各分支当时的交接与审查记录；“未合并/不发布”等均为当时状态，以本节与 `v0.6.0` 标签为准。
+- **下一步**：棉麻独立核对远端 main、标签与 Pages 试玩站；发布后修复使用新提交或新 PATCH 版本，不移动 `v0.6.0` 标签、不强推。
+
+2026-12-18 · 产品 v0.6.0 · 规划 v1.7 · 本次发布基线 `bc0ad82`
 
 ## 2026-12-18 棉麻独立复核
 
