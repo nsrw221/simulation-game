@@ -6,6 +6,7 @@ import {
   composeChoices, type ChoiceSource, type EventSituation,
 } from '../core/event-composition.js';
 import { isCharacterDead } from '../core/rules.js';
+import { clampGrowthStat } from '../core/stat-capacity.js';
 import type {
   Character, Choice, ChoiceEffect, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
 } from '../core/types.js';
@@ -280,10 +281,19 @@ export function proposeCompanionYearlyAction(
   return { kind: 'meditate', actionText: '在院中打坐，日子平静。', npcStats: { mindset: 1 } };
 }
 
-function applyStatDelta(stats: Stats, delta: Partial<Stats>): void {
+function applyStatDelta(
+  state: WorldState,
+  target: Character,
+  delta: Partial<Stats>,
+  scenario?: Scenario,
+): void {
   for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
     const value = delta[key];
-    if (value) stats[key] = Math.max(0, Math.min(100, stats[key] + value));
+    if (value) {
+      target.stats[key] = clampGrowthStat(
+        state, target, key, target.stats[key] + value, scenario,
+      );
+    }
   }
 }
 
@@ -565,7 +575,7 @@ function resolveCompanionRequest(
 }
 
 /** 每年结算后演化同行者：应用候选行动提案、更新关系与涌现人物，返回当年动态。 */
-export function evolveYear(state: WorldState): string[] {
+export function evolveYear(state: WorldState, _effect?: ChoiceEffect, scenario?: Scenario): string[] {
   const news: string[] = [];
   const player = state.characters[state.playerId];
   for (const npc of Object.values(state.characters)) {
@@ -590,7 +600,9 @@ export function evolveYear(state: WorldState): string[] {
       npc.stats.health = 0;
       npc.lastAction = '寿元已尽，安然坐化。';
       news.push(`${npc.name}坐化了，你想起与他的最后一面。`);
-      player.stats.mindset = Math.max(0, player.stats.mindset - 4);
+      player.stats.mindset = clampGrowthStat(
+        state, player, 'mindset', player.stats.mindset - 4, scenario,
+      );
       continue;
     }
 
@@ -599,22 +611,24 @@ export function evolveYear(state: WorldState): string[] {
     const proposal = proposeCompanionYearlyAction(npc, player, value, state.year);
     updateAction(proposal.actionText);
     if (proposal.kind === 'gift') {
-      applyStatDelta(player.stats, proposal.playerStats);
+      applyStatDelta(state, player, proposal.playerStats, scenario);
       npc.affinity = Math.max(0, Math.min(100, (npc.affinity ?? 50) + proposal.affinityDelta));
       npc.memory.push(proposal.memory);
       news.push(proposal.news);
     } else if (proposal.kind === 'rumor') {
-      applyStatDelta(player.stats, proposal.playerStats);
+      applyStatDelta(state, player, proposal.playerStats, scenario);
       npc.memory.push(proposal.memory);
       news.push(proposal.news);
     } else if (proposal.kind === 'breakthrough') {
       npc.realmIndex += 1;
       npc.lifespan += 30;
       npc.stats.spirit = 10;
-      npc.stats.health = Math.min(100, npc.stats.health + 10);
+      npc.stats.health = clampGrowthStat(
+        state, npc, 'health', npc.stats.health + 10, scenario,
+      );
       news.push(proposal.news);
     } else {
-      applyStatDelta(npc.stats, proposal.npcStats);
+      applyStatDelta(state, npc, proposal.npcStats, scenario);
       if ('memory' in proposal && proposal.memory) npc.memory.push(proposal.memory);
       if ('news' in proposal && proposal.news) news.push(proposal.news);
     }

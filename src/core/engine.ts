@@ -1,7 +1,8 @@
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
-import { clampStat, isCharacterDead } from './rules.js';
+import { isCharacterDead } from './rules.js';
 import { applySocialImpact } from './society.js';
+import { clampGrowthStat } from './stat-capacity.js';
 import {
   formatDate, MONTHS_PER_YEAR, normalizeMonth, normalizeWeek, WEEKS_PER_MONTH,
 } from './time.js';
@@ -54,7 +55,9 @@ function applyEffects(state: WorldState, effect: ChoiceEffect, scenario: Scenari
   const player = state.characters[state.playerId];
   for (const key of statKeys) {
     const delta = effect.stats?.[key];
-    if (delta !== undefined && Number.isFinite(delta)) player.stats[key] = clampStat(player.stats[key] + delta);
+    if (delta !== undefined && Number.isFinite(delta)) {
+      player.stats[key] = clampGrowthStat(state, player, key, player.stats[key] + delta, scenario);
+    }
   }
   if (effect.lifespan && Number.isFinite(effect.lifespan)) {
     player.lifespan = Math.max(1, Math.round(player.lifespan + effect.lifespan));
@@ -182,7 +185,7 @@ function settleYear(
   let outcome = result.outcome;
   let secret: string | undefined;
   if (state.status === 'playing') {
-    if (rolledYear) news = scenario.evolveYear?.(state, result.effect) ?? [];
+    if (rolledYear) news = scenario.evolveYear?.(state, result.effect, scenario) ?? [];
     if (auto && rolledYear && scenario.autoBreakthrough && player.stats.spirit >= 45 && player.stats.health > 15) {
       const attempt = resolveBreakthrough(state, scenario);
       outcome = [outcome, attempt.text].filter(Boolean).join(' ');
@@ -253,11 +256,17 @@ function resolveBreakthrough(state: WorldState, scenario: Scenario) {
   if (value < chance) {
     player.realmIndex++;
     player.lifespan += 30;
-    player.stats.health = clampStat(player.stats.health + 20);
+    player.stats.health = clampGrowthStat(
+      state, player, 'health', player.stats.health + 20, scenario,
+    );
     return { success: true, text: `突破成功！踏入${scenario.realms[player.realmIndex]}，寿元增长。` };
   }
-  player.stats.health = clampStat(player.stats.health - 15);
-  player.stats.mindset = clampStat(player.stats.mindset - 5);
+  player.stats.health = clampGrowthStat(
+    state, player, 'health', player.stats.health - 15, scenario,
+  );
+  player.stats.mindset = clampGrowthStat(
+    state, player, 'mindset', player.stats.mindset - 5, scenario,
+  );
   return { success: false, text: '突破失败，灵气反噬，需静心调养。' };
 }
 

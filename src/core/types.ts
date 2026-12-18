@@ -99,7 +99,7 @@ export interface HiddenBranch {
   ending?: 'immediate';
 }
 
-/** 角色四维属性（0–100） */
+/** 角色四维成长属性：下界 0；上界由世界与角色的统一容量入口决定。 */
 export interface Stats {
   /** 气血：归零则陨落 */
   health: number;
@@ -279,7 +279,7 @@ export interface Scenario {
   createInitialState(mode: GameMode, seed: number): WorldState;
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
-  evolveYear?(state: WorldState, effect: ChoiceEffect): string[];
+  evolveYear?(state: WorldState, effect: ChoiceEffect, scenario?: Scenario): string[];
   /**
    * 代码侧的运行时事件准入钩子（不进入世界卡 JSON 或快照）：
    * 用于表达“指定人物必须存活可参与”等纯数据 ChoiceRequirement 无法描述的条件。
@@ -316,6 +316,15 @@ export interface Scenario {
   world?: WorldInfoConfig;
   /** 世界卡定义的四维属性；缺省使用修仙兼容默认标签。 */
   attributes?: AttributeDef[];
+  /**
+   * 代码侧成长属性容量钩子（不进入世界卡、快照或存档）。
+   * 未提供时统一容量入口返回原值 100；动态容量数值获批前不得在正式世界启用。
+   */
+  statCapacity?(
+    state: Pick<WorldState, 'scenarioId' | 'worldSnapshot'>,
+    character: Character,
+    stat: StatKey,
+  ): number;
   /** 寿命展示标签；缺省为“寿元”。 */
   lifespanLabel?: string;
   /** 是否允许走引擎通用突破流程；非修仙世界可关闭。 */

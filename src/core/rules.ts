@@ -1,8 +1,13 @@
 import type { Character, ChoiceEffect, NpcEffect, SocietyMetrics, Stats } from './types.js';
+import { DEFAULT_STAT_CAPACITY } from './stat-capacity.js';
 
+/**
+ * 无世界上下文的 0–100 兜底钳制（存档解码、初始人物生成等）。
+ * 运行期成长属性结算必须经 stat-capacity.ts 的统一入口。
+ */
 export function clampStat(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, Math.round(value)));
+  return Math.max(0, Math.min(DEFAULT_STAT_CAPACITY, Math.round(value)));
 }
 
 /** 统一的同行者/人物存活判定：气血归零、年龄达到寿元或寿尽坐化均不可再参与事件与交互。 */
