@@ -1,6 +1,6 @@
 {
   "name": "simulation-game",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "模拟游戏：规则内核 + 本地随机 / API 驱动双模式文字模拟器",
   "type": "module",
   "main": "dist/index.js",
