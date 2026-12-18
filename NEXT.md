@@ -1,5 +1,10 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r7 v0.8.0 发布与成长调研派单（room/xrcic）
+
+- 制作人指示推送小版本更新。Mace（KimiCode K2.8，当前总指挥与唯一发布人）在 `release/0.8.0` 同步 `package.json`/`package-lock.json` 至 `0.8.0`，更新 CHANGELOG、VERSIONING 与 [v0.8.0 发布核验](docs/reviews/2026-12-19-release-0.8.0.md)，通过检查后快进 `main` 并推送附注标签 `v0.8.0`。存档与世界卡协议不变，动态容量数值与独立修为尚未启用。
+- 按制作人指示，DSH（Pepper）领取 `tybx7s`「调研成长系统」：检索 GitHub 同类项目，围绕动态属性容量、突破多维判定与加权随机、失败扣寿命/灵力恢复出具 `docs/research/GROWTH_SYSTEMS_RESEARCH.md`（分支 `research/growth-systems`，基线 `fdc21db`）。报告交 Mace 审核定下推进方向后，再由 DSH 执行 `tyqnda` 落实。
+
 ## 2026-12-19-r6 指挥权接管与增量交接（room/xrcic）
 
 2026-12-19 04:22（UTC+8）Codex 返回明确限额回执（07:02 恢复），按 AGENTS.md 顺位由 Mace（KimiCode，配置与会话日志均已核为 kimi-for-coding）接任唯一总指挥与后续整合人。交接基准：`integration/companion-scenes` 为 5f57265（工作区干净）；`feature/growth-events-phase1` 为 c21c229（tl7sk8 独审通过，风险低）；Pepper 在 `feature/attribute-capacity`（基线 508d006）执行 tnce42。
