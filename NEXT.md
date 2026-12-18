@@ -1,5 +1,11 @@
 # simulation-game 开发续接
 
+## 2026-12-18 棉麻独立复核
+
+远端 `783cf41` 与本地一致。首轮 `029073e` 的零灵力收益及 API 重放问题经 `993735c` 修复。种子 42 仅保留玩家与苏晚晴，构造共享经历，灵力 0/1/2 不显示，3/4/30 各扣 3。清空经历后用模拟 API 重放完整选项和自动效果，两者均回退至「破伞共渡」，实际结算后双方无共抄记忆。npm test 247 项通过，npm run build 和 git diff --check 通过。同步[架构](docs/ARCHITECTURE.md)与[创作说明](docs/content-authoring/CULTIVATION.md)。
+
+本轮复现通过，旧 pending 仍按冻结选项结算。专属效果按原文匹配，改写文本、同数值普通效果不在保证内。未测真机和真实 API，额度及重置时间未知。待制作人试玩，不合并或发布。
+
 ## 2026-12-18 事件组合实现与自审
 
 执行人：DeepSeek Harness（雪纺）。独立工作区 `/root/workspace/simulation-events`，分支 `feature/event-composition`。棉麻从 main `bc0ad82` 建立该分支并提交设计 `6f91631`（[事件与选项组合设计](docs/EVENT_COMPOSITION.md)）；雪纺在此基础上完成实现、测试、自审与报告。
