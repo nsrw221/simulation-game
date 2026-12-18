@@ -317,7 +317,7 @@ test('[LEGACY] fixed-seed normal route reaches the shared-inheritance companion 
   assert.ok(specialPresentation && specialChoice, route.join(' -> '));
   assert.ok(route.includes('cave-return:share'), route.join(' -> '));
   assert.ok(route.includes('inheritance-study:cross-check'), route.join(' -> '));
-  assert.equal(specialPresentation!.title, '同道求助 · 苏晚晴');
+  assert.equal(specialPresentation!.title, '同道求助 · 苏晚晴 · 稳脉之法');
   assert.equal(state.flags.includes('shared-inheritance'), true);
   assert.equal(state.flags.includes('inheritance-studied'), true);
   const before = structuredClone(state);
