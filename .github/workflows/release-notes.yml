@@ -1,0 +1,35 @@
+name: Publish v0.7.1 release notes
+on:
+  push:
+    branches: [release/0.7.1-notes]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'nsrw221/simulation-game'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the existing annotated tag and publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: nsrw221/simulation-game
+        run: |
+          set -eu
+          tag=$(gh api repos/$GH_REPO/git/ref/tags/v0.7.1 --jq .object.sha)
+          test "$tag" = 0e6ae13e6c1fdfc40443d1392acdfb67b5b8aacf
+          test "$(gh api repos/$GH_REPO/git/tags/$tag --jq .object.sha)" = 508d0062bcc0a3c4f49c49c6135b19de63919bea
+          if ! gh release view v0.7.1 >/dev/null 2>&1; then
+            gh release create v0.7.1 --verify-tag --title 'v0.7.1 API 降级与设置恢复' --notes-file - <<'NOTES'
+          **[进入 Alpha 试玩](https://nsrw221.github.io/simulation-game/)**
+
+          - API 无法解析自由行动时，默认由本地规则接续。叙述失败时保留判定结果，避免重复结算。
+          - 鉴权失败后暂停请求，核对并保存设置即可重新尝试。限流期间自动退避。
+
+          现有存档和世界卡继续可用。修炼成本模型仍处于离线评估阶段，游戏内成长规则保持不变。
+
+          297 项自动化测试通过。Chromium 已验证模拟鉴权失败与恢复，未测试真实供应商和真机。
+
+          [更新记录](https://github.com/nsrw221/simulation-game/blob/v0.7.1/docs/CHANGELOG.md) · [发布核验](https://github.com/nsrw221/simulation-game/blob/v0.7.1/docs/reviews/2026-12-19-release-0.7.1.md)
+          NOTES
+          fi
+          gh release view v0.7.1 --json url,name,isDraft
