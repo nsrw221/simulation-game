@@ -1,4 +1,3 @@
-import { clampStat } from './rules.js';
 import type { KeyValueStorage } from './save.js';
 import {
   EQUIPMENT_POOL,
@@ -23,6 +22,7 @@ import {
   type TalentStars,
 } from './talents.js';
 import type { Rank } from './ranking.js';
+import { clampGrowthStat } from './stat-capacity.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import type { WorldState } from './types.js';
 
@@ -403,7 +403,9 @@ export function applyLoadoutToState(state: WorldState, meta: MetaProgress): Worl
     if (!talent) continue;
     const stats = effectiveTalentStats(talent);
     for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
-      if (stats[key]) player.stats[key] = clampStat(player.stats[key] + stats[key]!);
+      if (stats[key]) {
+        player.stats[key] = clampGrowthStat(next, player, key, player.stats[key] + stats[key]!);
+      }
     }
     const def = getTalentDef(talent.defId);
     if (def) player.memory.push(`携带天赋：${def.name}（★${talent.stars}）`);
@@ -415,7 +417,9 @@ export function applyLoadoutToState(state: WorldState, meta: MetaProgress): Worl
     if (def) {
       const stats = effectiveEquipmentStats(def);
       for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
-        if (stats[key]) player.stats[key] = clampStat(player.stats[key] + stats[key]!);
+        if (stats[key]) {
+          player.stats[key] = clampGrowthStat(next, player, key, player.stats[key] + stats[key]!);
+        }
       }
       if (def.lifespan) player.lifespan += def.lifespan;
       player.memory.push(`携带装备：${def.name}`);

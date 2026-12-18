@@ -99,7 +99,7 @@ export interface HiddenBranch {
   ending?: 'immediate';
 }
 
-/** 角色四维属性（0–100） */
+/** 角色四维成长属性：下界 0；上界由世界与角色的统一容量入口决定。 */
 export interface Stats {
   /** 气血：归零则陨落 */
   health: number;
