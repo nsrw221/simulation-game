@@ -321,3 +321,39 @@ test('[CONTRACT] unread entries keep the review window frozen even after scrolli
     dom.window.close();
   }
 });
+
+test('[REGRESSION] mobile choice follows settlement after scrolling up inside an expanded event', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const base = { ...createGame(cultivationScenario, 'local', 42), timeline: timelineEntries(25) };
+    const { presentation, nextRngState } = await new LocalDriver().presentTurn(base, cultivationScenario);
+    const key = 'simulation-game:save:v1';
+    assert.ok(saveGame(storage, key, { ...base, pending: presentation, rngState: nextRngState }).ok);
+    mountApp(root);
+    const current = root.querySelector<HTMLDetailsElement>('details.current-event')!;
+    assert.equal(current.open, false);
+    const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    const toggled = new Promise<void>(resolve => current.addEventListener('toggle', () => resolve(), { once: true }));
+    current.querySelector('summary')!.click();
+    await toggled;
+    feed.scrollTop = feed.scrollHeight - feed.clientHeight - 96;
+    feed.dispatchEvent(new win.Event('scroll'));
+    assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, false);
+    current.querySelector<HTMLButtonElement>('[data-choice]')!.click();
+    await waitFor(() => loadGameResult(storage, key).value?.timeline.length === 26
+      && root.querySelector<HTMLButtonElement>('[data-choice]')?.disabled === false);
+    const saved = loadGameResult(storage, key).value!;
+    assert.ok(saved.pending);
+    const titles = root.querySelectorAll('.timeline-scroll .tl-title');
+    assert.equal(titles.length, TIMELINE_BATCH_SIZE);
+    assert.equal(titles[titles.length - 1].textContent, saved.timeline.at(-1)?.title);
+    assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, true);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 1000);
+    assert.ok(root.querySelector('.decision-summary')?.textContent?.includes(saved.pending.title));
+  } finally {
+    dom.window.close();
+  }
+});

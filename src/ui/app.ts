@@ -403,6 +403,12 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function applySnapshot(next: SessionSnapshot): void {
+    // 手机端展开选项后可能需要上滑。仅在手动选择已写入历史时恢复跟随。
+    if (next.activity === 'turn' && state?.pending && !state.autoPlay && next.state
+      && next.state.runId === state.runId && next.state.timeline.length > state.timeline.length
+      && !isWideLayout()) {
+      forceTimelineFollow = true;
+    }
     snapshot = next;
     state = next.state;
     scenario = next.scenario;
