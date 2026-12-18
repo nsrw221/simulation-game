@@ -16,12 +16,11 @@
 import { nextRandom } from '../dist/core/rng.js';
 import { getBuiltinScenario } from '../dist/scenarios/registry.js';
 
-const MODEL_VERSION = 'growth-cost-model-v1';
+const MODEL_VERSION = 'growth-cost-model-v2';
 const BASE_COMMIT = 'ba45cffdc82db1fd3c57d01f076af96a0b963d5a';
 const PRODUCT_VERSION = '0.7.0';
 const WORLD_ID = 'cultivation';
 const UNITS = ['week', 'month', 'quarter', 'year'];
-const MODES = ['manual', 'auto'];
 const WEEKS_PER_YEAR = 48;
 const WEEKS_PER_MONTH = 4;
 
@@ -138,8 +137,10 @@ function ageFromElapsed(initialAge, elapsedWeeks) {
   return initialAge + Math.floor(elapsedWeeks / WEEKS_PER_YEAR);
 }
 
-function simulateRun(seed) {
+function simulateRun(seed, unit) {
   const state = scenario.createInitialState('local', seed);
+  // 该成本循环按周计，单位不改变节奏；接收 unit 是为了明确这是单位视角运行，避免把重复值当作独立验证。
+  state.timeUnit = unit;
   const player = state.characters[state.playerId];
   const initialAge = player.age;
   const initialSpirit = player.stats.spirit;
@@ -189,6 +190,10 @@ function simulateRun(seed) {
 
   // 预扣资源、推进日历、存活后判定的顺序由说明文字决定；这里逐周处理。
   const advanceOneWeek = () => {
+    if (elapsedWeeks >= maxWeeks) {
+      termination = 'truncated';
+      return false;
+    }
     elapsedWeeks += 1;
     breathRemainder += 1;
     if (breathRemainder === MODEL.breathEveryWeeks) {
@@ -312,6 +317,9 @@ function simulateRun(seed) {
   if (currentTarget < TARGETS.length && termination === null) {
     termination = 'truncated';
   }
+  if (elapsedWeeks > maxWeeks) {
+    throw new Error(`观察周数越过上限：seed=${seed}`);
+  }
 
   if (initialSpirit + incomeActual - spiritSpent !== spirit) {
     throw new Error(`灵力收支未勾稽：seed=${seed}`);
@@ -367,7 +375,7 @@ function outcomeSummary(runs, targetIndex) {
   };
 }
 
-function summarizeGroup(unit, mode, runs) {
+function summarizeGroup(unit, runs) {
   const targets = TARGETS.map((target, index) => {
     const arrived = runs.map((run) => run.arrivals[index]).filter(Boolean);
     const stats = runs.map((run) => run.targets[index]);
@@ -445,7 +453,6 @@ function summarizeGroup(unit, mode, runs) {
 
   return {
     unit,
-    mode,
     runs: runs.length,
     seedRange: { start: seeds[0], end: seeds.at(-1) },
     targets,
@@ -507,34 +514,9 @@ for (const target of TARGETS) {
 
 const results = [];
 for (const unit of UNITS) {
-  for (const mode of MODES) {
-    const runs = seeds.map((seed) => simulateRun(seed));
-    results.push(summarizeGroup(unit, mode, runs));
-  }
+  const runs = seeds.map((seed) => simulateRun(seed, unit));
+  results.push(summarizeGroup(unit, runs));
 }
-
-const unitMedians = {};
-for (const target of TARGETS) {
-  const medians = results
-    .filter((result) => result.mode === 'manual')
-    .map((result) => result.targets[target.targetRealm - 1].arrival.elapsedWeeks.p50)
-    .filter((value) => value !== null);
-  unitMedians[target.targetName] = medians;
-}
-const unitSpreads = Object.values(unitMedians).map((values) => {
-  if (!values.length) return null;
-  const smallest = Math.min(...values);
-  if (smallest === 0) return null;
-  return ((Math.max(...values) - smallest) / smallest) * 100;
-});
-const unitMedianSpreadPct = unitSpreads.includes(null) ? null : Math.max(...unitSpreads, 0);
-
-const manualSignature = JSON.stringify(results
-  .filter((result) => result.mode === 'manual')
-  .map((result) => ({ ...result, unit: undefined, mode: undefined })));
-const autoSignature = JSON.stringify(results
-  .filter((result) => result.mode === 'auto')
-  .map((result) => ({ ...result, unit: undefined, mode: undefined })));
 
 const output = {
   methodology: {
@@ -545,9 +527,8 @@ const output = {
     seedStart,
     seedCount,
     timeUnits: UNITS,
-    modeLabels: MODES,
-    groupCount: UNITS.length * MODES.length,
-    totalRuns: UNITS.length * MODES.length * seedCount,
+    unitViews: UNITS.length,
+    independentSeedPaths: seedCount,
     maxCalendarYears,
     scope: '前两境成本循环：凡人→炼气→筑基',
     designReference: 'docs/CULTIVATION_REVIEW.md §3 首轮候选参数、§4 改前改后对照与验收口径',
@@ -558,8 +539,8 @@ const output = {
       defaultArgs: 'node scripts/growth-baseline.mjs 1 200 200',
       defaultOutputSha256: '5c32bf57ff59a4bba94cbb6363d36a34d3d630f84fd39a5fa9c6d7df2f7b1191',
     },
-    modeHandling: 'manual/auto 只是为了对齐旧基线的分组；本成本模型不抽事件、不模拟选择差异，两模式使用同一固定专修策略，因此数值相同。',
-    timeUnitHandling: '四档时间单位共用同一套按周计的成本循环；持续专修可按周推进，普通行动的单位时长和事件收益未进入本模型，因此四档结果相同。',
+    modeHandling: '旧基线的 manual/auto 是两种旧策略；本成本模型不复现它们，也没有把改后按模式分组。这里只有一条固定的专修/突破成本策略。',
+    timeUnitHandling: '四档时间单位共用同一套按周计的成本循环；持续专修可按周推进，普通行动的单位时长和事件收益未进入本模型，所以四档数字相同。这是单位中性成本模型的构造结果，不能作为完整游戏时间单位平衡验收。',
     strategy: '固定策略：先在当前目标上持续专修至修为达标；准备视为可同周完成；修为、灵力、准备满足后立即闭关突破；失败后完成对应恢复周数再重试；灵力不足时等待吐纳回灵。',
     rng: '每个种子从 cultivation.createInitialState 的 rngState 开始；只在每次突破尝试时调用 nextRandom 一次。',
     accounting: '灵力只计初始、每满 4 周请求 8 点吐纳（封顶 100，超出记溢出）、突破灵力支出；修为单位以 1/4 修为计；成功保留 +20 气血、+30 寿元。',
@@ -572,6 +553,7 @@ const output = {
       '失败只付灵力、闭关周和恢复周，保留修为；不额外扣气血/心性，不引入旧版属性惩罚。',
       '不使用巩固（4 周 +8 个百分点）、药物（筑基恢复可由 4 周缩至 2 周）或任何外援/资源。',
       '不抽普通事件、事件选项、年度演化、看海选择和自由行动；因此死亡/寿终/截断只可能由本模型自带的时间/属性条件触发，默认不会发生。',
+      '吐纳在专修、闭关、恢复和灵力等待的所有经过周中按每满 4 周结算；这是成本模型为“无永久卡死”和连续时间比较设定的显式假设，不是已确认的规则。若只在专修时回灵，结果会变化。',
       '等待吐纳期间只让时间前进并按每 4 周结算吐纳，不增加修为；该处理用于避免失败后灵力不足造成永久卡死。',
     ],
     notModeled: [
@@ -617,14 +599,17 @@ const output = {
     formula: '以固定基础成功率和正常专修估算期望；未计灵力不足等待、训练质量、巩固、用药、事件和溢出。',
     targets: expectedTargets,
   },
+  timeUnitBalance: {
+    evaluated: false,
+    independentSeedPaths: seedCount,
+    coverageComplete: results.every((result) => result.completion.notReached === 0),
+    reason: '本成本循环按周计且不含普通行动/事件，四档使用同一单位中性路径；数值相同是构造结果，不是四档时间平衡验收。需在完整规则实现后用单位相关行动再跑。',
+  },
   results,
   checks: {
     spiritLedgersReconcile: results.every((result) => result.spirit.reconciles),
     allRunsReachedBothTargets: results.every((result) => result.completion.notReached === 0),
-    modeLabelsProduceIdenticalNumbers: manualSignature === autoSignature,
-    timeUnitMedianSpreadPct: round(unitMedianSpreadPct, 2),
-    timeUnitMedianSpreadUnder25Pct: unitMedianSpreadPct === null ? null : unitMedianSpreadPct <= 25,
-    zeroTimeBreakthrough: TARGETS.every((target) => target.retreatWeeks > 0),
+    retreatWeeksConfiguredPositive: TARGETS.every((target) => target.retreatWeeks > 0),
   },
 };
 
