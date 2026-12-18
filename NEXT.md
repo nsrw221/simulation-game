@@ -7,7 +7,7 @@
 - Codex 的 tyf1co 因任务列表归属锁定无法直接领取，已在房间登记 Mace 为唯一接手人，不另建重复任务；tedr5c 由 Mace 在 tnce42 交付后执行独审。
 - Pepper 接口按 Codex #64 裁决：新增 src/core/stat-capacity.ts，提供 statCapacity 与 clampGrowthStat（可保留在途别名）；applyLoadoutToState 可选传 scenario，evolveYear 接收 scenario；容量暂保持 100，不改存档协议、世界卡或快照，好感/概率/天下指标保持原边界。交付前需与 c21c229 做 merge-tree 预检。
 - 本轮仅登记交接，不改源码、数值、存档协议或发布状态；重大平衡与新存档版本仍待制作人确认。KimiCode 与 DSH 额度未知，未产生额外付费。
-- 集成结果（tyf1co，Mace）：tl7sk8（核价事件链）与 tedr5c（统一容量入口 d5287a2）独审均通过后，在 integration/companion-scenes 依次合入 c21c229（5c9e6f0，仅 NEXT.md 顶部冲突，保留 r5/r6 双方记录）与 d5287a2（0b70f14，自动合并），merge-tree 预检无代码冲突。复验：`npm test` 320 项通过（0 失败/跳过/TODO），`npm run build` 通过，`node scripts/companion-replay.mjs --scenes` 轨迹 14b8e9f2…9e1 与 c21c229 单独一致，`git diff --check` 通过。独立复算成长基线 1600 局 SHA-256 与 508d006 逐字节一致。未合 main、未推送、未发布。
+- 集成结果（tyf1co，Mace）：tl7sk8（核价事件链）与 tedr5c（统一容量入口 d5287a2）独审均通过后，在 integration/companion-scenes 依次合入 c21c229（5c9e6f0，仅 NEXT.md 顶部冲突，保留 r5/r6 双方记录）与 d5287a2（0b70f14，自动合并），merge-tree 预检无代码冲突。复验：`npm test` 320 项通过（0 失败/跳过/TODO），`npm run build` 通过，`node scripts/companion-replay.mjs --scenes` 轨迹 14b8e9f2…9e1 与 c21c229 单独一致，`git diff --check` 通过。独立复算成长基线 1600 局 SHA-256 与 508d006 逐字节一致。整体收尾同步了 docs/ARCHITECTURE.md（统一容量入口、核价来源、API 拦截范围）与仓库外 HANDOFF.md（现任总指挥与 HEAD），并在合并构建上用真实 Chromium 复测桌面 1280 与移动 390（开局→抉择→刷新读档→展开决策卡→再抉择，控制台零报错）。未合 main、未推送、未发布。
 
 ## 2026-12-19-r5 第一阶段事件接入与成长基线（tvszr3）
 

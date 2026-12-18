@@ -71,7 +71,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 | 候选对象 | 当前代码归属 | 已验证边界与未实现项 |
 |---|---|---|
-| 模拟内核 | `engine`、`rng`、`time`、`world-rules`、`rules`、`storage`/`save` | 拥有时间、随机数、状态复制、规则结算、pending、隐藏分支与结局；结算顺序仍由 `settleYear` 固定编排 |
+| 模拟内核 | `engine`、`rng`、`time`、`world-rules`、`rules`、`stat-capacity`、`storage`/`save` | 拥有时间、随机数、状态复制、规则结算、pending、隐藏分支与结局；结算顺序仍由 `settleYear` 固定编排；成长属性钳制统一走 `clampGrowthStat`（当前容量均为 100，存档解码与初始生成仍用 `clampStat`） |
 | 功能模块 | `society`、`free-action`、`cultivation.evolveYear`、`meta`/`talents`/`equipment`/`ranking` | 保持内聚模块，不拆空壳包；修仙年度行动已通过纯函数 `proposeCompanionYearlyAction()` 分离候选提案与状态提交 |
 | 内容素材包 | `src/scenarios/*`、`WorldModule` 的 `npcs`/`eventPool`/`lorebook` | 已有可复用人物模板（修仙 `INITIAL_COMPANIONS` + `makeCompanion()`）与事件定义；无独立素材包/事件包组合协议 |
 | 世界卡 | `WorldModule`（`schemaVersion: 2`）、`world-schema`、`compileWorldModule`、`worldSnapshot` | 继续只接受纯 JSON；不允许脚本；`dependencies` 仍只做世界 ID 存在性检查 |
@@ -79,15 +79,15 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 - **运行时事件参与门槛**：`ChoiceRequirement` 只检查玩家与全局状态。代码侧 `Scenario.canPresentEvent?(state, eventId)` 用于表达“指定人物必须存活可参与”等运行时条件，由 `isEventEligible()` 统一调用，本地手动/看海与模拟 API 共用；该钩子不进入世界卡 JSON 或快照，卡世界行为不变。修仙已对 `old-friend`、`old-friend-letter`（莫老樵）、`rival-duel`、`cave-return`、`sect-exam`、`inheritance-study`、`su-sparring-note`（苏晚晴）启用该门槛；`inner-demon` 属回忆，`sect-invite` 为避免锁死宗门主线而保留（加入后写 `sect-member` 排除重复招新）。
 - **基于时间线的动态事件权重**：`dynamicEventWeight()` 复用既有 `timeline[].eventId`，未经历事件 ×1.6，历史出现 n 次按 1/(1+0.6n) 递减，最近 3/6/10 回合内分别 ×0.1/0.35/0.7；不新增存档字段，初始时间线为空时统一放大、不改变相对概率与确定性随机。
-- **组合式动态事件原型（代码侧）**：`Scenario.buildDynamicEvents(state)` 返回当前可组合的动态原型（无参与者则不进入事件池），`Scenario.resolveDynamicEvent(state, event, rngState)` 将原型实例化为具体参与者、叙事与选项并推进随机状态；实例化结果写入 `pending`，读档不重抽。修仙 `companion-request`（同道求助）按参与者目标类别（修炼/经营/探索/寻亲/守山）生成不同动机、选项与后果；`timeline[].eventId` 记录原型 ID 用于重复控制，`title` 记录具体情境。
+- **组合式动态事件原型（代码侧）**：`Scenario.buildDynamicEvents(state)` 返回当前可组合的动态原型（无参与者则不进入事件池），`Scenario.resolveDynamicEvent(state, event, rngState)` 将原型实例化为具体参与者、叙事与选项并推进随机状态；实例化结果写入 `pending`，读档不重抽。修仙 `companion-request`（同道求助）按参与者目标类别（修炼/经营/探索/寻亲/守山）与玩家境界段（`companion-scenes.ts`）展示 15 组情境文案，只覆盖标题与显示字段；组合末尾追加 `guard-request.ts` 来源：筑基及以上宗门成员可向存活莫老樵核价（`guard-prices-checked`，气血 −2），后续再遇时按繁荣度选择合并采购（`prosperity` +2）或张贴报价（`stability` +2），写入 `guard-prices-settled` 后关闭。`timeline[].eventId` 记录原型 ID 用于重复控制，`title` 记录具体情境。
 - **苏晚晴共享传承小样**：`ancient-cave:seal` → `cave-return:share`（`shared-inheritance`）→ `inheritance-study`（青灯拆篇，要求 `npc_su` 存活且可参与）。互校/分篇研读写入链记录 `inheritance-studied` 并增加好感，独留总纲则降低好感并写入 NPC 记忆；独享 `inheritance` 与雷劫路线不变。
 - **信息、知识与记忆边界（未实现）**：当前只有玩家记忆、NPC 记忆和 flags；尚无人物已知事实/错误认知/传闻传播模型。“外门风声”类后续必须先有真实信息来源，“分道或同契”类契约需先验证关系模型，均不在本轮实现。
 
 ### 事件选项组合（代码侧）
 
-[组合设计](EVENT_COMPOSITION.md)在 `src/core/event-composition.ts` 落地。都市调整在建卡时组合，修仙求助在绑定人物后组合。来源按声明顺序提供适用选项，组合函数校验 ID 并深复制效果。短暂情境不持久化，读档使用已有 pending。
+[组合设计](EVENT_COMPOSITION.md)在 `src/core/event-composition.ts` 落地。都市调整在建卡时组合，修仙求助在绑定人物后组合。来源按声明顺序提供适用选项（`base` → `experience` → `guard-market`），组合函数校验 ID 并深复制效果；展示覆盖在组合之后按选项 ID 应用。短暂情境不持久化，读档使用已有 pending。
 
-静态匹配仍走本地事件准入。未匹配静态事件的 API 手动选项和自动结果受可选的 Scenario.canAcceptApiEffect 约束。修仙钩子识别三条专属原文，不能识别任意改写或据数值推断来源。扩展时应考虑可验证的行动引用，避免依赖更多文案匹配。
+静态匹配仍走本地事件准入。未匹配静态事件的 API 手动选项和自动结果受可选的 Scenario.canAcceptApiEffect 约束。修仙钩子拒绝共享传承专属记忆文本及核价进度标记（`guard-prices-checked`、`guard-prices-settled`），不能识别任意改写或据数值推断来源。扩展时应考虑可验证的行动引用，避免依赖更多文案匹配。
 
 ### 人物生命周期、组合生成与目标行为（v1.7）
 
