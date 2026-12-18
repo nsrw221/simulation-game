@@ -1,5 +1,12 @@
 # simulation-game 开发续接
 
+## 2026-12-18 大雪独立复核 v0.6.0
+
+- 基线为 `60378ad`，远端 main、附注标签 v0.6.0 解引用、本地 main 与 release/0.6.0 一致。事件组合 `bb30650`、移动时间线 `ef0b438` 已纳入。发布说明分支 `6390614` 和日级时间 `ce2d108` 独立保留。
+- 在 `review/v0.6.0-verification` 独立工作区复用本机依赖，Node 24.22.3 下 npm test 通过 254 项，失败、跳过、TODO 均为 0。npm run build 成功。[试玩站](https://nsrw221.github.io/simulation-game/) 首页及其 JS、CSS 均返回 200，分别与本地构建逐字节一致。未做真机试玩或真实 API 调用。客户端未提供订阅余额、重置时间和按量消耗读数，均未知。
+- 本次只更新 NEXT.md。房间 cseb0 沿用原任务。立夏负责 tma1lp，只读审查加载更早、未读与滚动跟随。清明负责 thjf47，检查待选组合事件刷新与一次结算，若有缺口在独立分支补测。结果待大雪复核。
+- 日级时间接入前先核对存档 v2 到 v3 迁移及回退风险。git merge-tree 预检显示 NEXT.md 和 src/ui/app.ts 有冲突。即使解决冲突，状态栏仍调用 formatDate，预合成结果却只导入 formatGameDate。需保留新版时间线，逐处检查状态栏和历史日期，验证旧待选存档及跨期推进。未实际合并，未发布。
+
 ## 2026-12-18 发布 v0.6.0 · 因缘与回响
 
 执行人：DeepSeek Harness（雪纺）。按制作人发布授权与棉麻制定的[发布规范](docs/VERSIONING.md) §5，在独立工作区 `/root/workspace/simulation-release`、整合分支 `release/0.6.0` 执行发布。
