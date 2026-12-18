@@ -7,7 +7,7 @@
 
 ## 修仙长局优化 · v1.8 制作人审议稿
 
-本节更新近期优先顺序。既有 P3、H1-lite、H2、C1/C2 成果沿用。当前交付限诊断与设计，未授权以下规则、接口或内容变更。先看[复现和候选参数](CULTIVATION_REVIEW.md)、[事件和混合审计](EVENT_HYBRID_AUDIT.md)。
+本节更新近期优先顺序。既有 P3、H1-lite、H2、C1/C2 成果沿用。当前交付限诊断与设计，未授权以下规则、接口或内容变更。先看[复现和候选参数](CULTIVATION_REVIEW.md)、[逐境成长基线](GROWTH_BASELINE.md)、[事件和混合审计](EVENT_HYBRID_AUDIT.md)。
 
 |顺序与风险|可交付的玩家体验|依赖与验收|
 |---|---|---|

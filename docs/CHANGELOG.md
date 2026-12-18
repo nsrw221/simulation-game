@@ -9,7 +9,7 @@
 
 ## 未发布 · 修仙长局诊断（规划 v1.8）
 
-记录 [首年压力路线与灵力审计](CULTIVATION_REVIEW.md)、[事件和 H1-lite 独审](EVENT_HYBRID_AUDIT.md)、成长参数提案及[玩法依赖](DEVELOPMENT_PLAN.md)。仅提交离线模拟和文档，不改运行时、数值、存档、世界卡、产品版本或发布标签。改后数据待规则批准和实测。
+记录 [首年压力路线与灵力审计](CULTIVATION_REVIEW.md)、[逐境成长基线](GROWTH_BASELINE.md)、[事件和 H1-lite 独审](EVENT_HYBRID_AUDIT.md)、成长参数提案及[玩法依赖](DEVELOPMENT_PLAN.md)。仅提交离线模拟和文档，不改运行时、数值、存档、世界卡、产品版本或发布标签。改后数据待规则批准和实测。
 
 ## 产品版本记录
 
