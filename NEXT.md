@@ -1,5 +1,12 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r3 模型调度与算力交接（room/xrcic 第 39 条）
+
+- 当前唯一总指挥、整合人及本次文档编辑人为 Cinnamon（Codex）。基线为 integration/companion-scenes 的 ff96077。四项同道任务均已完结，未发布。修订 [AGENTS.md](AGENTS.md)、本记录和仓库外 simulation-game-handoff/HANDOFF.md，无新增管理文件。仅改文档，检查相关链接、条款和 Git 差异。
+- 2026-12-19 03:49（UTC+8）核验本房间记录。Codex 会话为 `gpt-6.3-astra`。Mace 的 KimiCode 会话最近记录为 `kimi-for-coding`，本机配置对应 K2.8 Preview。Pepper 的 DSH 会话最近记录为 `deepseek-flash`。本轮未切换模型，复工前重新核验。
+- 同时点 Codex 客户端额度记录显示 5 小时余 21%（12 月 19 日 07:02 重置）、7 天余 11%（12 月 24 日 00:47 重置），均为 UTC+8，按交接准备档执行。KimiCode、DSH 余额与重置时间、各方按量费用未知，由项目负责人手动报告。未批准额外支出。
+- 下次从本分支 HEAD 和共享任务列表续接。若需转移或恢复，先按 AGENTS.md 登记交接并确认唯一指挥，仅核对新增差异。暂无在途代码，成长设计仍待制作人确认。当前流程依赖人工核验、登记和切换，无后台自动接管或扣费拦截。
+
 ## 2026-12-19-r2 同道求助工程整合通过（未发布）
 
 Cinnamon 在 tl20qr 收尾时复核 edafb42 已包含四项任务成果。已在 [组合设计](docs/COMPANION_COMPOSITION.md) 区分旧版与整合状态，并加强回放脚本的完整标题、指定人物和间奏断言。Node 22.24.0 干净目录安装、308 项测试、构建、Pages 静态产物检查及 --scenes 回放通过。另从 508d006 编译复测，规则摘要一致，旧版如期未通过新版标题断言。本次收尾未改 src。
