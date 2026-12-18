@@ -1,5 +1,13 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r5 第一阶段事件接入与成长基线（tvszr3）
+
+Cinnamon（Codex，会话 gpt-6.3-astra，当前总指挥与整合人）从本地和远端 main 508d006 建 feature/growth-events-phase1，快进复用 5f57265，未改 main。改前跑 growth-baseline.mjs 1 24 200 和 growth-first-year.mjs，种子 1 周制专修第 19 周化神。重大平衡和新修仙局 v3 已提请制作人确认，未启用，旧档、世界卡协议不变。
+
+- cultivation.ts 在同道选项组合后新增 guard-request.ts 来源。筑基及以上宗门成员在莫老樵守山求助中可花 2 气血核价，气血不足时隐藏。再次遇到时按繁荣度分流，低于 50 合并采购改善民生，否则公开报价改善秩序。已处置不重复。只读现有事实，使用已有 flag 和社会结算，禁止 API 写入专属进度。
+- guard-request.test.ts 实测本地手动种子 3 月推进，每次待选后灵力够 30 且未筑基时突破一次，平时选首项，第 21、40 回合选核价、张贴。Chromium 160 在 390/1280 宽度分别载入两次真实待选，选择后刷新通过。低繁荣路径仅做定向测试。310 项测试和构建通过。companion-replay.mjs --scenes 看海仍有 62 次求助，新增 6 次核价机会、1 次后续，实际选项及结算轨迹变化。旧版轨迹用 --legacy 在旧源码复测。
+- 待 K2.8 独审事件，Pepper 承接 tnce42，Mace 负责 tedr5c。审批前保持现行数值和协议。未完成独立修为、突破计时、恢复和跨系统整合验收，不发布。客户端 04:14 UTC+8 显示 Codex 5 小时余 4%、7 天余 9%，仅保留关键任务。其他费用未知。若受限按 AGENTS.md 接续原任务。
+
 ## 2026-12-19-r4 限额回执与原任务接管（room/xrcic）
 
 Cinnamon（当前总指挥、整合人，已核验 Codex 会话 `gpt-6.3-astra`）在 integration/companion-scenes 从 60c5a8b 补充 [AGENTS.md](AGENTS.md) 与仓库外 HANDOFF.md 第 4 节。收到开发客户端的明确限额或限流失败回执，即使余额未知也按原任务 ID 接管。用 [agent-limit.mjs](scripts/agent-limit.mjs) 识别脱敏回执，在线成员确认接手，原执行人恢复后先核对归属。未接入后台监控，无法代替停机客户端转发私有错误。

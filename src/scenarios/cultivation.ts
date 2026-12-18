@@ -11,6 +11,7 @@ import type {
 } from '../core/types.js';
 import { applyCompanionSceneDisplay } from './companion-scenes.js';
 import { cultivationEvents } from './cultivation-events.js';
+import { carriesGuardProgress, guardRequestSource } from './guard-request.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
 
@@ -526,6 +527,9 @@ function resolveCompanionRequest(
       flags: [...state.flags],
       year: state.year,
       playerSpirit: player.stats.spirit,
+      playerRealm: player.realmIndex,
+      playerHealth: player.stats.health,
+      prosperity: state.society?.prosperity ?? 50,
     },
   };
   const baseSource: ChoiceSource = {
@@ -539,7 +543,7 @@ function resolveCompanionRequest(
     choices: () => [sharedInheritanceChoice(npc)],
   };
   const sharedInheritanceApplies = isSharedInheritanceRequest(situation);
-  const composed = composeChoices(situation, [baseSource, experienceSource]);
+  const composed = composeChoices(situation, [baseSource, experienceSource, guardRequestSource]);
   const displayed = applyCompanionSceneDisplay({
     category,
     realmIndex: player.realmIndex,
@@ -780,7 +784,7 @@ export const cultivationScenario: Scenario = {
     return Boolean(npc && !isCharacterDead(npc));
   },
   canAcceptApiEffect(_state, effect) {
-    return !carriesSharedInheritanceExclusive(effect);
+    return !carriesSharedInheritanceExclusive(effect) && !carriesGuardProgress(effect);
   },
   buildDynamicEvents: buildCompanionRequest,
   resolveDynamicEvent: resolveCompanionRequest,
