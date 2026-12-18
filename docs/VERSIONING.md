@@ -17,7 +17,7 @@
 | 编号 | 含义 | 是否为产品版本 |
 |---|---|---|
 | `P0–P6`、`P3.1-A/B/C`、`C0–C5` | 工程或内容开发阶段编号 | 否 |
-| 规划文档修订号 `v1.x`（当前 `v1.2`） | [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md) / [CONTENT_PLAN.md](./CONTENT_PLAN.md) 的文档修订 | 否 |
+| 规划文档修订号 `v1.x`（当前 `v1.7`） | [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md) / [CONTENT_PLAN.md](./CONTENT_PLAN.md) 的文档修订 | 否 |
 | `schemaVersion`、`contentVersion`、`WorldState.version`、`MetaProgress.version` 等 | 数据或协议版本，按各自的兼容规则演进 | 否 |
 | `backup/YYYYMMDD-<主题>` | 既有历史备份标签，保留作安全快照 | 否，不新增、不当作发布版本 |
 
@@ -41,3 +41,21 @@
 1. 更新 `package.json` 和 `package-lock.json` 的版本号，并在 CHANGELOG 增加同版本记录。
 2. 运行 `npm test` 和 `npm run build`，确认工作区只包含预期的发布改动。
 3. 提交到 `main`，在该提交创建附注标签（如 `git tag -a vX.Y.Z -m "release: vX.Y.Z"`），再推送提交和标签。
+
+## 5. 协作发布流程
+
+棉麻确定范围、版本和验收条件，雪纺整合、自测、自审、发布并交回凭据，棉麻独立核对远端与部署。按制作人授权执行。产品版本以 package.json 为准，试玩阶段名称单独标注。
+
+| 对象 | 命名与用途 |
+|---|---|
+| 研发分支 | `feature/<英文短名>`、`fix/<英文短名>`，小写单词用短横线连接 |
+| 整合分支 | `release/X.Y.Z`，从核对过的 main 建立，只合入列明的提交 |
+| 发布提交 | `release: vX.Y.Z 中文主题`，在 main 用快进方式接收通过检查的同一提交 |
+| 正式标签 | `vX.Y.Z`，附注写主题、范围和兼容性。阶段、审查和文档修订用提交号追踪 |
+| 发布留痕 | `docs/reviews/YYYY-MM-DD-release-X.Y.Z.md`，同时更新 NEXT、版本历史和 CHANGELOG |
+
+1. 核对远端 main、分支和目标标签，检查工作区。若目标已存在，先核对指向，不覆盖。整合时保留双方交接历史，明确哪些旧结论已被新授权或复核替代。
+2. 同步包版本、锁文件顶层和根包版本、文档及变更记录。变更范围从上一正式标签算起。报告列出基线、输入提交、测试命令与结果、存档兼容、已知限制、未测内容及回退方案。
+3. 在最终提交运行 npm ci、npm test、npm run build、git diff --check 和 Pages 工作流静态产物检查。核实工作区干净，版本一致、两条来源提交均可追溯。失败则在整合分支修复并重测。
+4. 发布前再次核对远端。main 有变动时重新审查并重测。将本地 main 快进至验收提交，创建附注标签，优先原子推送 main 和该标签。禁止强推、移动旧标签或批量推送无关标签。
+5. 检查远端 main 与标签剥离后的提交号一致。分别记录代码推送、标签、Pages 工作流和试玩地址验证结果。部署失败时保留证据，修复用新版本，回退使用新提交。发布不自动上传 npm 或其他平台。
