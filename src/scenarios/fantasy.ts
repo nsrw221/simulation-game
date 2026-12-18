@@ -1,11 +1,53 @@
-import type { WorldModule } from '../core/types.js';
+import { composeChoices, type ChoiceSource, type EventSituation } from '../core/event-composition.js';
+import type { Choice, WorldModule } from '../core/types.js';
 import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from '../core/types.js';
+
+const lootReviewBaseChoices: Choice[] = [
+  {
+    id: 'recall',
+    label: '凭记忆口述机关',
+    outcomeText: '你沿着图上的左壁划了一道，指出半堵塌墙和墙根的翻板。执笔的人在箭孔旁打了个问号。“这一段，走到跟前再探。”',
+    effect: { stats: { comprehension: 1 }, setFlags: ['loot-reviewed'] },
+  },
+  {
+    id: 'leave',
+    label: '退出核对',
+    outcomeText: '你把笔搁回桌边，给后面的人让开位置。那道弯暂时空着，领队在图边添了一行小字，叫前哨带上探杆。',
+    effect: { setFlags: ['loot-reviewed'] },
+  },
+];
+const lootReviewBaseSource: ChoiceSource = {
+  id: 'base',
+  applies: () => true,
+  choices: () => lootReviewBaseChoices,
+};
+const lootPresentSource: ChoiceSource = {
+  id: 'present',
+  applies: (situation) => situation.facts.holdsRelic === true,
+  choices: () => [{
+    id: 'present',
+    label: '出示铜盘，核对后收回',
+    outcomeText: '你把铜盘压在图上，转到缺口朝着塌墙。凹槽一一对上了，箭孔就在翻板后头。执笔的人把图上两个记号换了位置，将铜盘推还给你。你把它收回旧剑旁的皮囊。',
+    effect: { stats: { comprehension: 2 }, setFlags: ['loot-reviewed'] },
+  }],
+};
+
+/** 营地核对遗迹机关：持有遗物时可多一个出示选项；只把组合后的纯数据选项写入世界卡。 */
+function lootReviewChoices(archetypeId: string, holdsRelic: boolean): Choice[] {
+  const situation: EventSituation = {
+    archetypeId,
+    participants: [],
+    motive: 'camp-verify-ruins',
+    facts: { holdsRelic },
+  };
+  return composeChoices(situation, [lootReviewBaseSource, lootPresentSource]);
+}
 
 /** 西幻冒险：边陲佣兵的巡逻、遗迹与团长之路。 */
 export const fantasyWorld: WorldModule = {
   format: WORLD_CARD_FORMAT,
   schemaVersion: WORLD_SCHEMA_VERSION,
-  contentVersion: 1,
+  contentVersion: 2,
   id: 'fantasy-adventure',
   name: '边陲佣兵',
   description: '在边境废墟与佣兵团之间求生的冒险故事。',
@@ -102,6 +144,43 @@ export const fantasyWorld: WorldModule = {
         { id: 'take-coin', label: '收下金币，保持沉默', outcomeText: '你把知道的事咽了回去，金币压在行囊最底下。', effect: { stats: { spirit: 1, mindset: -4 }, setFlags: ['oath-broken'] } },
         { id: 'refuse', label: '拒绝并报告格里姆', outcomeText: '你把金币推了回去，转身走向营帐。', effect: { stats: { mindset: 2 }, npcEffects: [{ npcId: 'npc-captain', affinity: 2, lastAction: '听你报告了陌生人的来意。' }] } },
       ],
+    },
+    {
+      id: 'fantasy-loot-disposition', title: '石廊余物', weight: 3, once: true,
+      requirement: { requiredFlags: ['ruin-loot'], excludedFlags: ['loot-decided', 'loot-reviewed'] },
+      narration: '从石廊带回的铜盘，边缘磨得发亮。翻到背面，那圈凹槽倒像极了翻板旁的刻痕。营地正收遗物，准备送去灰石镇登记。药棚外，几个脚夫也在凑钱，给旧路上摔伤腿的驮夫买药。',
+      choices: [
+        {
+          id: 'keep', label: '自己留下铜盘', outcomeText: '你把铜盘收进旧剑旁的皮囊。隔着皮子，拇指还能摸出盘边那道缺口。下回有人问起石廊的机关，你手里有件能对照的东西。',
+          effect: { setFlags: ['loot-decided', 'loot-kept'] },
+        },
+        {
+          id: 'hand-over', label: '把铜盘交给营地登记', outcomeText: '你把铜盘放进收件匣。记账的佣兵在名册上填了你的名字，照着盘背拓下一圈纹路。匣子封好，随这批遗物一起运往灰石镇。',
+          effect: { setFlags: ['loot-decided', 'loot-handed', 'loot-gone'] },
+        },
+        {
+          id: 'lose', label: '拿铜盘换药，救下驮夫', outcomeText: '药商掂了掂铜盘，把药包推过来。你帮着把驮夫抬进药棚，守到后半夜。他退了烧，伸手找水喝。你俯身去够水壶，腰侧的皮囊空了。',
+          effect: { setFlags: ['loot-decided', 'loot-lost', 'loot-gone'] },
+        },
+      ],
+    },
+    {
+      id: 'fantasy-loot-held', title: '纹盘对证', weight: 2, once: true,
+      requirement: {
+        requiredFlags: ['ruin-loot', 'loot-decided', 'loot-kept'],
+        excludedFlags: ['loot-handed', 'loot-lost', 'loot-gone', 'loot-reviewed'],
+      },
+      narration: '下一队进石廊的人把旧图摊在营地的长桌上。图上那道弯，翻板和箭孔挤在一处，谁也说不准先碰上哪个。你摸到旧剑旁的铜盘，盘背那圈凹槽，恰好能和图上的刻痕对一对。',
+      choices: lootReviewChoices('fantasy-loot-held', true),
+    },
+    {
+      id: 'fantasy-loot-gone', title: '空手说廊', weight: 2, once: true,
+      requirement: {
+        requiredFlags: ['ruin-loot', 'loot-decided', 'loot-gone'],
+        excludedFlags: ['loot-kept', 'loot-reviewed'],
+      },
+      narration: '下一队进石廊的人在营地摊开旧图。画到那道弯，笔尖停了下来。“先是翻板，还是先有箭孔？”铜盘已经不在你手边。桌上留了块空白，等你说说当时走的是哪一侧。',
+      choices: lootReviewChoices('fantasy-loot-gone', false),
     },
   ],
   hiddenBranches: [

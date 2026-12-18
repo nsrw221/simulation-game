@@ -403,6 +403,13 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function applySnapshot(next: SessionSnapshot): void {
+    // 手机端展开选项或输入自由行动后可能需要上滑。仅在同一局手动回合写入新历史时恢复跟随。
+    if (state && next.state && (next.activity === 'turn' || next.activity === 'action')
+      && !state.autoPlay && !next.state.autoPlay
+      && next.state.runId === state.runId && next.state.timeline.length > state.timeline.length
+      && !isWideLayout()) {
+      forceTimelineFollow = true;
+    }
     snapshot = next;
     state = next.state;
     scenario = next.scenario;
@@ -803,8 +810,11 @@ export function mountApp(root: HTMLElement): void {
         timelineScrollPlan = { mode: 'bottom', oldTop: 0, oldHeight: 0 };
       } else if (timelineFollowing) {
         if (previousNearBottom) {
-          timelineStart = Math.max(0, totalTimeline - TIMELINE_BATCH_SIZE);
-          timelineEnd = totalTimeline;
+          // 倍速等界面更新保留已加载的历史，新增记录时才切回最新一批。
+          if (totalTimeline > timelineEnd) {
+            timelineStart = Math.max(0, totalTimeline - TIMELINE_BATCH_SIZE);
+            timelineEnd = totalTimeline;
+          }
           timelineScrollPlan = { mode: 'bottom', oldTop: 0, oldHeight: 0 };
         } else {
           // 玩家正在回看历史：冻结当前渲染窗口，不强制跳到最新。
@@ -895,7 +905,15 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelector('[data-action="toggle-mode"]')?.addEventListener('click', () => {
       if (!state) return;
-      void session.setAutoPlay(!state.autoPlay);
+      const enteringManual = state.autoPlay;
+      // 手机端切回手动并拿到待选事件后显示到最新；普通看海回读与桌面双栏保持原状。
+      void session.setAutoPlay(!state.autoPlay).then((result) => {
+        if (!result.ok || !enteringManual || isWideLayout()) return;
+        const current = session.getState();
+        if (!current || current.autoPlay || !current.pending) return;
+        forceTimelineFollow = true;
+        render();
+      });
     });
     root.querySelector('[data-action="tap-next"]')?.addEventListener('click', () => {
       void session.stepAuto();

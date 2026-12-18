@@ -1,10 +1,10 @@
 # 《边陲佣兵》内容资料
 
 - **世界 ID**：`fantasy-adventure`
-- **基线 commit**：`1be2e2e2a93f94d7a1394a31167a5e8e31e28f79`
-- **当前实现**：世界卡编译世界，`schemaVersion: 2`，`contentVersion: 1`。
+- **基线 commit**：`2fd0a7c`
+- **当前实现**：世界卡编译世界，`schemaVersion: 2`，`contentVersion: 2`。
 - **源码位置**：`src/scenarios/fantasy.ts`
-- **当前普通事件**：6；**选项**：13；**隐藏分支**：2（均为 immediate 隐藏结局）
+- **当前普通事件**：9；**选项**：21；**隐藏分支**：2（均为 immediate 隐藏结局）
 
 > 新增内容提案必须保留现有事件 ID、人物 ID、flag 与路线。当前是“佣兵团/边境遗迹”的窄题材小样，不是完整物品、地图、商会或军事模拟。
 
@@ -87,7 +87,7 @@ penalty:
 - 场景：巡逻尽头，藤蔓后露出半扇石门；门缝有带尘土味的风。
 - `enter`（举着火把进入）— 洞察 +3、生命 -5；写入 `ruin-loot`。结果：避开石廊机关，带回旧时代遗物。
 - `mark`（做好标记就返回）— 洞察 +1、意志 +2。结果：记下位置，不深入。
-- `ruin-loot` 当前没有后续消费者；文本里的“遗物”没有独立物品实体/物品栏。
+- `ruin-loot` 解锁处置，不能单独证明仍持有。
 
 ### `fantasy-trial` — 佣兵考核
 
@@ -117,6 +117,10 @@ penalty:
 - 场景：蒙斗篷的陌生人用一袋金币打听营地巡逻路线。
 - `take-coin`（收下金币，保持沉默）— 战技 +1、意志 -4；写入 `oath-broken`。结果：把知道的事咽回去，金币压在行囊最底下；后续 `fantasy-oath-ending` immediate。
 - `refuse`（拒绝并报告格里姆）— 意志 +2；`npc-captain` 好感 +2、最近行动“听你报告了陌生人的来意。”结果：把金币推回去，走向营帐。
+
+### 遗物处置与营地核对
+
+新增 `fantasy-loot-disposition`（石廊余物，权重 3）、`fantasy-loot-held`（纹盘对证，权重 2）与 `fantasy-loot-gone`（空手说廊，权重 2）。三者均一次性。完整选项、互斥条件和效果见[遗物契约](FANTASY_LOOT.md)。
 
 ## 6. 隐藏分支与结局
 
@@ -151,7 +155,7 @@ fantasy-patrol:track
 fantasy-patrol:track → scouted → fantasy-ruins:enter → ruin-loot
 ```
 
-`ruin-loot` 当前没有后续消费者；`fantasy-ruins` 是 `once`，完成后不会再次出现。没有真正物品栏，所以“遗物”只是 flag 与文本，不是可携带/交易/转交对象。
+保留铜盘可出示（洞察 +2），上交或换药后不能出示。两版均可口述（洞察 +1）或退出。核对后共同关闭。
 
 ### 7.3 背誓分支
 
@@ -166,7 +170,7 @@ fantasy-oath-break:take-coin → oath-broken → fantasy-oath-ending（immediate
 | flag | 来源 | 当前消费者/备注 |
 |---|---|---|
 | `scouted` | `fantasy-patrol:track` | `fantasy-ruins`、`fantasy-trial` 的 requiredFlags |
-| `ruin-loot` | `fantasy-ruins:enter` | **当前无消费者**（物品/遗迹后续 backlog） |
+| `ruin-loot` | `fantasy-ruins:enter` | 遗物处置、持有与无物核对 |
 | `ranked` | `fantasy-trial:pass` | `fantasy-captain` 的 requiredFlags |
 | `trusted` | `fantasy-captain:accept` | `fantasy-legend` 的 requiredFlags |
 | `captain` | `fantasy-legend:lead` | `fantasy-captain-ending` 的 requiredFlags |
@@ -174,9 +178,9 @@ fantasy-oath-break:take-coin → oath-broken → fantasy-oath-ending（immediate
 
 ## 8. 当前缺口与不能假设的能力
 
-- 只有 6 个普通事件，其中 5 个是 `once`，只有 `fantasy-patrol` 可重复；事件数量与路线数量少，主要成长路线依赖单次 `once` 事件。
-- 缺少宏观世界事件和真正的“机缘事件”数量；`fantasy-ruins` 只产生 `ruin-loot`，尚无后续内容或物品系统。
+- 共 9 个普通事件，其中 8 个是 `once`，只有 `fantasy-patrol` 可重复；事件数量与路线数量少，主要成长路线依赖单次 `once` 事件。
+- 缺少宏观世界事件和真正的“机缘事件”数量；`fantasy-ruins` 只产生 `ruin-loot`，后续只用事实标记，不支持通用物品系统。
 - 缺少可用的独立资源、背包、装备、金币、地图、佣兵团成员实体、组织内部政治；这些都需要引擎能力或世界卡扩展，当前不能写字段。
 - 只有格里姆一个 NPC 实体；没有年度自主演化，关系只通过少数 `npcEffects` 改变好感/最近行动。
-- `ruin-loot` 没有消费者；`oath-broken` 立即结局，没有与后续佣兵团/营地内容衔接。
+- `oath-broken` 立即结局，没有与后续佣兵团/营地内容衔接。
 - 事件选择受 `inventory`/`items` 之类能力不存在；不要把“带回遗物”写成真实物品或交易系统。

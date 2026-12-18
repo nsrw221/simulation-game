@@ -101,7 +101,7 @@
 |---|---|---:|---:|---:|---|---|
 | `cultivation` | 缥缈仙途 | 40（+1 动态原型） | 103 | 3（1 个 immediate 隐藏结局） | 苏晚晴、莫老樵 | 特殊年度 NPC 演化；4 个涌现 NPC 模板 + 1 名组合游历散修；共享传承后续「青灯拆篇」；「同道求助」组合原型 |
 | `urban-life` | 都市浮沉 | 8 | 18 | 2（均为 immediate 隐藏结局） | 周主管 | `contentVersion: 2`；林岚只在文本出现，尚未成为 NPC 实体 |
-| `fantasy-adventure` | 边陲佣兵 | 6 | 13 | 2（均为 immediate 隐藏结局） | 格里姆 | `contentVersion: 1` |
+| `fantasy-adventure` | 边陲佣兵 | 9 | 21 | 2（均为 immediate 隐藏结局） | 格里姆 | `contentVersion: 2` |
 
 说明：
 
