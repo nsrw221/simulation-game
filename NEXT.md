@@ -1,5 +1,9 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r9 v0.8.5 发布（room/xrcic）
+
+- 制作人批准 v4 成长机制并指定发布 `v0.8.5`（覆盖默认 v0.9.0 MINOR 建议），同时要求将旧版本引用规范为标准 `x.x.x`。Mace 在 `release/0.8.5`（基座 `733a322`）整合 `feature/growth-mechanics`，同步包版本、CHANGELOG、VERSIONING 与 [v0.8.5 发布核验](docs/reviews/2026-12-19-release-0.8.5.md)；DSH 执行 `tjw0im` 规范 README 等版本引用。通过全量检查后快进 `main`、推送附注标签 `v0.8.5` 并核对 Pages。
+
 ## 2026-12-19-r8 成长机制实现与独审通过（待 v4 协议确认）
 
 - DSH 在 `feature/growth-mechanics`（基线 `8aaa1a7`，吸收调研 `5fe1ee0`）完成 `tyqnda`，实现提交 `cee9c83`：单局 v4 + `growthRules: 'v2'`、独立修为、连续专修/巩固/吐纳、多维加权单次骰突破、失败追加灵力/寿元与恢复周、70% 软上限，以及 UI/看海/自由行动预览接线。Mace 独审通过：350 项测试、构建、`git diff --check` 与成长对照脚本复跑通过；默认 v2 与干净 `8aaa1a7` 的 `growth-baseline.mjs 1 200 200`（`a6c2bed1…`）逐字节一致；真实 Chromium 桌面/移动炼气→筑基通过（证据在 DSH 交付记录）。
