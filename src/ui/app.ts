@@ -29,6 +29,7 @@ import { TALENT_CATEGORIES, getTalentDef, type TalentScope } from '../core/talen
 import { RARITY_NAMES, SLOT_NAMES, getEquipmentDef } from '../core/equipment.js';
 import { mountMetaPanel } from './meta-panel.js';
 import { mountWorldManager, resolveScenario } from './world-editor.js';
+import { TIMELINE_BATCH_SIZE, renderTimelineEntry } from './timeline-view.js';
 
 const SAVE_KEY = 'simulation-game:save:v1';
 const API_KEY = 'simulation-game:api:v1';
@@ -133,6 +134,16 @@ export function mountApp(root: HTMLElement): void {
   let narrativeMode: NarrativeMode = 'manual';
   let narrativeView: 'enhanced' | 'original' = 'enhanced';
   const autoAttemptedKeys = new Set<string>();
+  // 历史时间线的分批窗口与“回看历史”状态：只改变展示，不改状态。
+  let timelineStart = 0;
+  let timelineEnd = 0;
+  let timelineFollowing = true;
+  let timelineInitialized = false;
+  let timelineRunKey: string | undefined;
+  let forceTimelineFollow = false;
+  let prependTimelineAdjust: { oldHeight: number; oldTop: number } | undefined;
+  let decisionOpen = true;
+  let decisionKey: string | undefined;
 
   function readApiSettings(): ApiSettings {
     try {
@@ -440,6 +451,7 @@ export function mountApp(root: HTMLElement): void {
     meta = loaded.value ?? emptyMeta();
     metaWarning = loaded.error ?? '';
     actionDraft = '';
+    resetTimelineView();
     void session.start(mode, autoPlay, (next) =>
       applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta));
   }
@@ -456,8 +468,227 @@ export function mountApp(root: HTMLElement): void {
     return `<div class="panel storage-warning" role="alert">${esc(warningText)}${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}</div>`;
   }
 
+  function resetTimelineView(): void {
+    timelineStart = 0;
+    timelineEnd = 0;
+    timelineFollowing = true;
+    timelineInitialized = false;
+    timelineRunKey = undefined;
+    forceTimelineFollow = false;
+    prependTimelineAdjust = undefined;
+  }
+
+  function isWideLayout(): boolean {
+    return window.innerWidth >= 900;
+  }
+
+  /** 对局界面占满视口，由时间线区域内部滚动；避免从已滚动的开局页继承滚动位置。 */
+  function setGamePageLock(locked: boolean): void {
+    document.body.classList.toggle('game-active', locked);
+    if (locked) {
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+  }
+
+  function renderStatusBar(currentState: WorldState): string {
+    const player = currentState.characters[currentState.playerId];
+    const attrDefs = scenarioAttributes(scenario);
+    const stats = attrDefs
+      .map((attr) => `<span>${esc(attr.label)} <b>${player.stats[attr.key]}</b></span>`)
+      .join('');
+    const lifeLabel = lifespanLabel(scenario);
+    const standing = getSocialStanding(currentState, scenario);
+    const society = getSociety(currentState);
+    const paused = currentState.paused ?? false;
+    return `
+      <header class="status-bar" aria-label="角色状态">
+        <div class="status-primary">
+          <span class="status-title">${esc(scenario.title)}</span>
+          <span class="status-date">${formatDate(currentState.year, currentState.month, currentState.week, currentState.timeUnit ?? 'month')}</span>
+          <span class="status-realm">${esc(scenario.realms[player.realmIndex])}</span>
+          <span class="status-age">${player.age}<small> 岁</small></span>
+        </div>
+        <div class="status-secondary">
+          <div class="compact-stats">${stats}</div>
+          <details class="status-details">
+            <summary>详情</summary>
+            <div class="status-more">
+              <div class="tags">${player.traits.map((trait) => `<span class="tag">${esc(trait)}</span>`).join('')}</div>
+              <div class="status-meta">${esc(lifeLabel)} ${player.lifespan} · ${currentState.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[currentState.timeUnit ?? 'month']}推进</div>
+              <div class="status-meta">${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
+            </div>
+          </details>
+        </div>
+      </header>`;
+  }
+
+  function renderNpcPanel(currentState: WorldState): string {
+    const npcs = Object.values(currentState.characters).filter((character) => character.id !== currentState.playerId);
+    if (npcs.length === 0) return '';
+    const lastTimelineYear = currentState.timeline[currentState.timeline.length - 1]?.year;
+    const hasNpcNews = npcs.some((npc) => npc.lastActionYear !== undefined && npc.lastActionYear === lastTimelineYear);
+    return `
+      <details class="npc-panel">
+        <summary class="npc-summary"><span>同行者 · ${npcs.length} 人</span>${hasNpcNews ? '<span class="npc-new">有新动态</span>' : ''}</summary>
+        <div class="npc-body">
+          ${npcs.map((npc) => {
+            const dead = isCharacterDead(npc);
+            const relations = Object.entries(npc.relationships ?? {})
+              .filter(([id]) => id !== currentState.playerId && currentState.characters[id])
+              .map(([id, value]) => `${currentState.characters[id].name} ${value}`)
+              .join(' · ');
+            return `
+              <div class="npc-row ${dead ? 'dead' : ''}">
+                <div class="npc-head"><strong>${esc(npc.name)}</strong>${dead ? '<span class="npc-dead">已故</span>' : ''}<span class="npc-realm">${esc(scenario.realms[Math.min(npc.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${npc.affinity ?? 50}</span></div>
+                <div class="npc-goal">目标：${esc(npc.goal ?? '')}</div>
+                ${relations ? `<div class="npc-rel">关系：${esc(relations)}</div>` : ''}
+                <div class="npc-action">${npc.lastActionYear !== undefined ? `第 ${npc.lastActionYear} 年 · ` : ''}${esc(npc.lastAction ?? '')}</div>
+              </div>`;
+          }).join('')}
+        </div>
+      </details>`;
+  }
+
+  function renderActionRow(currentState: WorldState): string {
+    const player = currentState.characters[currentState.playerId];
+    const canBreak = currentState.status === 'playing' && scenario.allowBreakthrough !== false
+      && player.realmIndex < scenario.realms.length - 1 && player.stats.spirit >= 30;
+    const metaBlocked = metaStorageStatus === 'corrupted';
+    return `
+      <div class="row action-row">
+        ${currentState.status === 'playing' && scenario.allowBreakthrough !== false && player.realmIndex < scenario.realms.length - 1
+          ? `<button class="btn" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${player.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
+          : ''}
+        <details class="more-menu">
+          <summary class="btn">更多</summary>
+          <div class="more-body">
+            ${currentState.status === 'playing' ? `<button class="btn" data-action="toggle-mode">${currentState.autoPlay ? '回到手动抉择' : '切换看海模式'}</button>` : ''}
+            <button class="btn" data-action="restart">重开一局</button>
+            <button class="btn" data-action="inventory" ${metaBlocked ? 'disabled' : ''}>天赋与装备</button>
+            <button class="btn" data-action="settings">API 设置</button>
+          </div>
+        </details>
+      </div>`;
+  }
+
+  function renderInputDock(currentState: WorldState): string {
+    if (currentState.status === 'ended') {
+      return '<footer class="input-dock ended-dock" aria-label="对局结束">本局已结束</footer>';
+    }
+    if (currentState.autoPlay) {
+      const paused = currentState.paused ?? false;
+      const playIcon = autoBusy ? '…' : paused ? '▶' : '⏸';
+      return `
+        <footer class="input-dock auto-dock" aria-label="看海控制">
+          <button class="btn speed-btn" data-action="speed" title="切换速度">${speed}x</button>
+          <button class="play-btn" data-action="toggle-auto" title="${paused ? '继续播放' : '暂停'}" aria-label="${paused ? '继续播放' : '暂停'}">${playIcon}</button>
+          <button class="tap-flow" data-action="tap-next" ${autoBusy ? 'disabled' : ''}>${autoBusy ? '岁月流转中…' : '轻触，让岁月流转'}</button>
+        </footer>`;
+    }
+    const actionBusy = snapshot.activity === 'action';
+    return `
+      <footer class="input-dock manual-dock" aria-label="自由行动">
+        <div class="free-action-input">
+          <textarea data-free-action rows="1" maxlength="300" placeholder="自由行动，例如：夜探城主府偷兵符" aria-label="自由行动" ${busy ? 'disabled' : ''}>${esc(actionDraft)}</textarea>
+          <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行'}</button>
+        </div>
+        <div class="input-hint">行动消耗${TIME_UNIT_COSTS[currentState.timeUnit ?? 'month']}，规则裁决；AI 只负责理解与叙述。</div>
+      </footer>`;
+  }
+
+  function renderCurrentEventCard(currentState: WorldState): string {
+    const presentation = currentState.pending ?? null;
+    const narrativeTarget = narrativeTargetFor(currentState);
+    const enhancedNarrative = narrativeTarget?.kind === 'pending' && narrativeMode !== 'off'
+      && narrativeEnhancement?.key === narrativeTarget.key && narrativeView === 'enhanced'
+      ? narrativeEnhancement.text : undefined;
+    const badge = presentation
+      ? `<span class="badge ${presentation.source === 'api' ? 'api' : ''}">${presentation.source === 'api' ? 'AI 生成' : '本地事件'}</span>`
+      : '';
+    const activity = snapshot.activity;
+    const manualTitle = activity === 'action' ? '行动判定中…' : '推演天机中…';
+    const manualText = activity === 'action' ? '正在裁定这次行动的后果……' : '正在读取你的命数……';
+    const title = busy ? manualTitle : (presentation?.title ?? '等待命运');
+    const choiceCount = presentation?.choices.length ?? 0;
+    return `
+      <details class="decision-card current-event" ${decisionOpen ? 'open' : ''}>
+        <summary class="decision-summary">
+          <span class="decision-kicker">当前事件</span>
+          <strong class="decision-title">${esc(title)}</strong>
+          <span class="decision-hint">${busy ? '推演中' : `${choiceCount} 个选择`}</span>
+        </summary>
+        <div class="decision-body">
+          <div class="narration">
+            <p>${busy ? manualText : esc(enhancedNarrative ?? presentation?.narration ?? '')}</p>
+            ${badge}
+          </div>
+          ${!busy ? renderNarrativeEnhancementControl(narrativeTarget) : ''}
+          <div class="choices">
+            ${(presentation?.choices ?? []).map((choice) => `<button class="choice" data-choice="${esc(choice.id)}" ${busy ? 'disabled' : ''}>${esc(choice.label)}</button>`).join('')}
+          </div>
+        </div>
+      </details>`;
+  }
+
+  function renderDecisionPane(currentState: WorldState): string {
+    if (currentState.status === 'ended') {
+      return `${renderEndingCard(currentState)}${renderNpcPanel(currentState)}${renderActionRow(currentState)}`;
+    }
+    const currentCard = currentState.autoPlay ? '' : renderCurrentEventCard(currentState);
+    return `${currentCard}${renderNpcPanel(currentState)}${renderActionRow(currentState)}`;
+  }
+
+  function renderTimelinePane(currentState: WorldState): string {
+    const total = currentState.timeline.length;
+    const timeUnit = currentState.timeUnit ?? 'month';
+    const target = narrativeTargetFor(currentState);
+    const entries = currentState.timeline.slice(timelineStart, timelineEnd);
+    const items = entries.map((entry, offset) => {
+      const index = timelineStart + offset;
+      const isCurrent = currentState.autoPlay && index === total - 1;
+      const enhanced = isCurrent && target?.kind === 'timeline' && narrativeMode !== 'off'
+        && narrativeEnhancement?.key === target.key && narrativeView === 'enhanced'
+        ? narrativeEnhancement.text : undefined;
+      const controlHtml = isCurrent && target ? renderNarrativeEnhancementControl(target) : '';
+      return renderTimelineEntry(entry, { timeUnit, isCurrent, enhancedNarration: enhanced, controlHtml });
+    }).join('');
+    const earlier = timelineStart > 0
+      ? `<button class="btn timeline-earlier" data-action="load-earlier">加载更早（还有 ${timelineStart} 条）</button>`
+      : '';
+    const empty = total === 0
+      ? `<div class="timeline-empty">${currentState.autoPlay ? '轻触下方按钮，让岁月开始流转。' : '尚无已发生的历史；当前事件在下方等待你的抉择。'}</div>`
+      : '';
+    return `
+      <section class="timeline-pane" aria-label="历史时间线">
+        <div class="timeline-scroll">
+          ${earlier}
+          ${items}
+          ${empty}
+        </div>
+      </section>`;
+  }
+
+  function updateTimelineLatestButton(): void {
+    if (!state) return;
+    const scrollEl = root.querySelector<HTMLElement>('[data-timeline-scroll]');
+    const button = root.querySelector<HTMLButtonElement>('[data-action="return-latest"]');
+    if (!scrollEl || !button) return;
+    const total = state.timeline.length;
+    const hasNewer = timelineEnd < total;
+    const nearBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight <= 48;
+    const show = total > 0 && (hasNewer || !nearBottom);
+    button.hidden = !show;
+    if (show) button.textContent = hasNewer ? `返回最新（+${total - timelineEnd}）` : '返回最新';
+    // 无未读且已滚回底部时恢复跟随；有未读或远离底部时保持冻结，由“返回最新”显式恢复。
+    timelineFollowing = !hasNewer && nearBottom;
+  }
+
   function render(): void {
+    let timelineScrollPlan: { mode: 'bottom' | 'preserve' | 'prepend'; oldTop: number; oldHeight: number } | undefined;
+    let freeInputFocus: { start: number | null; end: number | null } | undefined;
     if (showMeta) {
+      setGamePageLock(false);
       clearTimer();
       mountMetaPanel(root, scopeForScenario(), () => {
         reloadMetaFromStorage();
@@ -467,6 +698,7 @@ export function mountApp(root: HTMLElement): void {
       return;
     }
     if (showWorlds) {
+      setGamePageLock(false);
       clearTimer();
       mountWorldManager(root, activeWorldId, (selectedId) => {
         activeWorldId = selectedId;
@@ -480,6 +712,7 @@ export function mountApp(root: HTMLElement): void {
     const storageBlocked = snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted';
     const metaBlocked = metaStorageStatus === 'corrupted';
     if (!state) {
+      setGamePageLock(false);
       root.innerHTML = `
         <div class="wrap">
           ${storageWarningHtml(warning)}
@@ -525,127 +758,75 @@ export function mountApp(root: HTMLElement): void {
           </div>
         </div>`;
     } else {
-      const presentation = state.pending ?? null;
-      const p = state.characters[state.playerId];
-      const attrDefs = scenarioAttributes(scenario);
-      const statsBar = attrDefs.map((attr) => `<span>${esc(attr.label)} <b>${p.stats[attr.key]}</b></span>`).join('');
-      const lifeLabel = lifespanLabel(scenario);
-      const narrativeTarget = narrativeTargetFor(state);
-      const enhancedNarrative = narrativeTarget?.kind === 'pending' && narrativeMode !== 'off'
-        && narrativeEnhancement?.key === narrativeTarget.key && narrativeView === 'enhanced'
-        ? narrativeEnhancement.text : undefined;
-      const badge = presentation && !state.autoPlay
-        ? `<span class="badge ${presentation.source === 'api' ? 'api' : ''}">${presentation.source === 'api' ? 'AI 生成' : '本地事件'}</span>`
-        : '';
-      const activity = snapshot.activity;
-      const manualTitle = activity === 'action' ? '行动判定中…' : '推演天机中…';
-      const manualText = activity === 'action' ? '正在裁定这次行动的后果……' : '正在读取你的命数……';
-      const scene = state.status === 'ended'
-        ? renderEndingCard(state)
-        : state.autoPlay
-          ? renderAutoScene()
-          : `<div class="panel narration">
-              <div class="meta"><h2 style="margin:0">${busy ? manualTitle : esc(presentation?.title ?? '')}</h2>${badge}</div>
-              <p>${busy ? manualText : esc(enhancedNarrative ?? presentation?.narration ?? '')}</p>
-              ${!busy ? renderNarrativeEnhancementControl(narrativeTarget) : ''}
-            </div>
-            <div class="choices">
-              ${(presentation?.choices ?? []).map((c) => `<button class="choice" data-choice="${esc(c.id)}" ${busy ? 'disabled' : ''}>${esc(c.label)}</button>`).join('')}
-            </div>
-            ${renderFreeActionPanel()}`;
+      setGamePageLock(true);
+      const previousTimelineEl = root.querySelector<HTMLElement>('[data-timeline-scroll]');
+      const previousScrollTop = previousTimelineEl?.scrollTop ?? 0;
+      const previousScrollHeight = previousTimelineEl?.scrollHeight ?? 0;
+      const previousNearBottom = previousTimelineEl
+        ? previousTimelineEl.scrollHeight - previousTimelineEl.scrollTop - previousTimelineEl.clientHeight <= 48
+        : true;
+      const freeInputBefore = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
+      if (freeInputBefore && document.activeElement === freeInputBefore) {
+        freeInputFocus = { start: freeInputBefore.selectionStart, end: freeInputBefore.selectionEnd };
+      }
 
-      const paused = state.paused ?? false;
-      const playIcon = autoBusy ? '…' : paused ? '▶' : '⏸';
-      const standing = getSocialStanding(state, scenario);
-      const society = getSociety(state);
-      const headerHtml = state.autoPlay
-        ? `<header class="hero-header">
-            <div class="hero-top">
-              <div class="hero-title">📜 ${esc(scenario.title)} <span class="divider">|</span> 人生手帐</div>
-              <div class="hero-age-row">
-                <span class="realm-tag">🧘 ${esc(scenario.realms[p.realmIndex])}</span>
-                <span class="hero-age">${p.age}<small> 岁</small></span>
-                <div class="auto-controls">
-                  <button class="btn speed-btn" data-action="speed">${speed}x</button>
-                  <div class="play-ring">
-                    <button class="play-btn" data-action="toggle-auto" title="${paused ? '继续播放' : '暂停'}">${playIcon}</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="compact-stats">
-              ${statsBar}
-            </div>
-            <details class="status-details">
-              <summary>详细状态</summary>
-              <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="hero-sub">⏳ ${esc(lifeLabel)} ${p.lifespan} · ${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${state.mode === 'api' ? 'API 驱动' : '本地随机'}${paused ? ' · 已暂停' : ''} · 每${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}推进 · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
-            </details>
-          </header>`
-        : `<div class="panel compact-status">
-            <div class="compact-top">
-              <span class="compact-title">《${esc(scenario.title)}》 · ${state.mode === 'api' ? 'API' : '本地'}</span>
-              <span class="compact-meta">${formatDate(state.year, state.month, state.week, state.timeUnit ?? 'month')} · ${esc(scenario.realms[p.realmIndex])} · ${p.age} 岁 / ${esc(lifeLabel)} ${p.lifespan}</span>
-            </div>
-            <div class="compact-stats compact-inline">
-              ${statsBar}
-            </div>
-            <details class="status-details">
-              <summary>详细状态</summary>
-              <div class="tags compact-tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-              <div class="society-line compact-society">${state.mode === 'api' ? 'API 驱动' : '本地随机'} · ${esc(lifeLabel)} ${p.lifespan} · 🏛 ${esc(standing.name)} · 秩序 ${society.stability} / 民生 ${society.prosperity} · 影响×${standing.multiplier.toFixed(2)}</div>
-            </details>
-          </div>`;
-
-      const current = state;
-      const npcs = Object.values(current.characters).filter((c) => c.id !== current.playerId);
-      const lastTimelineYear = current.timeline[current.timeline.length - 1]?.year;
-      const hasNpcNews = npcs.some((n) => n.lastActionYear !== undefined && n.lastActionYear === lastTimelineYear);
-      const npcHtml = npcs.length
-        ? `<details class="panel npc-panel">
-            <summary class="npc-summary"><span>同行者 · ${npcs.length} 人</span>${hasNpcNews ? '<span class="npc-new">有新动态</span>' : ''}</summary>
-            <div class="npc-body">
-              ${npcs.map((n) => {
-                const dead = isCharacterDead(n);
-                const relations = Object.entries(n.relationships ?? {})
-                  .filter(([id]) => id !== current.playerId && current.characters[id])
-                  .map(([id, value]) => `${current.characters[id].name} ${value}`)
-                  .join(' · ');
-                return `
-                  <div class="npc-row ${dead ? 'dead' : ''}">
-                    <div class="npc-head"><strong>${esc(n.name)}</strong>${dead ? '<span class="npc-dead">已故</span>' : ''}<span class="npc-realm">${esc(scenario.realms[Math.min(n.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${n.affinity ?? 50}</span></div>
-                    <div class="npc-goal">目标：${esc(n.goal ?? '')}</div>
-                    ${relations ? `<div class="npc-rel">关系：${esc(relations)}</div>` : ''}
-                    <div class="npc-action">${n.lastActionYear !== undefined ? `第 ${n.lastActionYear} 年 · ` : ''}${esc(n.lastAction ?? '')}</div>
-                  </div>`;
-              }).join('')}
-            </div>
-          </details>`
-        : '';
-
-      const canBreak = state.status === 'playing' && scenario.allowBreakthrough !== false
-        && p.realmIndex < scenario.realms.length - 1 && p.stats.spirit >= 30;
+      const totalTimeline = state.timeline.length;
+      const runKey = state.runId ?? `${state.scenarioId}:${state.seed}:${state.mode}`;
+      const pendingKey = state.pending ? `${state.turn}:${state.pending.eventId ?? state.pending.title}` : '';
+      if (pendingKey !== decisionKey) {
+        decisionKey = pendingKey;
+        // 手机端有历史时默认收起当前事件，把阅读空间留给时间线；无历史时直接展开。
+        decisionOpen = totalTimeline === 0 || isWideLayout();
+      }
+      if (!previousTimelineEl) timelineInitialized = false;
+      timelineScrollPlan = { mode: 'preserve', oldTop: previousScrollTop, oldHeight: previousScrollHeight };
+      if (forceTimelineFollow) {
+        forceTimelineFollow = false;
+        timelineInitialized = true;
+        timelineRunKey = runKey;
+        timelineFollowing = true;
+        timelineStart = Math.max(0, totalTimeline - TIMELINE_BATCH_SIZE);
+        timelineEnd = totalTimeline;
+        timelineScrollPlan = { mode: 'bottom', oldTop: 0, oldHeight: 0 };
+      } else if (prependTimelineAdjust) {
+        timelineScrollPlan = { mode: 'prepend', oldTop: prependTimelineAdjust.oldTop, oldHeight: prependTimelineAdjust.oldHeight };
+        prependTimelineAdjust = undefined;
+        timelineFollowing = false;
+        if (timelineEnd > totalTimeline) timelineEnd = totalTimeline;
+        if (timelineStart > timelineEnd) timelineStart = timelineEnd;
+      } else if (!timelineInitialized || timelineRunKey !== runKey || totalTimeline < timelineEnd) {
+        timelineRunKey = runKey;
+        timelineInitialized = true;
+        timelineFollowing = true;
+        timelineStart = Math.max(0, totalTimeline - TIMELINE_BATCH_SIZE);
+        timelineEnd = totalTimeline;
+        timelineScrollPlan = { mode: 'bottom', oldTop: 0, oldHeight: 0 };
+      } else if (timelineFollowing) {
+        if (previousNearBottom) {
+          timelineStart = Math.max(0, totalTimeline - TIMELINE_BATCH_SIZE);
+          timelineEnd = totalTimeline;
+          timelineScrollPlan = { mode: 'bottom', oldTop: 0, oldHeight: 0 };
+        } else {
+          // 玩家正在回看历史：冻结当前渲染窗口，不强制跳到最新。
+          timelineFollowing = false;
+          timelineScrollPlan = { mode: 'preserve', oldTop: previousScrollTop, oldHeight: previousScrollHeight };
+        }
+      }
+      // timelineFollowing 为 false 时保留已冻结的 [timelineStart, timelineEnd) 窗口。
       root.innerHTML = `
-        <div class="wrap ${state.autoPlay ? 'auto-wrap' : ''}">
+        <div class="wrap game-wrap ${state.autoPlay ? 'is-auto' : 'is-manual'}" data-game-shell>
           ${storageWarningHtml(warning)}
-          ${headerHtml}
-          ${scene}
-          ${!state.autoPlay ? renderHistory(state) : ''}
-          ${npcHtml}
-          <div class="row action-row">
-            ${state.status === 'playing' && scenario.allowBreakthrough !== false && p.realmIndex < scenario.realms.length - 1
-              ? `<button class="btn primary" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${p.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
-              : ''}
-            <details class="more-menu">
-              <summary class="btn">更多</summary>
-              <div class="more-body">
-                ${state.status === 'playing' ? `<button class="btn" data-action="toggle-mode">${state.autoPlay ? '回到手动抉择' : '切换看海模式'}</button>` : ''}
-                <button class="btn" data-action="restart">重开一局</button>
-                <button class="btn" data-action="inventory" ${metaBlocked ? 'disabled' : ''}>天赋与装备</button>
-                <button class="btn" data-action="settings">API 设置</button>
-              </div>
-            </details>
-          </div>
+          ${renderStatusBar(state)}
+          <main class="game-layout">
+            <div class="game-feed" data-timeline-scroll>
+              ${renderTimelinePane(state)}
+              <section class="decision-pane" aria-label="当前决策">
+                ${renderDecisionPane(state)}
+              </section>
+            </div>
+            <button class="return-latest" data-action="return-latest" hidden>返回最新</button>
+          </main>
+          ${renderInputDock(state)}
         </div>`;
     }
 
@@ -697,6 +878,7 @@ export function mountApp(root: HTMLElement): void {
     root.querySelector('[data-action="restart"]')?.addEventListener('click', () => {
       clearTimer();
       actionDraft = '';
+      resetTimelineView();
       rewardSelection = [];
       session.restart();
     });
@@ -717,6 +899,31 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelector('[data-action="tap-next"]')?.addEventListener('click', () => {
       void session.stepAuto();
+    });
+    root.querySelector('[data-action="load-earlier"]')?.addEventListener('click', () => {
+      const scrollEl = root.querySelector<HTMLElement>('[data-timeline-scroll]');
+      if (!scrollEl) return;
+      prependTimelineAdjust = { oldHeight: scrollEl.scrollHeight, oldTop: scrollEl.scrollTop };
+      timelineFollowing = false;
+      timelineStart = Math.max(0, timelineStart - TIMELINE_BATCH_SIZE);
+      render();
+    });
+    root.querySelector('[data-action="return-latest"]')?.addEventListener('click', () => {
+      forceTimelineFollow = true;
+      render();
+    });
+    root.querySelectorAll<HTMLDetailsElement>('details.current-event').forEach((details) => {
+      details.addEventListener('toggle', () => {
+        const wasOpen = decisionOpen;
+        decisionOpen = details.open;
+        if (!wasOpen && details.open && !isWideLayout()) {
+          const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]');
+          if (feed) {
+            feed.scrollTop = feed.scrollHeight;
+            updateTimelineLatestButton();
+          }
+        }
+      });
     });
     root.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -788,8 +995,31 @@ export function mountApp(root: HTMLElement): void {
       }
     });
 
-    const timelineEl = root.querySelector<HTMLDivElement>('.timeline');
-    if (timelineEl) timelineEl.scrollTop = timelineEl.scrollHeight;
+    const timelineEl = root.querySelector<HTMLElement>('[data-timeline-scroll]');
+    if (timelineEl && timelineScrollPlan) {
+      if (timelineScrollPlan.mode === 'bottom') {
+        timelineEl.scrollTop = timelineEl.scrollHeight;
+      } else if (timelineScrollPlan.mode === 'prepend') {
+        timelineEl.scrollTop = timelineEl.scrollHeight - timelineScrollPlan.oldHeight + timelineScrollPlan.oldTop;
+      } else {
+        timelineEl.scrollTop = timelineScrollPlan.oldTop;
+      }
+      timelineEl.addEventListener('scroll', updateTimelineLatestButton, { passive: true });
+      updateTimelineLatestButton();
+    }
+    if (freeInputFocus) {
+      const input = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
+      if (input) {
+        input.focus();
+        if (freeInputFocus.start !== null && freeInputFocus.end !== null) {
+          try {
+            input.setSelectionRange(freeInputFocus.start, freeInputFocus.end);
+          } catch {
+            // 某些输入控件不支持 selection，忽略即可。
+          }
+        }
+      }
+    }
   }
 
   async function submitFreeAction(): Promise<void> {
@@ -802,71 +1032,6 @@ export function mountApp(root: HTMLElement): void {
       actionDraft = '';
       refreshUi();
     }
-  }
-
-  function renderFreeActionPanel(): string {
-    if (!state || state.status !== 'playing' || state.autoPlay) return '';
-    const actionBusy = snapshot.activity === 'action';
-    return `
-      <div class="panel free-action-panel">
-        <div class="meta"><strong>自由行动</strong><span class="sub" style="margin:0">规则裁决 · AI / 模板叙述</span></div>
-        <textarea data-free-action rows="2" maxlength="300" placeholder="输入你想做的事，例如：夜探城主府偷兵符" ${busy ? 'disabled' : ''}>${esc(actionDraft)}</textarea>
-        <div class="row">
-          <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行行动'}</button>
-        </div>
-        <div class="sub" style="margin:6px 0 0">行动会消耗${TIME_UNIT_COSTS[state.timeUnit ?? 'month']}，由规则决定成败；模型只负责理解意图与叙述，不决定数值。</div>
-      </div>`;
-  }
-
-  function renderLastEcho(currentState: WorldState): string {
-    const last = currentState.timeline[currentState.timeline.length - 1];
-    if (!last) return '';
-    const body = last.action
-      ? `<p class="echo-narration">${esc(last.narration)}</p><div class="echo-check">${esc(last.outcome ?? '')}</div>`
-      : `<p class="echo-outcome">${esc(last.outcome ?? last.narration)}</p>`;
-    return `
-      <section class="echo-panel">
-        <div class="echo-label">上回余波</div>
-        <div class="echo-title">${esc(last.title)}</div>
-        ${body}
-        ${last.social ? `<div class="echo-social">🏛 ${esc(last.social.summary)}</div>` : ''}
-        ${last.deltas.length > 0 ? `<div class="deltas">${last.deltas.map((d) => `<span class="delta ${d.delta > 0 ? 'plus' : 'minus'}">${esc(d.label)} ${d.delta > 0 ? '+' : ''}${d.delta}</span>`).join('')}</div>` : ''}
-        ${last.news?.length ? `<div class="echo-news">${last.news.map((n) => `<div>🍃 ${esc(n)}</div>`).join('')}</div>` : ''}
-      </section>`;
-  }
-
-  function renderFateLog(currentState: WorldState): string {
-    // 最新一条已在「上回余波」完整展示，长卷只呈现更早的简要记录。
-    const recent = currentState.log.slice(0, -1).slice(-5).reverse();
-    const olderCount = Math.max(0, currentState.log.length - 1 - recent.length);
-    if (recent.length === 0 && olderCount === 0) return '';
-    return `
-      <div class="fate-section">
-        <div class="fate-head"><span>命运长卷</span>${olderCount > 0 ? `<span class="fate-more">更早 ${olderCount} 条</span>` : ''}</div>
-        <div class="log compact-log">${recent.map((l) => `<div><b>${formatDate(l.year, l.month, l.week, currentState.timeUnit ?? 'month')}</b> ${esc(l.text)}</div>`).join('')}</div>
-      </div>`;
-  }
-
-  function renderHistory(currentState: WorldState): string {
-    const last = currentState.timeline[currentState.timeline.length - 1];
-    if (!last && currentState.log.length <= 1) return '';
-    const deltaText = last?.deltas.length
-      ? last.deltas.map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(' · ')
-      : '';
-    const summary = last
-      ? `命运长卷 · ${formatDate(last.year, last.month, last.week, currentState.timeUnit ?? 'month')} · ${last.title}`
-      : '命运长卷';
-    return `
-      <details class="panel history-panel">
-        <summary class="history-summary">
-          <span class="history-title">${esc(summary)}</span>
-          ${deltaText ? `<span class="history-deltas">${esc(deltaText)}</span>` : ''}
-        </summary>
-        <div class="history-body">
-          ${last ? renderLastEcho(currentState) : ''}
-          ${renderFateLog(currentState)}
-        </div>
-      </details>`;
   }
 
   function renderEndingCard(currentState: WorldState): string {
@@ -927,41 +1092,6 @@ export function mountApp(root: HTMLElement): void {
           <button class="btn" data-action="inventory">查看仓库</button>
         </div>
       </div>`;
-  }
-
-  function renderAutoScene(): string {
-    if (!state) return '';
-    if (state.timeline.length === 0) {
-      return `<div class="panel timeline"><p class="sub">${autoBusy ? '推演天机中……' : '轻触下方「让岁月流转」，开启这一生。'}</p></div>`;
-    }
-    const entries = state.timeline;
-    const timeUnit = state.timeUnit ?? 'month';
-    const narrativeTarget = narrativeTargetFor(state);
-    return `
-      <div class="panel timeline">
-        ${entries.map((entry, index) => {
-          const isCurrent = index === entries.length - 1;
-          const narration = isCurrent && narrativeTarget?.kind === 'timeline' && narrativeMode !== 'off'
-            && narrativeEnhancement?.key === narrativeTarget.key && narrativeView === 'enhanced'
-            ? narrativeEnhancement.text : entry.narration;
-          return `
-            <article class="tl-item ${isCurrent ? 'current' : ''}">
-              <div class="tl-year">${formatDate(entry.year, entry.month, entry.week, timeUnit)} · ${entry.age} 岁 ${isCurrent ? '<span class="current-mark">◀ 当前</span>' : ''}</div>
-              <div class="tl-title">${esc(entry.title)}</div>
-              <p>${esc(narration)}</p>
-              ${entry.outcome ? `<p class="tl-outcome">${esc(entry.outcome)}</p>` : ''}
-              ${entry.social ? `<div class="tl-social">🏛 ${esc(entry.social.summary)}</div>` : ''}
-              ${entry.secret ? `<div class="tl-secret">✨ 隐藏分支「${esc(entry.secret)}」</div>` : ''}
-              ${entry.news?.length ? `<div class="tl-news">${entry.news.map((n) => `<div>🍃 ${esc(n)}</div>`).join('')}</div>` : ''}
-              ${entry.deltas.length > 0 ? `<div class="deltas">${entry.deltas.map((d) => `<span class="delta ${d.delta > 0 ? 'plus' : 'minus'}">${esc(d.label)} ${d.delta > 0 ? '+' : ''}${d.delta}</span>`).join('')}</div>` : ''}
-            </article>`;
-        }).join('')}
-      </div>
-      ${renderNarrativeEnhancementControl(narrativeTarget)}
-      ${state.status === 'playing' ? `
-        <button class="tap-flow" data-action="tap-next" ${autoBusy ? 'disabled' : ''}>
-          ${autoBusy ? '岁月流转中…' : '轻触，让岁月流转'}
-        </button>` : ''}`;
   }
 
   function openSettingsDialog(): void {

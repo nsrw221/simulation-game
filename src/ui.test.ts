@@ -40,9 +40,11 @@ test('UI starts a local game, selects a choice and submits a free action', async
     root.querySelector<HTMLButtonElement>('[data-action="set-time-unit"][data-unit="week"]')!.click();
     assert.equal(win.localStorage.getItem('simulation-game:time-unit'), 'week');
     root.querySelector<HTMLButtonElement>('[data-action="set-time-unit"][data-unit="month"]')!.click();
+    win.document.documentElement.scrollTop = 180;
     root.querySelector<HTMLButtonElement>('[data-action="start-local"]')!.click();
     await waitFor(() => root.querySelectorAll('[data-choice]').length > 0);
     assert.ok(root.querySelectorAll('[data-choice]').length >= 2);
+    assert.equal(win.document.documentElement.scrollTop, 0, 'starting a game resets inherited page scroll');
 
     root.querySelector<HTMLButtonElement>('[data-choice]')!.click();
     await waitFor(() => {
@@ -50,23 +52,36 @@ test('UI starts a local game, selects a choice and submits a free action', async
       const input = root.querySelector<HTMLTextAreaElement>('[data-free-action]');
       return Boolean(button && !button.disabled && input && !input.disabled);
     });
-    assert.ok(root.querySelector('.echo-panel'), 'previous choice outcome should remain visible');
-    const status = root.querySelector('.compact-status');
-    const history = root.querySelector<HTMLDetailsElement>('details.history-panel');
+    assert.ok(root.querySelector('.status-bar'), 'compact status bar should be visible');
+    assert.ok(root.querySelector('.timeline-pane'), 'history timeline should be visible');
+    assert.ok(root.querySelector('.decision-pane'), 'decision area should be visible');
+    assert.ok(root.querySelector('.input-dock'), 'free action should sit in the bottom input dock');
+    assert.equal(win.document.body.classList.contains('game-active'), true, 'game view should lock page scrolling');
+    const historyItems = root.querySelectorAll('.timeline-scroll .tl-item');
+    assert.ok(historyItems.length >= 1, 'previous choice should remain readable in the expanded timeline');
+    assert.ok(root.querySelector('.timeline-scroll .tl-outcome, .timeline-scroll .tl-narration')?.textContent);
+    assert.equal(root.querySelector('details.history-panel'), null, 'history must no longer be a collapsed details panel');
+    const current = root.querySelector<HTMLDetailsElement>('.decision-pane details.current-event');
+    assert.ok(current && current.open, 'current event should be the expanded decision at the end of the timeline');
+    assert.ok(current?.querySelector('.choices [data-choice]'));
+    const statusDetails = root.querySelector<HTMLDetailsElement>('.status-bar details.status-details');
     const npc = root.querySelector<HTMLDetailsElement>('details.npc-panel');
     const more = root.querySelector<HTMLDetailsElement>('details.more-menu');
-    assert.ok(status);
-    assert.ok(history && !history.open, 'history should be collapsed by default');
+    assert.ok(statusDetails && !statusDetails.open, 'detailed status should be collapsed by default');
     assert.ok(npc && !npc.open, 'npc panel should be collapsed by default');
     assert.ok(more && !more.open, 'more actions should be collapsed by default');
     assert.ok(more.querySelector('[data-action="restart"]'));
     assert.ok(more.querySelector('[data-action="inventory"]'));
-    const order = [...root.querySelectorAll('.compact-status, .narration, .choices, .history-panel, .npc-panel, .action-row')]
+    const order = [...root.querySelectorAll('.status-bar, .timeline-pane, .decision-pane, .input-dock')]
       .map((el) => el.className);
-    assert.match(order[0], /compact-status/);
-    assert.ok(order.indexOf('choices') < order.findIndex((c) => c.includes('history-panel')));
-    assert.ok(order.findIndex((c) => c.includes('history-panel')) < order.findIndex((c) => c.includes('npc-panel')));
+    assert.match(order[0], /status-bar/);
+    assert.match(order[1], /timeline-pane/);
+    assert.match(order[2], /decision-pane/);
+    assert.match(order[3], /input-dock/);
+    assert.ok(root.querySelector('.input-dock [data-free-action]'), 'free action textarea must be in bottom input area');
+    assert.ok(root.querySelector('.input-dock [data-action="submit-action"]'), 'free action submit must be in bottom input area');
 
+    const historyCountBeforeAction = historyItems.length;
     const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
     textarea.value = '寻找山中的线索';
     textarea.dispatchEvent(new win.Event('input', { bubbles: true }));
@@ -87,6 +102,7 @@ test('UI starts a local game, selects a choice and submits a free action', async
     assert.equal(last.action.text, '寻找山中的线索');
     assert.match(last.outcome, /判定/);
     assert.match(saved.log[saved.log.length - 1].text, /自由行动/);
+    assert.ok(root.querySelectorAll('.timeline-scroll .tl-item').length > historyCountBeforeAction);
     assert.equal(root.querySelector('.storage-warning'), null);
   } finally {
     dom.window.close();
