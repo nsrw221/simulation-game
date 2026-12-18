@@ -1,8 +1,12 @@
 # simulation-game 开发续接
 
+## 2026-12-19 版本号规范梳理（tpabst）
+
+清明在 `docs/versioning-cleanup`（基线 `ba45cff`）更新 `docs/VERSIONING.md` 及 CHANGELOG 引用。产品版本只在正式发布时更新：PATCH 用于兼容修复与测试/文档/审计类小更新，MINOR 对应完整阶段新功能，MAJOR 仅用于不兼容升级；任务与评审批次使用 `YYYY-MM-DD-rN` 日期迭代号（如 `2026-12-19-r1`），不进入 `package.json` 或 Git 标签。规划稿修订、单局存档结构、局外存档结构、世界卡协议、世界内容修订分别命名。既有 `v0.1.0`–`v0.7.0` 标签与历史保留，当前产品版本仍为 `0.7.0`；本次为纯文档改动，不改 `package.json`、锁文件或标签。文档相对内链与 `git diff --check` 已核对；未跑运行时测试。
+
 ## 2026-12-18 修仙长局反馈 · 诊断与设计待确认
 
-本轮仅在 `analysis/cultivation-plan`（基线 main/v0.7.0 `84a13f8`）整合，不改变产品版本或部署。先读[制作人决策稿](docs/CULTIVATION_REVIEW.md)与[规划 v1.8](docs/DEVELOPMENT_PLAN.md)。日级 `ce2d108`、v3 和发布备注分支保持隔离。下文此前任务状态为历史记录。
+本轮仅在 `analysis/cultivation-plan`（基线 main/v0.7.0 `84a13f8`）整合，不改变产品版本或部署。先读[制作人决策稿](docs/CULTIVATION_REVIEW.md)与[规划稿 v1.8](docs/DEVELOPMENT_PLAN.md)。日级 `ce2d108`、v3 和发布备注分支保持隔离。下文此前任务状态为历史记录。
 
 - 清明 t9xv6v [修仙数值基线](docs/GROWTH_BASELINE.md)及 scripts/growth-baseline.mjs。先冻结待选再手动突破，不能颠倒随机顺序。大雪拆分 1–100、101–200 复核四单位 × 两策略 × 五境，40 组到达人数、尝试与失败次数全部匹配，八组灵力账一致。
 - 立夏 t00t1b [事件与混合诊断](docs/EVENT_HYBRID_AUDIT.md) `1ac13bd`；大雪复核 24 局中 9 局化神，订正终局统计及 requirement.maxRealm 能力，模拟 15 组 API 故障。立夏 tpdkbi 独审 `748f75e` 首年脚本，采纳分母、跨年截断、训练段与兼容性补充。

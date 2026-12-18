@@ -7,7 +7,11 @@
 
 当前产品版本：`0.7.0`（2026-12-18）。
 
-## 未发布 · 修仙长局诊断（规划 v1.8）
+## 未发布 · 版本号规范澄清（2026-12-19）
+
+更新 [VERSIONING.md](./VERSIONING.md)：产品版本只在正式发布时按 PATCH/MINOR/MAJOR 递增；PATCH 用于兼容修复与测试、文档、审计类小更新，MINOR 对应完整阶段新功能，MAJOR 仅用于不兼容升级；任务与评审批次使用 `YYYY-MM-DD-rN` 日期迭代号，不再占用产品版本。规划稿修订、单局存档结构、局外存档结构、世界卡协议（`schemaVersion`）和世界内容修订（`contentVersion`）分开命名。既有 `v0.1.0`–`v0.7.0` 标签与历史保留，产品版本仍为 `0.7.0`，不改 `package.json`、锁文件或标签。
+
+## 未发布 · 修仙长局诊断（规划稿 v1.8）
 
 记录 [首年压力路线与灵力审计](CULTIVATION_REVIEW.md)、[逐境成长基线](GROWTH_BASELINE.md)、[事件和 H1-lite 独审](EVENT_HYBRID_AUDIT.md)、成长参数提案及[玩法依赖](DEVELOPMENT_PLAN.md)。仅提交离线模拟和文档，不改运行时、数值、存档、世界卡、产品版本或发布标签。改后数据待规则批准和实测。
 
