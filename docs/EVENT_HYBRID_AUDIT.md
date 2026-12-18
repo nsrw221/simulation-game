@@ -4,7 +4,7 @@
 
 - **性质**：只读源码审查 + 固定种子本地模拟 + 既有 mock 测试复核；未修改任何生产代码、测试、世界卡或存档协议，未调用实网 API，未读取任何凭据。
 - **当前额度**：本会话无 `/usage` 或额度查询接口，订阅余额、重置时间与按量 API 消耗均无可靠读数，记为**未知**。
-- **衔接边界**：遵循 [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md) P4 与 [ARCHITECTURE.md](./ARCHITECTURE.md) 第 127–168 行：混合能力优先通过**组合、配置或独立叙事服务**实现，**不机械新增第三套 `HybridDriver`**；H0-lite / H1-lite 已落地，完整 H0–H2 尚未全部完成。
+- **衔接边界**：遵循 [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md) P4 与 [ARCHITECTURE.md](./ARCHITECTURE.md) 的「目标架构（v1.5 规划，未实现）」和「运行时模式候选」：混合能力优先通过**组合、配置或独立叙事服务**实现，**不机械新增第三套 `HybridDriver`**；H0-lite / H1-lite 已落地，完整 H0–H2 尚未全部完成。
 
 ## 1. 结论摘要（按严重程度）
 
@@ -57,7 +57,7 @@
 
 1. **失败后本回合不自动恢复**：自动模式下 `autoAttemptedKeys.add(target.key)` 在请求前执行（`app.ts:298`），若遇 429/超时失败，本回合不会再自动尝试，只能手动点「重新生成增强」或进入下一回合。建议区分「可重试错误（429/超时/5xx）」与「终止错误（401/无效输出）」，对可重试错误允许有限次退避重试。
 2. **历史与刷新边界**：增强文本只在当前界面内存保留，刷新或推进后消失；历史时间线条目只显示本地原文。这是「不污染存档」的合理取舍，但 UI 提示应明确「增强仅当前回合可见」，避免玩家误以为已保存。
-3. **事实一致性无运行时校验**：`parseNarrationEnhancement` 只校验格式与长度，AI 若在增强正文中虚构奖励/人物死亡，虽不会改档，但可能误导玩家。完整 H1 应按 `DEVELOPMENT_PLAN.md:234` 做同模型/同上下文对照（自然度、事实一致性、人物合理性、重复表达、延迟与 Token），不以单次输出定案。
+3. **事实一致性无运行时校验**：`parseNarrationEnhancement` 只校验格式与长度，AI 若在增强正文中虚构奖励/人物死亡，虽不会改档，但可能误导玩家。完整 H1 应按 `DEVELOPMENT_PLAN.md` P4 的「默认叙事质量验证（H1）」做同模型/同上下文对照（自然度、事实一致性、人物合理性、重复表达、延迟与 Token），不以单次输出定案。
 
 ## 4. 本地 / 超时 / 401 / 429 / 无效输出路径追踪
 
@@ -75,7 +75,7 @@
 
 ## 5. 混合驱动降级与恢复设计（组合式，不新建 `HybridDriver`）
 
-遵循 `DEVELOPMENT_PLAN.md:231` 与 `ARCHITECTURE.md:137, 156`，将「事实与规则（本地权威）」与「叙事呈现（可选 AI）」解耦，通过**结构化错误 + 统一降级策略 + 会话级熔断状态**实现，不修改 `ModeDriver` 接口：
+遵循 `DEVELOPMENT_PLAN.md` P4 的「混合驱动候选」与 `ARCHITECTURE.md` 的「运行时模式候选」，将「事实与规则（本地权威）」与「叙事呈现（可选 AI）」解耦，通过**结构化错误 + 统一降级策略 + 会话级熔断状态**实现，不修改 `ModeDriver` 接口：
 
 1. **结构化错误（替代字符串正则）**
    - 在 `ApiDriver` 内部定义 `ApiRequestError extends Error`，携带 `kind: 'timeout' | 'network' | 'http' | 'invalid_output' | 'gate' | 'local_state' | 'local_exclusive' | 'aborted'`、`status?: number`、`retryAfterMs?: number`。
@@ -118,7 +118,7 @@
 
 1. **P1 工程修复（小范围、低风险）**：`ApiDriver` 结构化错误 + 自由行动本地兜底（T8/T9）+ 401/403 熔断与 429 退避（T10/T11），不改存档协议与 `ModeDriver`。
 2. **P2 内容去重小样（修仙）**：「同道求助」标题与境界/历史变体 + 高境界凡间事件分层（T14 对照），优先复用 `composeChoices` 与现有 flag。
-3. **P3 完整 H0/H1 对照**：按 `DEVELOPMENT_PLAN.md:240-242` 对都市链与修仙日常/转折/自由行动做同模型对照，评估是否引入本地摘要或独立叙事服务，不预先建设 `HybridDriver`。
+3. **P3 完整 H0/H1 对照**：按 `DEVELOPMENT_PLAN.md` 的「候选验证 H0–H2」对都市链与修仙日常/转折/自由行动做同模型对照，评估是否引入本地摘要或独立叙事服务，不预先建设 `HybridDriver`。
 
 ## 8. 验证记录与回滚
 
