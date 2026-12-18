@@ -6,6 +6,27 @@
 
 2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次实现基线 `dfcdf41`
 
+## 2026-12-18 棉麻独立复核
+
+远端 `783cf41` 与本地一致。首轮 `029073e` 的零灵力收益及 API 重放问题经 `993735c` 修复。种子 42 仅保留玩家与苏晚晴，构造共享经历，灵力 0/1/2 不显示，3/4/30 各扣 3。清空经历后用模拟 API 重放完整选项和自动效果，两者均回退至「破伞共渡」，实际结算后双方无共抄记忆。npm test 247 项通过，npm run build 和 git diff --check 通过。同步[架构](docs/ARCHITECTURE.md)与[创作说明](docs/content-authoring/CULTIVATION.md)。
+
+本轮复现通过，旧 pending 仍按冻结选项结算。专属效果按原文匹配，改写文本、同数值普通效果不在保证内。未测真机和真实 API，额度及重置时间未知。待制作人试玩，不合并或发布。
+
+## 2026-12-18 事件组合实现与自审
+
+执行人：DeepSeek Harness（雪纺）。独立工作区 `/root/workspace/simulation-events`，分支 `feature/event-composition`。棉麻从 main `bc0ad82` 建立该分支并提交设计 `6f91631`（[事件与选项组合设计](docs/EVENT_COMPOSITION.md)）；雪纺在此基础上完成实现、测试、自审与报告。
+
+- **实现提交**：`e8283e853ffdb7072e497fd3ce786d6dd8fc34d3`（`feat: compose event choices from reusable sources`）。
+- **首轮复核返修提交**：`993735c456b542eeee2f1383d1051f98e580e917`（`fix: gate shared inheritance option and guard API exclusive effects`）。棉麻首轮复核指出的两项实际结算漏洞已修正：新选项要求玩家灵力 >=3（0/2 不出现、正文不提示，3 可出现并扣 3 点；旧 pending 保留原结算）；API 原创内容未匹配静态事件时经世界侧可选 `canAcceptApiEffect` 守卫检查，手动与自动 API 都不能把本地专属记忆/最近行动当作原创效果写入，普通原创效果和静态匹配保持且不额外消耗随机。
+- **自审报告**：[2026-12-18 事件与选项组合实现：开发模型自审](docs/reviews/2026-12-18-event-composition.md)。
+- **改动文件**：新增 `src/core/event-composition.ts`、`src/event-composition.test.ts`、`src/p3-event-composition.test.ts`；修改 `src/scenarios/cultivation.ts`、`src/scenarios/urban.ts`、`src/core/types.ts`、`src/core/api-driver.ts`、`docs/EVENT_COMPOSITION.md`、本文件和上述报告。未改世界卡 schema、存档结构、随机算法或依赖；API 驱动只增加可选守卫调用，静态匹配与普通原创效果保持。
+- **玩法影响**：通用 `composeChoices` 汇合只读情境的选项来源并克隆效果；`companion-request` 在存活的苏晚晴、修行动机、`shared-inheritance`、灵力 >=3 同时满足时追加带灵力代价的 `use-shared-inheritance`（不写 flag、不替代或重复结算青灯拆篇）；都市普通/内推调整改用同一函数静态组装，两个事件 ID、选项顺序、效果、条件、权重及 `urbanWorld` 运行时 JSON 保持不变。
+- **验证结果**：`npm test` 247 项通过（基线 230，累计新增 17 项，0 失败/跳过/TODO），`npm run build` 成功（36 modules），`git diff --check` 通过；固定种子 5 正常开局可走到新选项；灵力 0/2/3 边界和旧 pending 读档结算已验证；手动/自动模拟 API 的专属效果回退、真实结算、随机数一致与普通原创/静态匹配均已验证；都市世界卡运行时 JSON 与改动前完全一致。模拟 API 证据来自 mock，未调用真实 API。
+- **未验证/遗留**：真实浏览器/手机人工试玩、真实游戏 API、真实玩家长局体验未验证；当前额度、重置时间与按量消耗未知。`docs/content-authoring/` 与 `docs/ARCHITECTURE.md` 未在本轮允许改动范围内同步，待整合人处理。API 守卫按专属记忆/最近行动精确识别，普通 API 仍可发放相同数值但不含专属标记；只有修仙世界接入了守卫，纯世界卡无此代码钩子。新选项按“追加”位于 `decline` 之后；如需改为“婉拒最后”，由复核决定。
+- **下一步**：棉麻复核 `feature/event-composition` 的返修提交；复核前不合入 `main`、不推送 `main`、不发布版本或打标签。移动端时间线与日级时间仍在各自独立分支。
+
+2026-12-18 · 产品 v0.5.1（未发布新版本） · 规划 v1.7 · 本次设计基线 `6f91631`
+
 ## 最近一次交接（2026-12-18 事件调度优化与修仙内容扩充）
 
 先读[协作规范](AGENTS.md)。本次由 k3 响应 Alpha 试玩反馈（本地模式事件数量不足、重复率过高），完成任务一事件调度优化、任务二修仙内容扩充、任务三组合式「同道求助」纵向验证与任务四可玩性统计；不改世界卡 JSON 协议、存档版本或外部依赖。

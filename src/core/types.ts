@@ -286,6 +286,12 @@ export interface Scenario {
    */
   canPresentEvent?(state: WorldState, eventId: string): boolean;
   /**
+   * 代码侧 API 原创效果守卫（不进入世界卡 JSON 或快照）：
+   * API 原创内容未匹配静态事件时，若效果包含仅本地组合事件才能产生的专属记忆/效果，
+   * 返回 false 表示拒绝该 API 内容并回退本地。不得修改状态或消耗随机数。
+   */
+  canAcceptApiEffect?(state: WorldState, effect: ChoiceEffect): boolean;
+  /**
    * 代码侧动态事件原型（不进入世界卡 JSON 或快照）：
    * 返回当前状态下可组合的事件原型（占位内容），由 resolveDynamicEvent 实例化。
    * 无可行参与者/动机时返回空数组，原型不进入事件池。

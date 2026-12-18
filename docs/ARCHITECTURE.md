@@ -77,6 +77,12 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 - **苏晚晴共享传承小样**：`ancient-cave:seal` → `cave-return:share`（`shared-inheritance`）→ `inheritance-study`（青灯拆篇，要求 `npc_su` 存活且可参与）。互校/分篇研读写入链记录 `inheritance-studied` 并增加好感，独留总纲则降低好感并写入 NPC 记忆；独享 `inheritance` 与雷劫路线不变。
 - **信息、知识与记忆边界（未实现）**：当前只有玩家记忆、NPC 记忆和 flags；尚无人物已知事实/错误认知/传闻传播模型。“外门风声”类后续必须先有真实信息来源，“分道或同契”类契约需先验证关系模型，均不在本轮实现。
 
+### 事件选项组合（代码侧）
+
+[组合设计](EVENT_COMPOSITION.md)在 `src/core/event-composition.ts` 落地。都市调整在建卡时组合，修仙求助在绑定人物后组合。来源按声明顺序提供适用选项，组合函数校验 ID 并深复制效果。短暂情境不持久化，读档使用已有 pending。
+
+静态匹配仍走本地事件准入。未匹配静态事件的 API 手动选项和自动结果受可选的 Scenario.canAcceptApiEffect 约束。修仙钩子识别三条专属原文，不能识别任意改写或据数值推断来源。扩展时应考虑可验证的行动引用，避免依赖更多文案匹配。
+
 ### 人物生命周期、组合生成与目标行为（v1.7）
 
 - **生命周期一致性**：`evolveYear()` 在年度行为前排除已故人物；自然寿终将 `health` 置 0，覆盖普通文本也不会复活。`engine.applyEffects()` 与 `applyHiddenBranch()` 跳过已故 NPC 的 `npcEffects`。已呈现给玩家的 `pending` 回合仍是权威事实来源，保证旧档可读；新回合在结算后的最新状态上检查参与资格。

@@ -2,9 +2,12 @@ import { nextRandom, pickWeighted } from '../core/rng.js';
 import {
   generateCharacterFromArchetype, type CharacterArchetype, type GoalCategory,
 } from '../core/character-gen.js';
+import {
+  composeChoices, type ChoiceSource, type EventSituation,
+} from '../core/event-composition.js';
 import { isCharacterDead } from '../core/rules.js';
 import type {
-  Character, Choice, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
+  Character, Choice, ChoiceEffect, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
 } from '../core/types.js';
 import { cultivationEvents } from './cultivation-events.js';
 
@@ -328,6 +331,45 @@ function declineChoice(npc: Character, memoryText: string, affinity: number): Ch
   };
 }
 
+const SHARED_INHERITANCE_SPIRIT_COST = 3;
+const SHARED_INHERITANCE_MEMORY = '取出与苏晚晴共抄的古修手书，借共同传承替她解开行气关口。';
+const SHARED_INHERITANCE_NPC_MEMORY = '与你借共抄的古修手书拆解行气关口。';
+const SHARED_INHERITANCE_LAST_ACTION = '借共同传承解开了行气关口。';
+
+function carriesSharedInheritanceExclusive(effect: ChoiceEffect): boolean {
+  if (effect.addMemory === SHARED_INHERITANCE_MEMORY) return true;
+  return (effect.npcEffects ?? []).some((npcEffect) =>
+    npcEffect.memory === SHARED_INHERITANCE_NPC_MEMORY
+    || npcEffect.lastAction === SHARED_INHERITANCE_LAST_ACTION);
+}
+
+function sharedInheritanceChoice(npc: Character): Choice {
+  return {
+    id: 'use-shared-inheritance',
+    label: '取出共抄的古修手书，借共同传承替她拆解关口',
+    outcomeText: `你从箱底翻出两人各抄一份的古修手书，把其中关于行气关口的旧注逐条指给她看。她顺着批注推演了半日，忽而闭目调息，再睁眼时眉眼都松开了。你陪她核对到深夜，丹田有些发虚，那几处旧注却看得更透。`,
+    effect: {
+      stats: { spirit: -SHARED_INHERITANCE_SPIRIT_COST, comprehension: 3, mindset: 1 },
+      addMemory: SHARED_INHERITANCE_MEMORY,
+      npcEffects: [{
+        npcId: npc.id,
+        affinity: 3,
+        memory: SHARED_INHERITANCE_NPC_MEMORY,
+        lastAction: SHARED_INHERITANCE_LAST_ACTION,
+      }],
+    },
+  };
+}
+
+function isSharedInheritanceRequest(situation: Readonly<EventSituation>): boolean {
+  if (situation.archetypeId !== COMPANION_REQUEST_ID || situation.motive !== 'cultivation') return false;
+  if (!situation.participants.some((participant) => participant.id === 'npc_su' && participant.alive)) return false;
+  const flags = situation.facts.flags;
+  const spirit = situation.facts.playerSpirit;
+  return Array.isArray(flags) && flags.includes('shared-inheritance')
+    && typeof spirit === 'number' && spirit >= SHARED_INHERITANCE_SPIRIT_COST;
+}
+
 function requestVariant(category: GoalCategory): RequestVariant {
   if (category === 'cultivation') {
     return {
@@ -468,14 +510,45 @@ function resolveCompanionRequest(
   const npc = pickWeighted(weighted, value).npc;
   const category = classifyCompanionGoal(npc.goal);
   const variant = requestVariant(category);
-  const choices = variant.choices(npc, player).map((choice) => ({
+  const situation: EventSituation = {
+    archetypeId: event.id,
+    participants: [{
+      id: npc.id,
+      name: npc.name,
+      goal: npc.goal,
+      traits: [...npc.traits],
+      memory: [...npc.memory],
+      alive: !isCharacterDead(npc),
+    }],
+    motive: category,
+    facts: {
+      flags: [...state.flags],
+      year: state.year,
+      playerSpirit: player.stats.spirit,
+    },
+  };
+  const baseSource: ChoiceSource = {
+    id: 'base',
+    applies: () => true,
+    choices: () => variant.choices(npc, player),
+  };
+  const experienceSource: ChoiceSource = {
+    id: 'experience',
+    applies: isSharedInheritanceRequest,
+    choices: () => [sharedInheritanceChoice(npc)],
+  };
+  const choices = composeChoices(situation, [baseSource, experienceSource]).map((choice) => ({
     ...choice, eventId: event.id,
   }));
+  const sharedInheritanceApplies = isSharedInheritanceRequest(situation);
+  const narration = sharedInheritanceApplies
+    ? `${variant.narration(npc, player)}你忽然想起，洞府里那卷古修手书你们各抄了一份；眼前卡住的关口，正合手书里的旧注。`
+    : variant.narration(npc, player);
   return {
     presentation: {
       eventId: event.id,
       title: `同道求助 · ${npc.name}`,
-      narration: variant.narration(npc, player),
+      narration,
       choices,
       source: 'local',
     },
@@ -701,6 +774,9 @@ export const cultivationScenario: Scenario = {
     if (!npcId) return true;
       const npc = state.characters[npcId];
     return Boolean(npc && !isCharacterDead(npc));
+  },
+  canAcceptApiEffect(_state, effect) {
+    return !carriesSharedInheritanceExclusive(effect);
   },
   buildDynamicEvents: buildCompanionRequest,
   resolveDynamicEvent: resolveCompanionRequest,

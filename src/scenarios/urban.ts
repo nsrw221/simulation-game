@@ -1,11 +1,41 @@
+import { composeChoices, type ChoiceSource, type EventSituation } from '../core/event-composition.js';
 import type { Choice, WorldModule } from '../core/types.js';
 import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from '../core/types.js';
 
-// 两版调整共用结果标记，防止先留任、后团建时再经历一次合并。
-const restructureChoices: Choice[] = [
+// 两版调整共用基础选项与结果标记，防止先留任、后团建时再经历一次合并。
+const restructureBaseChoices: Choice[] = [
   { id: 'accept-package', label: '接受补偿离开', outcomeText: '你签下协议，把工牌放进纸箱。', effect: { stats: { mindset: 2, health: 2 }, setFlags: ['laid-off', 'restructure-done'] } },
   { id: 'stay', label: '申请留下', outcomeText: '你写下申请，继续留在原来的团队。', effect: { stats: { spirit: 1, mindset: -2 }, setFlags: ['restructure-done'] } },
 ];
+const restructureBaseSource: ChoiceSource = {
+  id: 'base',
+  applies: () => true,
+  choices: () => restructureBaseChoices,
+};
+const restructureReferralSource: ChoiceSource = {
+  id: 'referral',
+  applies: (situation) => situation.facts.networked === true,
+  choices: () => [{
+    id: 'apply-transfer',
+    label: '请林岚内推，申请转组',
+    outcomeText: '人事收下申请，说还得等产品组点头。你把充电宝塞进包里，想着哪天顺路还她。',
+    effect: {
+      setFlags: ['restructure-done', 'transfer-applied'],
+      addMemory: '通过团建认识的林岚申请转去产品组，等候答复。',
+    },
+  }],
+};
+
+/** 静态建卡时用同一组合函数组装普通与内推选项；选项效果各自克隆，不共享可变对象。 */
+function restructureChoices(networked: boolean): Choice[] {
+  const situation: EventSituation = {
+    archetypeId: 'urban-restructure',
+    participants: [],
+    motive: 'department-restructure',
+    facts: { networked },
+  };
+  return composeChoices(situation, [restructureBaseSource, restructureReferralSource]);
+}
 
 /** 现实都市：职场生存与晋升。属性/阶段/事件/结局均由世界卡定义。 */
 export const urbanWorld: WorldModule = {
@@ -102,19 +132,14 @@ export const urbanWorld: WorldModule = {
       id: 'urban-restructure', title: '部门调整', weight: 2, once: true,
       requirement: { minRealm: 1, excludedFlags: ['networked', 'restructure-done'] },
       narration: '公司宣布部门合并，人事把两份文件推到你面前：一份是补偿协议，一份是留任申请。',
-      choices: restructureChoices,
+      choices: restructureChoices(false),
     },
     {
       id: 'urban-restructure-referral', title: '并组之后', weight: 2, once: true,
       requirement: { minRealm: 1, requiredFlags: ['networked'], excludedFlags: ['restructure-done'] },
       narration: '部门合并，人事把补偿协议和留任申请推到你面前。手机亮了。团建时认识的产品组同事林岚发来消息：“我们组缺人，我提了你的名字。”她那晚借给你的充电宝还躺在抽屉里。',
       choices: [
-        ...restructureChoices,
-        {
-          id: 'apply-transfer', label: '请林岚内推，申请转组',
-          outcomeText: '人事收下申请，说还得等产品组点头。你把充电宝塞进包里，想着哪天顺路还她。',
-          effect: { setFlags: ['restructure-done', 'transfer-applied'], addMemory: '通过团建认识的林岚申请转去产品组，等候答复。' },
-        },
+        ...restructureChoices(true),
       ],
     },
     {
