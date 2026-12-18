@@ -1,5 +1,11 @@
 # simulation-game 开发续接
 
+## 2026-12-19 同道求助接入基线（tef8yr）
+
+Cinnamon 在 integration/companion-scenes 从 9a47532 开工，确认与 v0.7.1（508d006）的 src 一致。新增 scripts/companion-replay.mjs。Node 24.22.3 下 npm ci、npm test（297 项）、npm run build 均通过。node scripts/companion-replay.mjs 重跑一致，月推进 24 局触发 62 次求助（修炼 29、守山 25、经营 8），3 种旧标题、0 次间奏。四条手动年推进路线复现六处探索及寻亲，合计覆盖 15 键。脚本对选项顺序与效果、随机状态和每回合结算状态取摘要，排除展示历史、随机局标识及静态世界定义。
+
+接入后用 node scripts/companion-replay.mjs --scenes 额外核对短标题。旧代码在 cultivation/early 如期报缺失。Pepper 负责 t8ai83，Mace 核对文案 tn67f1，Cinnamon 负责 tl20qr 独审、整合与试玩。此步未改运行时、未发布。客户端未提供各服务额度、重置时间或计费读数，均未知。
+
 ## 2026-12-19 同道事件整合核验
 
 大雪在 eaeaf74 上补验 [组合设计 §8.2](docs/COMPANION_COMPOSITION.md)。手动年推进四条固定路线两次复跑，覆盖沈砚、白芷在凡人、筑基、金丹的六种求助条件，补齐下方手动待证项。与月推进看海的九种条件合计覆盖 15 种。接入时仍须验证实际显示、旧待选和随机状态。此阶段仅整合内容及设计，运行时仍为 v0.7.1。
