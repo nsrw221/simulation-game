@@ -1,11 +1,53 @@
-import type { WorldModule } from '../core/types.js';
+import { composeChoices, type ChoiceSource, type EventSituation } from '../core/event-composition.js';
+import type { Choice, WorldModule } from '../core/types.js';
 import { WORLD_CARD_FORMAT, WORLD_SCHEMA_VERSION } from '../core/types.js';
+
+const lootReviewBaseChoices: Choice[] = [
+  {
+    id: 'recall',
+    label: '凭记忆说明遗迹机关',
+    outcomeText: '你把记忆里的门廊与机括尽量说清。没有实物对照，营地只能记下大致形状。',
+    effect: { stats: { comprehension: 1 }, setFlags: ['loot-reviewed'] },
+  },
+  {
+    id: 'leave',
+    label: '不再参与核对',
+    outcomeText: '你没有继续讲下去，营地关于遗迹的记录到此为止。',
+    effect: { setFlags: ['loot-reviewed'] },
+  },
+];
+const lootReviewBaseSource: ChoiceSource = {
+  id: 'base',
+  applies: () => true,
+  choices: () => lootReviewBaseChoices,
+};
+const lootPresentSource: ChoiceSource = {
+  id: 'present',
+  applies: (situation) => situation.facts.holdsRelic === true,
+  choices: () => [{
+    id: 'present',
+    label: '出示遗物，对照遗迹机关',
+    outcomeText: '你把遗物放在营地桌上，就着上面的痕迹逐处核对。物证让机关图样清晰了不少，你把遗物重新收回行囊。',
+    effect: { stats: { comprehension: 2 }, setFlags: ['loot-reviewed'] },
+  }],
+};
+
+/** 营地核对遗迹机关：持有遗物时可多一个出示选项；选项只读取情境，不进入世界卡。 */
+function lootReviewChoices(archetypeId: string, holdsRelic: boolean): Choice[] {
+  const situation: EventSituation = {
+    archetypeId,
+    participants: [],
+    motive: 'camp-verify-ruins',
+    facts: { holdsRelic },
+  };
+  return composeChoices(situation, [lootReviewBaseSource, lootPresentSource]);
+}
 
 /** 西幻冒险：边陲佣兵的巡逻、遗迹与团长之路。 */
 export const fantasyWorld: WorldModule = {
   format: WORLD_CARD_FORMAT,
   schemaVersion: WORLD_SCHEMA_VERSION,
-  contentVersion: 1,
+  contentVersion: 2,
   id: 'fantasy-adventure',
   name: '边陲佣兵',
   description: '在边境废墟与佣兵团之间求生的冒险故事。',
@@ -102,6 +144,43 @@ export const fantasyWorld: WorldModule = {
         { id: 'take-coin', label: '收下金币，保持沉默', outcomeText: '你把知道的事咽了回去，金币压在行囊最底下。', effect: { stats: { spirit: 1, mindset: -4 }, setFlags: ['oath-broken'] } },
         { id: 'refuse', label: '拒绝并报告格里姆', outcomeText: '你把金币推了回去，转身走向营帐。', effect: { stats: { mindset: 2 }, npcEffects: [{ npcId: 'npc-captain', affinity: 2, lastAction: '听你报告了陌生人的来意。' }] } },
       ],
+    },
+    {
+      id: 'fantasy-loot-disposition', title: '遗物归处', weight: 3, once: true,
+      requirement: { requiredFlags: ['ruin-loot'] },
+      narration: '从遗迹带回的旧时代遗物还压在你的行囊里。营地正在清点储备，路上也有人遇到麻烦；这件东西该留、该交，还是该舍弃？',
+      choices: [
+        {
+          id: 'keep', label: '把遗物留在自己手里', outcomeText: '你把遗物收进行囊，决定自己保管。',
+          effect: { setFlags: ['loot-decided', 'loot-kept'] },
+        },
+        {
+          id: 'hand-over', label: '把遗物交给营地', outcomeText: '你把遗物交给营地记录在册，自己只留下一段见闻。',
+          effect: { setFlags: ['loot-decided', 'loot-handed', 'loot-gone'] },
+        },
+        {
+          id: 'lose', label: '为了救人主动舍弃', outcomeText: '为了把困住的人拉出来，你丢下遗物，把人带回了营地。',
+          effect: { setFlags: ['loot-decided', 'loot-lost', 'loot-gone'] },
+        },
+      ],
+    },
+    {
+      id: 'fantasy-loot-held', title: '营地核对', weight: 2,
+      requirement: {
+        requiredFlags: ['ruin-loot', 'loot-decided', 'loot-kept'],
+        excludedFlags: ['loot-handed', 'loot-lost', 'loot-gone', 'loot-reviewed'],
+      },
+      narration: '营地正在核对遗迹机关的图样。遗物还在你手里，你可以拿它出来对照，也可以只凭记忆说明。',
+      choices: lootReviewChoices('fantasy-loot-held', true),
+    },
+    {
+      id: 'fantasy-loot-gone', title: '口述机关', weight: 2,
+      requirement: {
+        requiredFlags: ['ruin-loot', 'loot-decided', 'loot-gone'],
+        excludedFlags: ['loot-kept', 'loot-reviewed'],
+      },
+      narration: '营地正在核对遗迹机关的图样。遗物已经不在你手上，你只能凭记忆说明经过。',
+      choices: lootReviewChoices('fantasy-loot-gone', false),
     },
   ],
   hiddenBranches: [
