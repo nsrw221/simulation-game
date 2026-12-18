@@ -118,7 +118,9 @@ export function applyHiddenBranch(state: WorldState, branch: HiddenBranch, scena
   if (branch.reward.stats) {
     for (const [k, delta] of Object.entries(branch.reward.stats)) {
       const key = k as keyof Stats;
-      player.stats[key] = clampGrowthStat(state, player, key, player.stats[key] + (delta ?? 0));
+      player.stats[key] = clampGrowthStat(
+        state, player, key, player.stats[key] + (delta ?? 0), scenario,
+      );
     }
   }
   if (branch.reward.setFlag && !state.flags.includes(branch.reward.setFlag)) state.flags.push(branch.reward.setFlag);

@@ -1,4 +1,4 @@
-import type { Character, StatKey, WorldSnapshot } from './types.js';
+import type { Character, Scenario, StatKey, WorldSnapshot } from './types.js';
 
 /** 动态容量规则获批前的原值；所有世界与境界当前都沿用这个上限。 */
 export const DEFAULT_STAT_CAPACITY = 100;
@@ -18,11 +18,16 @@ export interface StatCapacityState {
  * 后续规则只改这里，调用方不另写成长属性上限。
  */
 export function statCapacity(
-  _state: StatCapacityState,
-  _character: Character,
-  _key: StatKey,
+  state: StatCapacityState,
+  character: Character,
+  key: StatKey,
+  scenario?: Scenario,
 ): number {
-  return DEFAULT_STAT_CAPACITY;
+  const resolved = scenario?.statCapacity?.(state, character, key);
+  if (typeof resolved !== 'number' || !Number.isFinite(resolved)) {
+    return DEFAULT_STAT_CAPACITY;
+  }
+  return Math.max(1, Math.floor(resolved));
 }
 
 /**
@@ -34,9 +39,10 @@ export function clampGrowthStat(
   character: Character,
   key: StatKey,
   value: number,
+  scenario?: Scenario,
 ): number {
   if (!Number.isFinite(value)) return 0;
-  const rawCapacity = statCapacity(state, character, key);
+  const rawCapacity = statCapacity(state, character, key, scenario);
   const capacity = Number.isFinite(rawCapacity)
     ? Math.max(1, Math.floor(rawCapacity))
     : DEFAULT_STAT_CAPACITY;

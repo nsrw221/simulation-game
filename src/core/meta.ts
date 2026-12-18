@@ -24,7 +24,7 @@ import {
 import type { Rank } from './ranking.js';
 import { clampGrowthStat } from './stat-capacity.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
-import type { WorldState } from './types.js';
+import type { Scenario, WorldState } from './types.js';
 
 export interface PendingReward {
   id: string;
@@ -392,7 +392,11 @@ export function buyEquipmentWithStardust(
 }
 
 /** 把携带的天赋与装备加成应用到新开的一局。 */
-export function applyLoadoutToState(state: WorldState, meta: MetaProgress): WorldState {
+export function applyLoadoutToState(
+  state: WorldState,
+  meta: MetaProgress,
+  scenario?: Scenario,
+): WorldState {
   const next = structuredClone(state);
   const player = next.characters[next.playerId];
   const talentUids = meta.loadout.talentUids
@@ -404,7 +408,9 @@ export function applyLoadoutToState(state: WorldState, meta: MetaProgress): Worl
     const stats = effectiveTalentStats(talent);
     for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
       if (stats[key]) {
-        player.stats[key] = clampGrowthStat(next, player, key, player.stats[key] + stats[key]!);
+        player.stats[key] = clampGrowthStat(
+          next, player, key, player.stats[key] + stats[key]!, scenario,
+        );
       }
     }
     const def = getTalentDef(talent.defId);
@@ -418,7 +424,9 @@ export function applyLoadoutToState(state: WorldState, meta: MetaProgress): Worl
       const stats = effectiveEquipmentStats(def);
       for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
         if (stats[key]) {
-          player.stats[key] = clampGrowthStat(next, player, key, player.stats[key] + stats[key]!);
+          player.stats[key] = clampGrowthStat(
+            next, player, key, player.stats[key] + stats[key]!, scenario,
+          );
         }
       }
       if (def.lifespan) player.lifespan += def.lifespan;

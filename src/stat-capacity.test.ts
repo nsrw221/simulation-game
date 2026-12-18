@@ -7,7 +7,7 @@ import { adjudicateAction, localActionNarration, parseLocalAction } from './core
 import { applyLoadoutToState, emptyMeta } from './core/meta.js';
 import { DEFAULT_STAT_CAPACITY, clampGrowthStat, statCapacity } from './core/stat-capacity.js';
 import { makeTalentInstance } from './core/talents.js';
-import type { Choice, HiddenBranch, StatKey, WorldState } from './core/types.js';
+import type { Choice, HiddenBranch, Scenario, StatKey, WorldState } from './core/types.js';
 import { applyHiddenBranch } from './core/world-rules.js';
 import { evolveYear, makeCompanion } from './scenarios/cultivation.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
@@ -44,6 +44,7 @@ test('[CONTRACT] unified capacity entry keeps 100 for all built-in worlds, realm
   assert.equal(DEFAULT_STAT_CAPACITY, 100);
   for (const id of ['cultivation', 'urban-life', 'fantasy-adventure']) {
     const scenario = getBuiltinScenario(id)!;
+    assert.equal(scenario.statCapacity, undefined);
     const state = createGame(scenario, 'local', 1);
     for (let realm = 0; realm < scenario.realms.length; realm++) {
       state.characters.player.realmIndex = realm;
@@ -68,6 +69,42 @@ test('[CONTRACT] unified capacity entry keeps 100 for all built-in worlds, realm
   assert.equal(clampGrowthStat({ scenarioId: 'cultivation' }, player, 'health', 99.6), 100);
   assert.equal(clampGrowthStat({ scenarioId: 'cultivation' }, player, 'health', Number.NaN), 0);
   assert.equal(clampGrowthStat({ scenarioId: 'cultivation' }, player, 'health', Infinity), 0);
+});
+
+test('[CONTRACT] optional scene capacity rule receives world and character context', () => {
+  const base = getBuiltinScenario('cultivation')!;
+  const seen: Array<{ scenarioId: string; characterId: string; key: StatKey; realm: number }> = [];
+  const scenario: Scenario = {
+    ...base,
+    statCapacity(state, character, key) {
+      seen.push({
+        scenarioId: state.scenarioId,
+        characterId: character.id,
+        key,
+        realm: character.realmIndex,
+      });
+      if (key === 'comprehension') return character.realmIndex >= 3 ? 160 : 120;
+      return 100;
+    },
+  };
+  const state = createGame(base, 'local', 1);
+  state.characters.player.realmIndex = 3;
+  state.characters.player.stats.comprehension = 115;
+  const choice: Choice = {
+    id: 'capacity-rule',
+    label: '规则测试',
+    outcomeText: '规则测试。',
+    effect: { stats: { comprehension: 20 } },
+  };
+  const next = applyChoice(state, choice, state.rngState, scenario);
+  assert.equal(next.characters.player.stats.comprehension, 135);
+  assert.deepEqual(seen[0], {
+    scenarioId: 'cultivation', characterId: 'player', key: 'comprehension', realm: 3,
+  });
+  assert.equal(statCapacity({ scenarioId: 'cultivation' }, state.characters.player, 'comprehension', scenario), 160);
+
+  const defaultNext = applyChoice(state, choice, state.rngState, base);
+  assert.equal(defaultNext.characters.player.stats.comprehension, 100);
 });
 
 test('[CONTRACT] core settlement caps growth stats while affinity remains a bounded indicator', () => {
@@ -128,6 +165,25 @@ test('[CONTRACT] equipment and talent loadout still clamps combined growth gains
   assert.equal(next.characters.player.stats.spirit, 38);
 });
 
+test('[CONTRACT] loadout accepts an optional scene capacity rule without changing default calls', () => {
+  const base = getBuiltinScenario('cultivation')!;
+  const state = createGame(base, 'local', 1);
+  state.characters.player.stats.health = 95;
+  const meta = {
+    ...emptyMeta(),
+    talents: [makeTalentInstance('body-iron', 1, 't1')],
+    loadout: { talentUids: ['t1'] },
+  };
+  const defaultNext = applyLoadoutToState(state, meta);
+  assert.equal(defaultNext.characters.player.stats.health, 100);
+  const scenario: Scenario = {
+    ...base,
+    statCapacity: (_state, _character, key) => (key === 'health' ? 150 : 100),
+  };
+  const hookedNext = applyLoadoutToState(state, meta, scenario);
+  assert.equal(hookedNext.characters.player.stats.health, 103);
+});
+
 test('[CONTRACT] NPC yearly settlement clamps growth gains and breakthrough healing at 100', () => {
   const growing = singleNpcState(5, {
     health: 95, spirit: 95, comprehension: 95, mindset: 95,
@@ -152,6 +208,26 @@ test('[CONTRACT] NPC yearly settlement clamps growth gains and breakthrough heal
   evolveYear(grieving);
   assert.equal(grieving.characters.player.stats.mindset, 0);
   assert.equal(elder.stats.health, 0);
+});
+
+test('[CONTRACT] engine forwards the active scene to yearly NPC settlement capacity', () => {
+  const base = getBuiltinScenario('cultivation')!;
+  const state = singleNpcState(5, {
+    health: 95, spirit: 95, comprehension: 95, mindset: 95,
+  });
+  state.timeUnit = 'year';
+  const scenario: Scenario = {
+    ...base,
+    statCapacity: (_state, _character, key) => (key === 'spirit' ? 150 : 100),
+  };
+  const next = applyChoice(state, {
+    id: 'year-roll',
+    label: '结束本年',
+    outcomeText: '一年过去。',
+    effect: {},
+  }, state.rngState, scenario);
+  assert.equal(next.year, 2);
+  assert.equal(next.characters.npc_test.stats.spirit, 107);
 });
 
 test('[CONTRACT] free-action judgment stays bounded and settles growth stats through capacity', () => {

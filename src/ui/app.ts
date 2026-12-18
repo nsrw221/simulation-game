@@ -467,7 +467,7 @@ export function mountApp(root: HTMLElement): void {
     actionDraft = '';
     resetTimelineView();
     void session.start(mode, autoPlay, (next) =>
-      applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta));
+      applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta, session.getScenario()));
   }
 
   function storageWarningHtml(warningText: string): string {
