@@ -123,7 +123,7 @@ test('[CONTRACT] participant NPC gates cover old-friend, rival-duel, cave-return
     });
     const { presentation } = await api.presentTurn(state, scenario);
     assert.notEqual(presentation.eventId, eventId);
-    assert.match(presentation.narration, /AI 服务暂不可用/);
+    assert.match(api.getLastNotice(), /事件未满足本地触发条件/);
   }
 
   const first = scenario.eventPool.find((item) => item.id === 'rival-duel')!;
@@ -133,7 +133,7 @@ test('[CONTRACT] participant NPC gates cover old-friend, rival-duel, cave-return
   });
   const { result } = await autoApi.presentAutoTurn(state, scenario);
   assert.notEqual(result.eventId, 'rival-duel');
-  assert.match(result.narration, /AI 服务暂不可用/);
+  assert.match(autoApi.getLastNotice(), /事件未满足本地触发条件/);
 
   const moOnlyDead = createGame(scenario, 'local', 42);
   moOnlyDead.flags = ['sect-member'];

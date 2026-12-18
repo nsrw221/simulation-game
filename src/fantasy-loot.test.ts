@@ -259,7 +259,8 @@ test('[CONTRACT] static API cannot bypass loot gates or forge loot flags', async
   const exactDisposition = mockApiDriver(staticApiScene(disposition));
   const blocked = await exactDisposition.presentTurn(noLoot, scenario);
   assert.equal(blocked.presentation.source, 'local');
-  assert.match(blocked.presentation.narration, /事件未满足本地触发条件/);
+  assert.match(exactDisposition.getLastNotice(), /事件未满足本地触发条件/);
+  assert.doesNotMatch(blocked.presentation.narration, /AI 服务暂不可用/);
   assert.notEqual(blocked.presentation.eventId, DISPOSITION_ID);
   assert.equal(noLoot.flags.includes('loot-decided'), false);
 
@@ -277,14 +278,14 @@ test('[CONTRACT] static API cannot bypass loot gates or forge loot flags', async
   const exactHeld = mockApiDriver(staticApiScene(held));
   const blockedPresent = await exactHeld.presentTurn(goneState, scenario);
   assert.equal(blockedPresent.presentation.source, 'local');
-  assert.match(blockedPresent.presentation.narration, /事件未满足本地触发条件/);
+  assert.match(exactHeld.getLastNotice(), /事件未满足本地触发条件/);
   assert.equal(blockedPresent.presentation.choices.some((choice) => choice.id === 'present'), false);
 
   const missingGone = stateWithFlags(scenario, ['ruin-loot', 'loot-decided', 'loot-handed']);
   const exactGone = mockApiDriver(staticApiScene(gone));
   const blockedGone = await exactGone.presentTurn(missingGone, scenario);
   assert.equal(blockedGone.presentation.source, 'local');
-  assert.match(blockedGone.presentation.narration, /事件未满足本地触发条件/);
+  assert.match(exactGone.getLastNotice(), /事件未满足本地触发条件/);
   assert.notEqual(blockedGone.presentation.eventId, GONE_ID);
 
   const forged = mockApiDriver({
@@ -298,7 +299,8 @@ test('[CONTRACT] static API cannot bypass loot gates or forge loot flags', async
   const forgedState = stateWithFlags(scenario, []);
   const forgedTurn = await forged.presentTurn(forgedState, scenario);
   assert.equal(forgedTurn.presentation.source, 'local');
-  assert.match(forgedTurn.presentation.narration, /改写本地剧情状态/);
+  assert.match(forged.getLastNotice(), /改写本地剧情状态/);
+  assert.doesNotMatch(forgedTurn.presentation.narration, /AI 服务暂不可用/);
   assert.equal(forgedState.flags.includes('loot-kept'), false);
 });
 

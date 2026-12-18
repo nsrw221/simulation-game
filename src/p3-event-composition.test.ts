@@ -566,7 +566,8 @@ test('[CONTRACT] static urban events still match mocked API and dynamic choices 
   });
   const fakeTurn = await fakeApi.presentTurn(fakeState, scenario);
   assert.equal(fakeTurn.presentation.source, 'local');
-  assert.match(fakeTurn.presentation.narration, /AI 服务暂不可用/);
+  assert.match(fakeApi.getLastNotice(), /改写本地剧情状态/);
+  assert.doesNotMatch(fakeTurn.presentation.narration, /AI 服务暂不可用/);
   assert.equal(fakeState.flags.includes('transfer-applied'), false);
 
   const cultivation = getBuiltinScenario('cultivation')!;
@@ -741,8 +742,8 @@ test('[CONTRACT] API cannot settle local-exclusive shared-inheritance action aft
   const api = mockApiDriver(forgedScene);
   const turn = await api.presentTurn(cleared, scenario);
   assert.equal(turn.presentation.source, 'local');
-  assert.match(turn.presentation.narration, /AI 服务暂不可用/);
-  assert.match(turn.presentation.narration, /本地专属行动/);
+  assert.match(api.getLastNotice(), /本地专属行动/);
+  assert.doesNotMatch(turn.presentation.narration, /AI 服务暂不可用/);
   assert.equal(turn.presentation.choices.some((choice) => effectHasExclusiveMarkers(choice.effect, markers)), false);
   assert.equal(turn.presentation.choices.some((choice) => choice.id === SHARED_INHERITANCE_CHOICE_ID), false);
 
@@ -804,9 +805,10 @@ test('[CONTRACT] API auto cannot settle local-exclusive shared-inheritance actio
     outcome: special.outcomeText,
     effect: special.effect,
   };
-  const turn = await mockApiDriver(forgedAuto).presentAutoTurn(cleared, scenario);
-  assert.match(turn.result.narration, /AI 服务暂不可用/);
-  assert.match(turn.result.narration, /本地专属行动/);
+  const autoDriver = mockApiDriver(forgedAuto);
+  const turn = await autoDriver.presentAutoTurn(cleared, scenario);
+  assert.match(autoDriver.getLastNotice(), /本地专属行动/);
+  assert.doesNotMatch(turn.result.narration, /AI 服务暂不可用/);
   const local = await new LocalDriver().presentAutoTurn(cleared, scenario);
   assert.equal(turn.nextRngState, local.nextRngState, 'guard rejection must not consume extra random');
   const settled = applyAutoTurn(cleared, turn.result, turn.nextRngState, scenario);

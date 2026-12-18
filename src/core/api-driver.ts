@@ -1,7 +1,7 @@
 import type { ActionNarration, DriverOptions, ModeDriver } from './driver.js';
 import { isEventEligible, LocalDriver } from './local-driver.js';
 import { sanitizeEffect } from './rules.js';
-import { ACTION_TYPES } from './free-action.js';
+import { ACTION_TYPES, localActionNarration, parseLocalAction } from './free-action.js';
 import { attributeLabel, scenarioAttributes } from './attributes.js';
 import { buildWorldPrompt } from './world-module.js';
 import { checkRequirement, constraintPrompt } from './world-rules.js';
@@ -17,6 +17,110 @@ export interface ApiDriverConfig {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
+}
+
+export type ApiRequestErrorKind =
+  | 'http'
+  | 'timeout'
+  | 'network'
+  | 'invalid_output'
+  | 'gate'
+  | 'local_state'
+  | 'local_exclusive'
+  | 'aborted'
+  | 'circuit_open'
+  | 'backoff';
+
+export interface ApiRequestErrorDetails {
+  kind: ApiRequestErrorKind;
+  status?: number;
+  retryAfterMs?: number;
+  cause?: unknown;
+}
+
+export class ApiRequestError extends Error {
+  readonly kind: ApiRequestErrorKind;
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, details: ApiRequestErrorDetails) {
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
+    this.name = 'ApiRequestError';
+    this.kind = details.kind;
+    if (details.status !== undefined) this.status = details.status;
+    if (details.retryAfterMs !== undefined) this.retryAfterMs = details.retryAfterMs;
+  }
+}
+
+interface ApiHealthRecord {
+  config: string;
+  state: 'ok' | 'backoff' | 'open';
+  retryAt: number;
+  status?: number;
+  failures: number;
+  notice: string;
+}
+
+const API_HEALTH = new Map<string, ApiHealthRecord>();
+const FETCH_IDS = new WeakMap<typeof fetch, number>();
+let nextFetchId = 1;
+const DEFAULT_RATE_LIMIT_DELAYS = [5_000, 15_000, 60_000] as const;
+
+/** 清除内存中的 API 熔断/退避状态；不触碰存档或 API 设置。 */
+export function resetApiHealth(): void {
+  API_HEALTH.clear();
+}
+
+function configFingerprint(config: Pick<ApiDriverConfig, 'baseUrl' | 'apiKey' | 'model'>): string {
+  return JSON.stringify([config.baseUrl, config.apiKey, config.model]);
+}
+
+function fetchIdentity(fetchImpl: typeof fetch): number {
+  const existing = FETCH_IDS.get(fetchImpl);
+  if (existing !== undefined) return existing;
+  const id = nextFetchId++;
+  FETCH_IDS.set(fetchImpl, id);
+  return id;
+}
+
+function parseRetryAfterMs(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(trimmed);
+  if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+  return undefined;
+}
+
+function retryDelayMs(failures: number): number {
+  const index = Math.min(Math.max(failures, 1), DEFAULT_RATE_LIMIT_DELAYS.length) - 1;
+  return DEFAULT_RATE_LIMIT_DELAYS[index];
+}
+
+type ApiFallbackMode = 'turn' | 'auto' | 'interpret' | 'narrate' | 'enhance';
+
+const FALLBACK_SUFFIX: Record<ApiFallbackMode, string> = {
+  turn: '本回合使用本地事件。',
+  auto: '本月使用本地事件。',
+  interpret: '本次行动已改用本地解析。',
+  narrate: '本次行动已改用本地叙述。',
+  enhance: '已保留本地原文。',
+};
+
+function toApiRequestError(error: unknown, kind: ApiRequestErrorKind = 'invalid_output'): ApiRequestError {
+  if (error instanceof ApiRequestError) return error;
+  if (error instanceof Error && error.name === 'AbortError') {
+    return new ApiRequestError(error.message || '请求已取消', { kind: 'aborted', cause: error });
+  }
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return new ApiRequestError(error.message || '请求超时', { kind: 'timeout', cause: error });
+  }
+  return new ApiRequestError(error instanceof Error ? error.message : '请求失败', {
+    kind,
+    cause: error,
+  });
 }
 
 function parseApiBase(baseUrl: string): URL {
@@ -65,7 +169,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function responseErrorMessage(response: Response): Promise<string> {
+async function responseError(response: Response): Promise<ApiRequestError> {
+  const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
   let detail = '';
   try {
     const text = (await response.text()).trim();
@@ -85,7 +190,12 @@ async function responseErrorMessage(response: Response): Promise<string> {
     // 读取错误体失败时仍返回状态码，不掩盖原始 HTTP 失败。
   }
   detail = detail.replace(/\s+/g, ' ').trim().slice(0, 300);
-  return detail ? `HTTP ${response.status}：${detail}` : `HTTP ${response.status}`;
+  const message = detail ? `HTTP ${response.status}：${detail}` : `HTTP ${response.status}`;
+  return new ApiRequestError(message, {
+    kind: 'http',
+    status: response.status,
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  });
 }
 
 function textField(value: unknown, max: number): string {
@@ -243,7 +353,9 @@ function matchingAutoEvent(result: AutoTurnResult, scenario: Scenario) {
 }
 
 function checkEventGate(state: WorldState, scenario: Scenario, event: Scenario['eventPool'][number]): void {
-  if (!isEventEligible(state, scenario, event)) throw new Error(EVENT_GATE_ERROR);
+  if (!isEventEligible(state, scenario, event)) {
+    throw new ApiRequestError(EVENT_GATE_ERROR, { kind: 'gate' });
+  }
 }
 
 /** 解析“自由行动意图”响应；未知分类降级为 other，绝不从模型读取数值效果。 */
@@ -281,45 +393,188 @@ function context(state: WorldState, scenario: Scenario) {
 export class ApiDriver implements ModeDriver {
   readonly mode = 'api' as const;
   private readonly fallback = new LocalDriver();
+  private healthScope = '';
   constructor(private readonly config: ApiDriverConfig) {}
+
+  /** 由 GameSession 注入会话作用域；同一会话内新建的 ApiDriver 共享熔断与退避状态。 */
+  setHealthScope(scope: string): void {
+    this.healthScope = scope;
+  }
+
+  /** 最近一次 API 降级/熔断的提示文本；供会话层移到状态栏，不写进剧情正文。 */
+  getLastNotice(): string {
+    return this.peekHealth()?.notice ?? '';
+  }
+
+  private peekHealth(): ApiHealthRecord | undefined {
+    const fetchImpl = this.config.fetchImpl ?? globalThis.fetch;
+    const identity = this.healthScope ? ['session', this.healthScope] : ['direct', fetchIdentity(fetchImpl)];
+    return API_HEALTH.get([...identity, configFingerprint(this.config)].join('\u0000'));
+  }
+
+  private healthRecord(): ApiHealthRecord {
+    const fetchImpl = this.config.fetchImpl ?? globalThis.fetch;
+    const identity = this.healthScope ? ['session', this.healthScope] : ['direct', fetchIdentity(fetchImpl)];
+    const key = [...identity, configFingerprint(this.config)].join('\u0000');
+    let record = API_HEALTH.get(key);
+    if (!record) {
+      record = {
+        config: configFingerprint(this.config),
+        state: 'ok',
+        retryAt: 0,
+        failures: 0,
+        notice: '',
+      };
+      API_HEALTH.set(key, record);
+    }
+    return record;
+  }
+
+  private clearHealthForConfig(): void {
+    const config = configFingerprint(this.config);
+    for (const [key, record] of API_HEALTH) {
+      if (record.config === config) API_HEALTH.delete(key);
+    }
+  }
+
+  private assertApiAvailable(): void {
+    const record = this.peekHealth();
+    if (!record) return;
+    if (record.state === 'open') {
+      throw new ApiRequestError(record.notice || 'API 请求已暂停，请检查 API 设置。', {
+        kind: 'circuit_open',
+        ...(record.status !== undefined ? { status: record.status } : {}),
+      });
+    }
+    if (record.state === 'backoff' && record.retryAt > Date.now()) {
+      throw new ApiRequestError(record.notice || 'API 请求正在退避，请稍后重试。', {
+        kind: 'backoff',
+        status: record.status ?? 429,
+        retryAfterMs: record.retryAt - Date.now(),
+      });
+    }
+  }
+
+  private markHealthy(): void {
+    const record = this.healthRecord();
+    record.state = 'ok';
+    record.retryAt = 0;
+    record.status = undefined;
+    record.failures = 0;
+    record.notice = '';
+  }
+
+  private failureReason(error: ApiRequestError): string {
+    switch (error.kind) {
+      case 'gate': return '事件未满足本地触发条件';
+      case 'local_state': return LOCAL_STATE_ERROR;
+      case 'local_exclusive': return LOCAL_EXCLUSIVE_ERROR;
+      case 'http': return error.message;
+      case 'timeout': return '请求超时';
+      case 'network': return '网络连接失败';
+      case 'invalid_output': return '返回格式无效';
+      case 'aborted': return '请求已取消';
+      case 'circuit_open':
+      case 'backoff':
+      default:
+        return error.message;
+    }
+  }
+
+  private recordFailure(error: ApiRequestError, mode: ApiFallbackMode): void {
+    if (error.kind === 'aborted' || error.kind === 'circuit_open' || error.kind === 'backoff') return;
+    const record = this.healthRecord();
+    if (error.kind === 'http' && (error.status === 401 || error.status === 403)) {
+      record.state = 'open';
+      record.retryAt = Number.POSITIVE_INFINITY;
+      record.status = error.status;
+      record.failures = 0;
+      record.notice = `AI 服务暂不可用，${error.message}。已暂停 API 请求，请检查 API 设置。`;
+      return;
+    }
+    if (error.kind === 'http' && error.status === 429) {
+      record.failures += 1;
+      const delay = error.retryAfterMs ?? retryDelayMs(record.failures);
+      record.state = 'backoff';
+      record.retryAt = Date.now() + delay;
+      record.status = 429;
+      record.notice = `AI 服务暂不可用，${error.message}。API 请求已退避 ${Math.ceil(Math.max(delay, 1) / 1000)} 秒。`;
+      return;
+    }
+    record.notice = `AI 服务暂不可用，${this.failureReason(error)}。${FALLBACK_SUFFIX[mode]}`;
+  }
 
   private async requestRaw(
     system: string,
     user: unknown,
     signal: AbortSignal | undefined,
     temperature = 0.8,
+    healthMode: 'track' | 'ignore' = 'track',
   ): Promise<string> {
     const { timeoutMs = 30000, fetchImpl = globalThis.fetch, apiKey, model } = this.config;
     this.config.signal?.throwIfAborted();
     signal?.throwIfAborted();
     const endpoint = apiEndpoint(this.config);
+    if (healthMode === 'track') this.assertApiAvailable();
     const timeout = AbortSignal.timeout(timeoutMs);
     const signals = [timeout, this.config.signal, signal].filter((s): s is AbortSignal => Boolean(s));
-    const response = await fetchImpl(endpoint, {
-      method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
-      signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
-      headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}) },
-      body: JSON.stringify({ model: model.trim(), temperature, messages: [
-        { role: 'system', content: system }, { role: 'user', content: JSON.stringify(user) },
-      ] }),
-    });
-    if (!response.ok) throw new Error(await responseErrorMessage(response));
-    const content = (await response.json())?.choices?.[0]?.message?.content;
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+        signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
+        headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}) },
+        body: JSON.stringify({ model: model.trim(), temperature, messages: [
+          { role: 'system', content: system }, { role: 'user', content: JSON.stringify(user) },
+        ] }),
+      });
+    } catch (error) {
+      if (error instanceof ApiRequestError) throw error;
+      const message = error instanceof Error && error.message ? error.message : '请求超时';
+      if (timeout.aborted) throw new ApiRequestError(message, { kind: 'timeout', cause: error });
+      if (signal?.aborted || this.config.signal?.aborted) {
+        throw new ApiRequestError(error instanceof Error && error.message ? error.message : '请求已取消', { kind: 'aborted', cause: error });
+      }
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new ApiRequestError(error.message || '请求超时', { kind: 'timeout', cause: error });
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new ApiRequestError(error.message || '请求已取消', { kind: 'aborted', cause: error });
+      }
+      throw new ApiRequestError(error instanceof Error && error.message ? error.message : '网络连接失败', { kind: 'network', cause: error });
+    }
+    if (!response.ok) throw await responseError(response);
+    let payload: { choices?: Array<{ message?: { content?: unknown } }> } | null;
+    try {
+      payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> } | null;
+    } catch (error) {
+      if (timeout.aborted) throw new ApiRequestError(error instanceof Error && error.message ? error.message : '请求超时', { kind: 'timeout', cause: error });
+      if (signal?.aborted || this.config.signal?.aborted) {
+        throw new ApiRequestError(error instanceof Error && error.message ? error.message : '请求已取消', { kind: 'aborted', cause: error });
+      }
+      throw new ApiRequestError(error instanceof Error && error.message ? error.message : '返回格式无效', { kind: 'invalid_output', cause: error });
+    }
+    const content = payload?.choices?.[0]?.message?.content;
     signal?.throwIfAborted();
     this.config.signal?.throwIfAborted();
-    return textField(content, 32000);
+    try {
+      return textField(content, 32000);
+    } catch (error) {
+      throw new ApiRequestError(error instanceof Error ? error.message : '返回格式无效', {
+        kind: 'invalid_output',
+        cause: error,
+      });
+    }
   }
 
-  private checkFallback(error: unknown, callSignal?: AbortSignal): string {
+  private checkFallback(error: unknown, callSignal: AbortSignal | undefined, mode: ApiFallbackMode): string {
     callSignal?.throwIfAborted();
     this.config.signal?.throwIfAborted();
-    if (this.config.fallbackToLocal === false) throw error;
-    if (error instanceof Error && error.message === EVENT_GATE_ERROR) return '事件未满足本地触发条件';
-    if (error instanceof Error && error.message === LOCAL_STATE_ERROR) return LOCAL_STATE_ERROR;
-    if (error instanceof Error && error.message === LOCAL_EXCLUSIVE_ERROR) return LOCAL_EXCLUSIVE_ERROR;
-    if (error instanceof Error && /^HTTP \d{3}/.test(error.message)) return error.message;
-    if (error instanceof Error && error.name === 'TimeoutError') return '请求超时';
-    return '请检查网络、设置或返回格式';
+    const apiError = toApiRequestError(error, 'invalid_output');
+    if (apiError.kind === 'aborted') throw apiError;
+    this.recordFailure(apiError, mode);
+    if (this.config.fallbackToLocal === false) throw apiError;
+    return this.failureReason(apiError);
   }
 
   private async request(state: WorldState, scenario: Scenario, auto: boolean, signal?: AbortSignal): Promise<string> {
@@ -344,7 +599,9 @@ export class ApiDriver implements ModeDriver {
       { ping: '请只回复 OK' },
       signal,
       0,
+      'ignore',
     );
+    this.clearHealthForConfig();
     return reply.slice(0, 200);
   }
 
@@ -370,8 +627,16 @@ export class ApiDriver implements ModeDriver {
       ...(facts.relatedCharacters?.length ? { relatedCharacters: facts.relatedCharacters } : {}),
       ...(facts.history?.length ? { history: facts.history } : {}),
     };
-    const content = await this.requestRaw(system, user, signal, 0.4);
-    return parseNarrationEnhancement(content);
+    try {
+      const content = await this.requestRaw(system, user, signal, 0.4);
+      const narration = parseNarrationEnhancement(content);
+      this.markHealthy();
+      return narration;
+    } catch (error) {
+      const apiError = toApiRequestError(error);
+      if (apiError.kind !== 'aborted') this.recordFailure(apiError, 'enhance');
+      throw apiError;
+    }
   }
 
   /** 从 OpenAI 兼容 /models 接口读取可用模型 ID，供设置窗选择。 */
@@ -387,7 +652,7 @@ export class ApiDriver implements ModeDriver {
       signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
       headers: { ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}) },
     });
-    if (!response.ok) throw new Error(await responseErrorMessage(response));
+    if (!response.ok) throw await responseError(response);
     const payload: unknown = await response.json();
     const rows = Array.isArray(payload) ? payload
       : isRecord(payload) && Array.isArray(payload.data) ? payload.data
@@ -413,6 +678,7 @@ export class ApiDriver implements ModeDriver {
       const event = matchingTurnEvent(scene, scenario);
       if (event) {
         checkEventGate(state, scenario, event);
+        this.markHealthy();
         return {
           presentation: {
             ...scene,
@@ -432,17 +698,17 @@ export class ApiDriver implements ModeDriver {
       }
       if (scene.choices.some((choice) =>
         originalApiEffectTouchesLocalState(state, scenario, choice.effect))) {
-        throw new Error(LOCAL_STATE_ERROR);
+        throw new ApiRequestError(LOCAL_STATE_ERROR, { kind: 'local_state' });
       }
       if (scene.choices.some((choice) => !apiEffectAllowed(state, scenario, choice.effect))) {
-        throw new Error(LOCAL_EXCLUSIVE_ERROR);
+        throw new ApiRequestError(LOCAL_EXCLUSIVE_ERROR, { kind: 'local_exclusive' });
       }
+      this.markHealthy();
       return { presentation: { ...scene, source: 'api' as const }, nextRngState: state.rngState };
     } catch (error) {
-      const reason = this.checkFallback(error, options?.signal);
+      this.checkFallback(error, options?.signal, 'turn');
       const { presentation, nextRngState } = await this.fallback.presentTurn(state, scenario, options);
-      return { nextRngState, presentation: { ...presentation,
-        narration: `（AI 服务暂不可用，${reason}。本回合使用本地事件。）\n${presentation.narration}` } };
+      return { nextRngState, presentation };
     }
   }
 
@@ -453,6 +719,7 @@ export class ApiDriver implements ModeDriver {
       const match = matchingAutoEvent(result, scenario);
       if (match) {
         checkEventGate(state, scenario, match.event);
+        this.markHealthy();
         return {
           result: {
             ...result,
@@ -465,17 +732,17 @@ export class ApiDriver implements ModeDriver {
         };
       }
       if (originalApiEffectTouchesLocalState(state, scenario, result.effect)) {
-        throw new Error(LOCAL_STATE_ERROR);
+        throw new ApiRequestError(LOCAL_STATE_ERROR, { kind: 'local_state' });
       }
       if (!apiEffectAllowed(state, scenario, result.effect)) {
-        throw new Error(LOCAL_EXCLUSIVE_ERROR);
+        throw new ApiRequestError(LOCAL_EXCLUSIVE_ERROR, { kind: 'local_exclusive' });
       }
+      this.markHealthy();
       return { result, nextRngState: state.rngState };
     } catch (error) {
-      const reason = this.checkFallback(error, options?.signal);
+      this.checkFallback(error, options?.signal, 'auto');
       const { result, nextRngState } = await this.fallback.presentAutoTurn(state, scenario, options);
-      return { nextRngState, result: { ...result,
-        narration: `（AI 服务暂不可用，${reason}。本月使用本地事件。）\n${result.narration}` } };
+      return { nextRngState, result };
     }
   }
 
@@ -498,8 +765,15 @@ export class ApiDriver implements ModeDriver {
       recent: state.log.slice(-3).map((l) => l.text.slice(0, 300)),
       action: text,
     };
-    const content = await this.requestRaw(system, user, options?.signal, 0.2);
-    return parseActionIntentPayload(content, text);
+    try {
+      const content = await this.requestRaw(system, user, options?.signal, 0.2);
+      const intent = parseActionIntentPayload(content, text);
+      this.markHealthy();
+      return intent;
+    } catch (error) {
+      this.checkFallback(error, options?.signal, 'interpret');
+      return parseLocalAction(text);
+    }
   }
 
   async narrateAction(
@@ -528,8 +802,14 @@ export class ApiDriver implements ModeDriver {
       statChanges: resolution.effect.stats ?? {},
       recent: state.log.slice(-4).map((l) => l.text.slice(0, 300)),
     };
-    const content = await this.requestRaw(system, user, options?.signal, 0.8);
-    const { title, narration } = parseScene(content);
-    return { title, narration };
+    try {
+      const content = await this.requestRaw(system, user, options?.signal, 0.8);
+      const { title, narration } = parseScene(content);
+      this.markHealthy();
+      return { title, narration };
+    } catch (error) {
+      this.checkFallback(error, options?.signal, 'narrate');
+      return localActionNarration(intent, resolution);
+    }
   }
 }

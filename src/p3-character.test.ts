@@ -220,7 +220,7 @@ test('[CONTRACT] follow-up event is blocked when Su Wanqing is dead or retired i
     });
     const { presentation } = await api.presentTurn(state, scenario);
     assert.notEqual(presentation.eventId, 'inheritance-study');
-    assert.match(presentation.narration, /AI 服务暂不可用/);
+    assert.match(api.getLastNotice(), /事件未满足本地触发条件/);
   }
 });
 

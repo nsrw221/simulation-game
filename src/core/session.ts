@@ -10,6 +10,13 @@ import type { ActionRecord, AutoTurnResult, GameMode, Scenario, WorldSnapshot, W
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
 
+let nextApiHealthScope = 1;
+
+type ApiNoticeDriver = ModeDriver & {
+  setHealthScope?: (scope: string) => void;
+  getLastNotice?: () => string;
+};
+
 export interface SessionResult<T = void> {
   ok: boolean;
   error?: string;
@@ -45,6 +52,8 @@ export class GameSession {
   private state: WorldState | null;
   private scenario: Scenario;
   private warning: string;
+  private apiNotice = '';
+  private readonly apiHealthScope = `session-${nextApiHealthScope++}`;
   private loadStatus: StorageReadStatus;
   private activity: SessionActivity = 'idle';
   private epoch = 0;
@@ -67,12 +76,13 @@ export class GameSession {
   }
 
   getSnapshot(): SessionSnapshot {
+    const warning = [this.warning, this.apiNotice].filter(Boolean).join(' ');
     return {
       state: this.state,
       scenario: this.scenario,
       activity: this.activity,
       busy: this.activity !== 'idle',
-      warning: this.warning,
+      warning,
       loadStatus: this.loadStatus,
     };
   }
@@ -93,6 +103,21 @@ export class GameSession {
   private emit(): void {
     const snapshot = this.getSnapshot();
     for (const listener of [...this.listeners]) listener(snapshot);
+  }
+
+  private createDriver(mode: GameMode): ModeDriver {
+    const driver = this.deps.createDriver(mode);
+    const scoped = driver as ApiNoticeDriver;
+    if (typeof scoped.setHealthScope === 'function') scoped.setHealthScope(this.apiHealthScope);
+    return driver;
+  }
+
+  /** 将 API 降级/熔断提示带到状态栏；不把它写进剧情正文或时间线。 */
+  private noteDriver(driver: ModeDriver): void {
+    const source = driver as ApiNoticeDriver;
+    if (typeof source.getLastNotice !== 'function') return;
+    const notice = source.getLastNotice();
+    if (notice) this.apiNotice = notice;
   }
 
   private commitState(next: WorldState): SessionResult {
@@ -142,6 +167,7 @@ export class GameSession {
     if (this.activity !== 'idle') {
       return { ok: false, error: '正在处理上一回合，请稍候。' };
     }
+    this.apiNotice = '';
     const epoch = ++this.epoch;
     const controller = new AbortController();
     this.controller = controller;
@@ -169,9 +195,10 @@ export class GameSession {
   private async requestPresentation(epoch: number, signal: AbortSignal): Promise<void> {
     if (!this.state || this.state.status === 'ended' || this.state.pending) return;
     const state = this.state;
-    const driver = this.deps.createDriver(state.mode);
+    const driver = this.createDriver(state.mode);
     const { presentation, nextRngState } = await driver.presentTurn(state, this.scenario, { signal });
     if (epoch !== this.epoch) return;
+    this.noteDriver(driver);
     const committed = this.commitState({ ...state, rngState: nextRngState, pending: presentation });
     if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
   }
@@ -197,6 +224,7 @@ export class GameSession {
       return { ok: false, error: '存档损坏，请先重置损坏存档后再开始新游戏。' };
     }
     this.cancelCurrent();
+    this.apiNotice = '';
     const base = createGame(this.scenario, mode);
     base.autoPlay = autoPlay;
     const prepared = prepare ? prepare(base) : base;
@@ -241,12 +269,14 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
-      const driver = this.deps.createDriver(state.mode);
+      const driver = this.createDriver(state.mode);
       const intent = await driver.interpretAction(state, this.scenario, text, { signal });
       if (epoch !== this.epoch) return;
+      this.noteDriver(driver);
       const { resolution, nextRngState } = adjudicateAction(state, this.scenario, intent);
       const narration = await driver.narrateAction(state, this.scenario, intent, resolution, { signal });
       if (epoch !== this.epoch) return;
+      this.noteDriver(driver);
       const action: ActionRecord = {
         text,
         intent,
@@ -286,9 +316,10 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (!state.autoPlay) throw new Error('当前不是看海模式。');
-      const driver = this.deps.createDriver(state.mode);
+      const driver = this.createDriver(state.mode);
       const { result, nextRngState } = await driver.presentAutoTurn(state, this.scenario, { signal });
       if (epoch !== this.epoch) return;
+      this.noteDriver(driver);
       const committed = this.commitState(applyAutoTurn(state, result, nextRngState, this.scenario));
       if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
     });
@@ -333,6 +364,7 @@ export class GameSession {
       return { ok: false, error: message };
     }
     this.state = null;
+    this.apiNotice = '';
     this.loadStatus = 'empty';
     this.warning = '';
     this.deps.onStateCommitted?.(null);

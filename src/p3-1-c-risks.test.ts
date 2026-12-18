@@ -460,11 +460,13 @@ test('[A-06][CONTRACT] mocked API manual turn rejects the event local gating exc
 
   const state = createGame(restrictedScenario, 'api', SEED);
   const calls: string[] = [];
-  const { presentation, nextRngState } = await makeRestrictedApiDriver('turn', calls).presentTurn(state, restrictedScenario);
+  const driver = makeRestrictedApiDriver('turn', calls);
+  const { presentation, nextRngState } = await driver.presentTurn(state, restrictedScenario);
   assert.deepEqual(calls, ['turn']);
   assert.equal(presentation.source, 'local');
   assert.notEqual(presentation.title, restrictedEvent.title);
-  assert.match(presentation.narration, /事件未满足本地触发条件/);
+  assert.match(driver.getLastNotice(), /事件未满足本地触发条件/);
+  assert.doesNotMatch(presentation.narration, /AI 服务暂不可用/);
   assert.equal(nextRngState, local.nextRngState);
 });
 
@@ -478,11 +480,13 @@ test('[A-06][CONTRACT] mocked API auto turn rejects the event local gating exclu
 
   const state = createGame(restrictedScenario, 'api', SEED);
   const calls: string[] = [];
-  const { result, nextRngState } = await makeRestrictedApiDriver('auto', calls).presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
+  const driver = makeRestrictedApiDriver('auto', calls);
+  const { result, nextRngState } = await driver.presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
   assert.deepEqual(calls, ['auto']);
   assert.notEqual(result.title, restrictedEvent.title);
   assert.notEqual(result.outcome, restrictedEvent.choices[0].outcomeText);
-  assert.match(result.narration, /事件未满足本地触发条件/);
+  assert.match(driver.getLastNotice(), /事件未满足本地触发条件/);
+  assert.doesNotMatch(result.narration, /AI 服务暂不可用/);
   assert.equal(nextRngState, local.nextRngState);
 });
 
@@ -572,14 +576,16 @@ test('[A-06][CONTRACT] original API scenes cannot write local story flags or sta
   autoContent.effect = { setStage: 2 };
   const calls: string[] = [];
 
-  const manual = await makeRestrictedApiDriver('turn', calls, JSON.stringify(manualContent))
-    .presentTurn(state, restrictedScenario);
-  const auto = await makeRestrictedApiDriver('auto', calls, JSON.stringify(autoContent))
-    .presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
+  const manualDriver = makeRestrictedApiDriver('turn', calls, JSON.stringify(manualContent));
+  const manual = await manualDriver.presentTurn(state, restrictedScenario);
+  const autoDriver = makeRestrictedApiDriver('auto', calls, JSON.stringify(autoContent));
+  const auto = await autoDriver.presentAutoTurn({ ...state, autoPlay: true }, restrictedScenario);
 
   assert.equal(manual.presentation.source, 'local');
-  assert.match(manual.presentation.narration, /试图改写本地剧情状态/);
-  assert.match(auto.result.narration, /试图改写本地剧情状态/);
+  assert.match(manualDriver.getLastNotice(), /试图改写本地剧情状态/);
+  assert.match(autoDriver.getLastNotice(), /试图改写本地剧情状态/);
+  assert.doesNotMatch(manual.presentation.narration, /AI 服务暂不可用/);
+  assert.doesNotMatch(auto.result.narration, /AI 服务暂不可用/);
   assert.notEqual(auto.result.title, restrictedEvent.title);
   assert.equal(state.flags.includes(RESTRICTED_FLAG), false);
   assert.equal(state.characters[state.playerId].realmIndex, 0);

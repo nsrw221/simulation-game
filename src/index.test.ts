@@ -106,7 +106,8 @@ test('api driver falls back to local event pool on API failure', async () => {
   const state = createGame(cultivationScenario, 'api', 99);
   const { presentation } = await driver.presentTurn(state, cultivationScenario);
   assert.equal(presentation.source, 'local');
-  assert.match(presentation.narration, /AI 服务暂不可用/);
+  assert.match(driver.getLastNotice(), /HTTP 500/);
+  assert.doesNotMatch(presentation.narration, /AI 服务暂不可用/);
 });
 
 test('auto mode advances months with timeline entries and stat deltas', async () => {

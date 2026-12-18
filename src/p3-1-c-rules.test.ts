@@ -170,7 +170,8 @@ test('[P3.1-C] mocked API auto failure fallback keeps local choice label and enf
   state.autoPlay = true;
   const { result, nextRngState } = await driver.presentAutoTurn(state, labelOnlyScenario);
   assert.equal(calls, 1);
-  assert.match(result.narration, /AI 服务暂不可用，HTTP 500。本月使用本地事件。/);
+  assert.match(driver.getLastNotice(), /AI 服务暂不可用，HTTP 500。本月使用本地事件。/);
+  assert.doesNotMatch(result.narration, /AI 服务暂不可用/);
   assert.equal(result.label, labelOnlyChoice.label);
 
   const next = applyAutoTurn(state, result, nextRngState, labelOnlyScenario);
@@ -208,7 +209,8 @@ test('[P3.1-C] API 400 errors expose provider detail in fallback and connection 
   const state = createGame(cultivationScenario, 'api', SEED);
   const { presentation } = await fallback.presentTurn(state, cultivationScenario);
   assert.equal(presentation.source, 'local');
-  assert.match(presentation.narration, /AI 服务暂不可用，HTTP 400：Model Not Exist。本回合使用本地事件。/);
+  assert.match(fallback.getLastNotice(), /AI 服务暂不可用，HTTP 400：Model Not Exist。本回合使用本地事件。/);
+  assert.doesNotMatch(presentation.narration, /AI 服务暂不可用/);
 });
 
 test('[P3.1-C] model list reads OpenAI-compatible model IDs and builds the models endpoint', async () => {
