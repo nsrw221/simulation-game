@@ -1,5 +1,11 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r4 限额回执与原任务接管（room/xrcic）
+
+Cinnamon（当前总指挥、整合人，已核验 Codex 会话 `gpt-6.3-astra`）在 integration/companion-scenes 从 60c5a8b 补充 [AGENTS.md](AGENTS.md) 与仓库外 HANDOFF.md 第 4 节。收到开发客户端的明确限额或限流失败回执，即使余额未知也按原任务 ID 接管。用 [agent-limit.mjs](scripts/agent-limit.mjs) 识别脱敏回执，在线成员确认接手，原执行人恢复后先核对归属。未接入后台监控，无法代替停机客户端转发私有错误。
+
+node --test scripts/agent-limit.test.mjs 通过 13 项模拟用例，npm test 通过 308 项，npm run build 通过。未触发真实限额或进行真实任务移交。客户端额度快照（12 月 19 日 03:55 UTC+8）显示 Codex 5 小时余 16%、7 天余 11%，仍处交接准备档。其他额度和按量费用未知。上批次事项及待确认范围不变。
+
 ## 2026-12-19-r3 模型调度与算力交接（room/xrcic 第 39 条）
 
 - 当前唯一总指挥、整合人及本次文档编辑人为 Cinnamon（Codex）。基线为 integration/companion-scenes 的 ff96077。四项同道任务均已完结，未发布。修订 [AGENTS.md](AGENTS.md)、本记录和仓库外 simulation-game-handoff/HANDOFF.md，无新增管理文件。仅改文档，检查相关链接、条款和 Git 差异。
