@@ -1,5 +1,10 @@
 # simulation-game 开发续接
 
+## 2026-12-19-r8 成长机制实现与独审通过（待 v4 协议确认）
+
+- DSH 在 `feature/growth-mechanics`（基线 `8aaa1a7`，吸收调研 `5fe1ee0`）完成 `tyqnda`，实现提交 `cee9c83`：单局 v4 + `growthRules: 'v2'`、独立修为、连续专修/巩固/吐纳、多维加权单次骰突破、失败追加灵力/寿元与恢复周、70% 软上限，以及 UI/看海/自由行动预览接线。Mace 独审通过：350 项测试、构建、`git diff --check` 与成长对照脚本复跑通过；默认 v2 与干净 `8aaa1a7` 的 `growth-baseline.mjs 1 200 200`（`a6c2bed1…`）逐字节一致；真实 Chromium 桌面/移动炼气→筑基通过（证据在 DSH 交付记录）。
+- 因含单局存档 v4 结构变更，按制作人要求暂不合并/发布；待确认 v4 字段后由 Mace 整合发布 v0.9.0。本提交仅补 `docs/ARCHITECTURE.md` 成长新规则小节，不改已审代码。线上正式版仍为 v0.8.0（`8aaa1a7`）。
+
 ## 2026-12-19-r7 v0.8.0 发布与成长调研派单（room/xrcic）
 
 - 制作人指示推送小版本更新。Mace（KimiCode K2.8，当前总指挥与唯一发布人）在 `release/0.8.0` 同步 `package.json`/`package-lock.json` 至 `0.8.0`，更新 CHANGELOG、VERSIONING 与 [v0.8.0 发布核验](docs/reviews/2026-12-19-release-0.8.0.md)，通过检查后快进 `main` 并推送附注标签 `v0.8.0`。存档与世界卡协议不变，动态容量数值与独立修为尚未启用。

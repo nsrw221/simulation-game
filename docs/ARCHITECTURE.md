@@ -71,7 +71,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 | 候选对象 | 当前代码归属 | 已验证边界与未实现项 |
 |---|---|---|
-| 模拟内核 | `engine`、`rng`、`time`、`world-rules`、`rules`、`stat-capacity`、`storage`/`save` | 拥有时间、随机数、状态复制、规则结算、pending、隐藏分支与结局；结算顺序仍由 `settleYear` 固定编排；成长属性钳制统一走 `clampGrowthStat`（当前容量均为 100，存档解码与初始生成仍用 `clampStat`） |
+| 模拟内核 | `engine`、`rng`、`time`、`world-rules`、`rules`、`stat-capacity`、`growth-rules`、`storage`/`save` | 拥有时间、随机数、状态复制、规则结算、pending、隐藏分支与结局；结算顺序仍由 `settleYear` 固定编排；成长属性钳制统一走 `clampGrowthStat`（v2 旧局与卡世界容量 100，v4 新规则修仙局按境界表 100–200 并经 70% 软上限） |
 | 功能模块 | `society`、`free-action`、`cultivation.evolveYear`、`meta`/`talents`/`equipment`/`ranking` | 保持内聚模块，不拆空壳包；修仙年度行动已通过纯函数 `proposeCompanionYearlyAction()` 分离候选提案与状态提交 |
 | 内容素材包 | `src/scenarios/*`、`WorldModule` 的 `npcs`/`eventPool`/`lorebook` | 已有可复用人物模板（修仙 `INITIAL_COMPANIONS` + `makeCompanion()`）与事件定义；无独立素材包/事件包组合协议 |
 | 世界卡 | `WorldModule`（`schemaVersion: 2`）、`world-schema`、`compileWorldModule`、`worldSnapshot` | 继续只接受纯 JSON；不允许脚本；`dependencies` 仍只做世界 ID 存在性检查 |
@@ -94,6 +94,13 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 - **生命周期一致性**：`evolveYear()` 在年度行为前排除已故人物；自然寿终将 `health` 置 0，覆盖普通文本也不会复活。`engine.applyEffects()` 与 `applyHiddenBranch()` 跳过已故 NPC 的 `npcEffects`。已呈现给玩家的 `pending` 回合仍是权威事实来源，保证旧档可读；新回合在结算后的最新状态上检查参与资格。
 - **组合式人物生成（代码侧小样）**：`src/core/character-gen.ts` 的 `generateCharacterFromArchetype()` 以固定 5 次局内随机抽取组合原型、出身、性格与目标，按权重与兼容条件过滤，无合法组合时失败封闭。修仙 `WANDERER_ARCHETYPE`（3 种出身、3 种性格、4 类目标）在 4 位固定涌现 NPC 全部出现后，以小概率补充 1 名 `npc_gen_wanderer`；固定人物与前 4 位涌现人物的顺序、属性保持不变。这不是完整程序化世界或通用人物编辑器。
 - **目标与性格驱动行为**：`proposeCompanionYearlyAction()` 用 `classifyCompanionGoal()` 将目标归入修炼/经营/探索/寻亲/守山五类，结合特质（如重情、好胜、细心、懒散、豁达）计算社交、成长、践行、静养四类行动权重，再由年度掷骰选择并结算真实属性变化（如经营药铺提升悟性/心性、山中探索提升悟性/灵力、高好感时按目标赠送不同补给）。当前仍无独立经济或资源系统。
+
+### 成长新规则与单局结构 v4（feature/growth-mechanics，待制作人确认后发布）
+
+- **版本隔离**：只有 `createGame(..., { growthRules: 'v2' })` 或 UI 新开内置修仙局生成单局结构 v4（`version: 4` + 显式 `growthRules: 'v2'` + `growth` 字段）。v1/v2 旧档永久走旧规则与 100 容量，读档不升级；v3（预留给未并入的日级时钟 `ce2d108`）与 `>4` 由 `VersionedStorage` 报「版本较新或不受支持」，保留原档并禁止覆盖。都市、西幻与自定义卡不启用 v4。
+- **状态字段**：`growth` 含 `cultivation`（当前境修为，1/4 周整数单位，需求 48/192/384/768/1536，升境清零）、`prepared`（本境首次专修 1 周完成）、`consolidated`（4 周巩固 +8 个百分点，每境一次）、`breathWeeks`（吐纳零头 0–3 周，每满 4 周 +8 灵力）及可选 `recovery`（失败类型与剩余恢复周）。解码按当前境界容量与需求上限严格校验。
+- **统一时钟与容量**：`growth-rules.ts` 是唯一参数源。整周推进，跨年时逐次结算年龄、寿终、NPC 年度演化与隐藏分支，不引入亚周时钟。容量表为境界 0–5 对应 100/110/125/145/170/200，超过 70% 后正向增益按剩余线性空间递减，负向不缩放；好感、关系、天下指标与概率边界不变。
+- **突破与恢复**：`previewGrowthBreakthrough` 只读预检硬门槛（修为、准备、灵力、气血 ≥25、非恢复中）与多维概率（基础 85/78/72/66/60%，悟性/心性按容量归一修正合计 ±8 个百分点，夹取 25%–95%）。`commitGrowthBreakthrough` 先扣尝试灵力并推进闭关周（1/4/8/12/24 周），存活才抽一次 `rngState` 突破骰；失败不扣旧气血/心性，追加扣灵力（1–5）、寿元（1–5 年，走寿终结算）并进入恢复周（1–24 周），失败类型复用同一骰剩余区间按 60/30/10 分流。看海与手动共用同一预检与原子提交，`GameSession.execute` 提供重入锁。
 
 ## 跨局奖励与 runId
 
