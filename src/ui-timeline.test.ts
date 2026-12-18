@@ -391,3 +391,195 @@ test('[REGRESSION] mobile choice follows settlement after scrolling up inside an
     dom.window.close();
   }
 });
+
+test('[REGRESSION] mobile free action follows settlement after scrolling up', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const key = 'simulation-game:save:v1';
+    const base = { ...createGame(cultivationScenario, 'local', 42), timeline: timelineEntries(25) };
+    const { presentation, nextRngState } = await new LocalDriver().presentTurn(base, cultivationScenario);
+    assert.ok(saveGame(storage, key, { ...base, pending: presentation, rngState: nextRngState }).ok);
+    mountApp(root);
+
+    const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    feed.scrollTop = 100;
+    feed.dispatchEvent(new win.Event('scroll'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')!.hidden, false);
+
+    const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
+    textarea.value = '寻找山中的线索';
+    textarea.dispatchEvent(new win.Event('input', { bubbles: true }));
+    root.querySelector<HTMLButtonElement>('[data-action="submit-action"]')!.click();
+    await waitFor(() => {
+      const saved = loadGameResult(storage, key).value;
+      return saved?.timeline.length === 26 && Boolean(saved.pending)
+        && root.querySelector<HTMLButtonElement>('[data-action="submit-action"]')?.disabled === false
+        && root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title) === true;
+    });
+
+    const saved = loadGameResult(storage, key).value!;
+    assert.equal(saved.timeline.length, 26);
+    assert.ok(saved.pending);
+    const titles = [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent);
+    assert.equal(titles.length, TIMELINE_BATCH_SIZE);
+    assert.equal(titles.at(-1), saved.timeline.at(-1)!.title, 'new settlement must be in the visible batch');
+    assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, true);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 1000);
+    assert.ok(root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('[CONTRACT] mobile failed free action keeps the review window and scroll position', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const key = 'simulation-game:save:v1';
+    const base = { ...createGame(cultivationScenario, 'local', 42), timeline: timelineEntries(25) };
+    const { presentation, nextRngState } = await new LocalDriver().presentTurn(base, cultivationScenario);
+    assert.ok(saveGame(storage, key, { ...base, pending: presentation, rngState: nextRngState }).ok);
+    mountApp(root);
+    const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    feed.scrollTop = 100;
+    feed.dispatchEvent(new win.Event('scroll'));
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')!.hidden, false);
+    const titlesBefore = [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent);
+
+    const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
+    textarea.value = '山'.repeat(301);
+    textarea.dispatchEvent(new win.Event('input', { bubbles: true }));
+    root.querySelector<HTMLButtonElement>('[data-action="submit-action"]')!.click();
+    await wait(30);
+
+    assert.equal(loadGameResult(storage, key).value?.timeline.length, 25, 'failed action must not advance the turn');
+    assert.deepEqual(
+      [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent),
+      titlesBefore,
+    );
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 100);
+    assert.equal(root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')!.hidden, false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('[REGRESSION] mobile auto-to-manual switch shows the pending summary after unread entries', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+    Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+    const key = 'simulation-game:save:v1';
+    assert.ok(saveGame(storage, key, autoStateWithHistory(30)).ok);
+    mountApp(root);
+    const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+    feed.scrollTop = 100;
+    feed.dispatchEvent(new win.Event('scroll'));
+    root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')!.click();
+    await waitFor(() => loadGameResult(storage, key).value?.timeline.length === 31
+      && /\+1/.test(root.querySelector('[data-action="return-latest"]')?.textContent ?? ''));
+    assert.equal(root.querySelectorAll('.timeline-scroll .tl-item').length, TIMELINE_BATCH_SIZE);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 100);
+    assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, false);
+
+    root.querySelector<HTMLButtonElement>('[data-action="toggle-mode"]')!.click();
+    await waitFor(() => {
+      const saved = loadGameResult(storage, key).value;
+      return saved?.autoPlay === false && Boolean(saved.pending)
+        && root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title) === true
+        && root.querySelector<HTMLButtonElement>('[data-action="return-latest"]')?.hidden === true;
+    });
+
+    const saved = loadGameResult(storage, key).value!;
+    assert.equal(saved.autoPlay, false);
+    assert.ok(saved.pending);
+    const titles = [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent);
+    assert.equal(titles.length, TIMELINE_BATCH_SIZE);
+    assert.equal(titles.at(-1), saved.timeline.at(-1)!.title);
+    assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 1000);
+    assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, true);
+    assert.ok(root.querySelector('.input-dock.manual-dock'));
+    assert.ok(root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('[CONTRACT] desktop keeps the reading window for free action and auto-to-manual switch', async () => {
+  {
+    const { dom, win, root, storage } = setupDom();
+    try {
+      Object.defineProperty(win, 'innerWidth', { value: 1024, configurable: true });
+      Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+      Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+      const key = 'simulation-game:save:v1';
+      const base = { ...createGame(cultivationScenario, 'local', 42), timeline: timelineEntries(25) };
+      const { presentation, nextRngState } = await new LocalDriver().presentTurn(base, cultivationScenario);
+      assert.ok(saveGame(storage, key, { ...base, pending: presentation, rngState: nextRngState }).ok);
+      mountApp(root);
+      const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+      feed.scrollTop = 100;
+      feed.dispatchEvent(new win.Event('scroll'));
+
+      const textarea = root.querySelector<HTMLTextAreaElement>('[data-free-action]')!;
+      textarea.value = '寻找山中的线索';
+      textarea.dispatchEvent(new win.Event('input', { bubbles: true }));
+      root.querySelector<HTMLButtonElement>('[data-action="submit-action"]')!.click();
+      await waitFor(() => {
+        const saved = loadGameResult(storage, key).value;
+        return saved?.timeline.length === 26 && Boolean(saved.pending)
+          && root.querySelector<HTMLButtonElement>('[data-action="submit-action"]')?.disabled === false
+          && root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title) === true;
+      });
+
+      const saved = loadGameResult(storage, key).value!;
+      const titles = [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent);
+      assert.equal(titles.length, TIMELINE_BATCH_SIZE);
+      assert.equal(titles.at(-1), saved.timeline[24]!.title, 'desktop history window must stay on the old batch');
+      assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 100);
+      assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, false);
+      assert.match(root.querySelector('[data-action="return-latest"]')?.textContent ?? '', /\+1/);
+    } finally {
+      dom.window.close();
+    }
+  }
+  {
+    const { dom, win, root, storage } = setupDom();
+    try {
+      Object.defineProperty(win, 'innerWidth', { value: 1024, configurable: true });
+      Object.defineProperty(win.Element.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+      Object.defineProperty(win.Element.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+      const key = 'simulation-game:save:v1';
+      assert.ok(saveGame(storage, key, autoStateWithHistory(30)).ok);
+      mountApp(root);
+      const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]')!;
+      feed.scrollTop = 100;
+      feed.dispatchEvent(new win.Event('scroll'));
+      root.querySelector<HTMLButtonElement>('[data-action="tap-next"]')!.click();
+      await waitFor(() => loadGameResult(storage, key).value?.timeline.length === 31
+        && /\+1/.test(root.querySelector('[data-action="return-latest"]')?.textContent ?? ''));
+
+      root.querySelector<HTMLButtonElement>('[data-action="toggle-mode"]')!.click();
+      await waitFor(() => {
+        const saved = loadGameResult(storage, key).value;
+        return saved?.autoPlay === false && Boolean(saved.pending)
+          && root.querySelector('.decision-summary')?.textContent?.includes(saved.pending!.title) === true;
+      });
+      const saved = loadGameResult(storage, key).value!;
+      const titles = [...root.querySelectorAll('.timeline-scroll .tl-title')].map((el) => el.textContent);
+      assert.equal(titles.length, TIMELINE_BATCH_SIZE);
+      assert.equal(titles.at(-1), saved.timeline[29]!.title, 'desktop history window must stay frozen');
+      assert.equal(root.querySelector<HTMLElement>('[data-timeline-scroll]')!.scrollTop, 100);
+      assert.equal(root.querySelector<HTMLElement>('[data-action="return-latest"]')!.hidden, false);
+      assert.match(root.querySelector('[data-action="return-latest"]')?.textContent ?? '', /\+1/);
+    } finally {
+      dom.window.close();
+    }
+  }
+});

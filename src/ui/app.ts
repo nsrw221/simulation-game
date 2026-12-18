@@ -403,8 +403,9 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function applySnapshot(next: SessionSnapshot): void {
-    // 手机端展开选项后可能需要上滑。仅在手动选择已写入历史时恢复跟随。
-    if (next.activity === 'turn' && state?.pending && !state.autoPlay && next.state
+    // 手机端展开选项或输入自由行动后可能需要上滑。仅在同一局手动回合写入新历史时恢复跟随。
+    if (state && next.state && (next.activity === 'turn' || next.activity === 'action')
+      && !state.autoPlay && !next.state.autoPlay
       && next.state.runId === state.runId && next.state.timeline.length > state.timeline.length
       && !isWideLayout()) {
       forceTimelineFollow = true;
@@ -904,7 +905,15 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelector('[data-action="toggle-mode"]')?.addEventListener('click', () => {
       if (!state) return;
-      void session.setAutoPlay(!state.autoPlay);
+      const enteringManual = state.autoPlay;
+      // 手机端切回手动并拿到待选事件后显示到最新；普通看海回读与桌面双栏保持原状。
+      void session.setAutoPlay(!state.autoPlay).then((result) => {
+        if (!result.ok || !enteringManual || isWideLayout()) return;
+        const current = session.getState();
+        if (!current || current.autoPlay || !current.pending) return;
+        forceTimelineFollow = true;
+        render();
+      });
     });
     root.querySelector('[data-action="tap-next"]')?.addEventListener('click', () => {
       void session.stepAuto();
