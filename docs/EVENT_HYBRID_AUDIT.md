@@ -20,9 +20,9 @@
 ### 2.1 事件池结构（`84a13f8` 源码统计）
 
 - 修仙静态事件共 **40 个**（另有 1 个代码侧动态原型 `companion-request`）：其中 **7 个 `once`**、**25 个带门槛**（`requiredFlag` / `excludedFlag` / `requirement` / `minRealm > 0`）。
-- **无门槛可重复静态事件仅 15 个**：`herb-valley(w3)`、`world-event(w1)`、`old-friend(w2)`、`market-day(w3)`、`mountain-rain(w2)`、`refugees(w2)`、`mortal-labor(w3)`、`roadside-tomb(w1)`、`beggar-alms(w2)`、`broken-umbrella(w2)`、`sword-rust(w1)`、`caravan-escort(w2)`、`wolf-trail(w2)`、`ferry-crossing(w2)`、`traveler-news(w2)`。
-- **固定种子模拟（只读运行 `LocalDriver`，24 种子 × 最多 150 回合看海）**：
-  - 平均局长 **72.2 回合**（24 局均在化神前结束，境界 5 停留 0 回合）；最后 20 回合不同标题均值 **17.08/20**，说明短期避重有效。
+- **按静态字段计无门槛可重复事件 15 个（仍需通过人物存活等代码条件）**：`herb-valley(w3)`、`world-event(w1)`、`old-friend(w2)`、`market-day(w3)`、`mountain-rain(w2)`、`refugees(w2)`、`mortal-labor(w3)`、`roadside-tomb(w1)`、`beggar-alms(w2)`、`broken-umbrella(w2)`、`sword-rust(w1)`、`caravan-escort(w2)`、`wolf-trail(w2)`、`ferry-crossing(w2)`、`traveler-news(w2)`。
+- **固定种子模拟（只读运行 `LocalDriver`，月制空载，种子 1–24 × 最多 150 回合看海，复现入口 `node scripts/playtest-stats.mjs cultivation 1 24 150`，另逐局统计末段标题和终局境界）**：
+  - 平均局长 **72.2 回合**（大雪复核终局境界，炼气 6、筑基 4、金丹 2、元婴 3、化神 9。化神立即终局，没有下一回合，不能用停留回合判定未到达）；最后 20 回合不同标题均值 **17.08/20**，说明短期避重有效。
   - 「同道求助」共触发 **62 次**（平均每局 2.6 次），但只出现 **3 种标题**。
   - 兜底事件 `quiet-interlude` 触发 **0 次**（尚未耗尽到空池）。
 
@@ -31,7 +31,7 @@
 1. **「同道求助」标题与模板静态化**（`src/scenarios/cultivation.ts:550, 373-490`）：
    - 标题固定为 `` `同道求助 · ${npc.name}` ``（`:550`）。初始非守山同行者只有苏晚晴、莫老樵等少数固定人物，因此 62 次触发只产生 3 个不同标题；玩家看到的时间线反复是「同道求助 · 苏晚晴」。
    - `requestVariant(category)`（`:373-490`）按 `classifyCompanionGoal(npc.goal)` 返回 **5 套固定文案与选项**，不读取玩家境界、年份或过往选择（唯一例外是苏晚晴在 `shared-inheritance` 且灵力 ≥3 时追加 `use-shared-inheritance`，`:346-371`）。同一 NPC 会一字不差地反复「揣着密密麻麻的笔记」「提着旧酒壶招手」。
-2. **高境界缺少 `maxRealm` 分层**（`src/core/local-driver.ts:17-26`）：`isEventEligible` 只检查 `realm >= (event.minRealm ?? 0)`，没有 `maxRealm`。帮工换米、路旁孤坟、遇乞者、破伞共渡等凡间事件在金丹/元婴仍在池中，而高境界 `once` 事件（如渡劫相关）用完后，长期重复感加剧。
+2. **高境界缺少 `maxRealm` 分层**（`src/core/local-driver.ts:17-26`）：`isEventEligible` 检查顶层 minRealm，也会调用 checkRequirement，已有 requirement.maxRealm 可用，但当前修仙静态表未用上限。帮工换米、路旁孤坟、遇乞者、破伞共渡等凡间事件在金丹/元婴仍在池中，而高境界 `once` 事件（如渡劫相关）用完后，长期重复感加剧。
 3. **动态权重只解决短期挤占，不解决内容深度**（`src/core/local-driver.ts:35-71`）：
    - `dynamicEventWeight`：未见 ×1.6，已见按 `1/(1 + 0.6n)` 衰减，近 3/6/10 回合分别 ×0.1/0.35/0.7。
    - `eventPool` 近因排除同时比较 `eventId` 与 `title`（`:63-69`），逐层放宽 3→2→1 回合，全空时回退 `quiet-interlude`（`:8-15, :70`）。
@@ -68,8 +68,8 @@
 | **网络超时 / 断网** | `requestRaw` 设 `AbortSignal.timeout(30000)`（`:292-300`），与外部 signal 合并；超时抛 `TimeoutError`，断网抛 `TypeError` → `checkFallback`（`:313-323`） | `fallbackToLocal !== false` 时回退 `LocalDriver`，正文前加「（AI 服务暂不可用，请求超时/请检查网络…。本回合使用本地事件。）」 | 回退本地消耗局内 RNG，同种子后续序列与 API 成功路径不同（非重复结算） |
 | **HTTP 401 / 403（鉴权失败）** | `!response.ok` → `responseErrorMessage`（`:68-89`）返回 `HTTP 401：…` → `checkFallback:320` 按 `/^HTTP \d{3}/` 回退本地 | 每回合仍重试同一失效 Key；看海每 2.4s/速度 请求一次并逐条写入失败提示 | 本地结算正确，但持续无效请求且污染时间线文本 |
 | **HTTP 429（限流）** | 同上，`responseErrorMessage` 丢弃响应头，只保留 `HTTP 429：<detail>`（截断 300 字） | 无 `Retry-After` 解析、无退避/熔断；看海 1x/2x/4x 持续触发限流 | 本地结算正确，无法区分「稍候重试」与「永久错误」 |
-| **HTTP 200 但无效输出** | `choices[0].message.content` 缺失/为空 → `textField`（`:91-94, :307-310`）；非 JSON/截断/超长 → `parseScene`（`:96-101`）；选项数不在 2–5 或字段超长 → `parseTurnPayload`（`:103-114`）；`sanitizeEffect`（`src/core/rules.ts:20-68`）白名单钳制 | 均抛错并回退本地（提示「请检查网络、设置或返回格式」）。`text.slice(indexOf('{'), lastIndexOf('}')+1)` 若尾部含多余 `}` 会解析失败并安全回退 | 不执行未校验字段；回退本地 |
-| **API 输出违反本地规则** | 命中不可触发静态事件 → `EVENT_GATE_ERROR`；原创写本地 flag/setStage → `LOCAL_STATE_ERROR`；写本地专属记忆/最近行动 → `LOCAL_EXCLUSIVE_ERROR`（`:433-439, 467-472`） | 回退本地并显示对应原因（`checkFallback:317-319`） | 阻止 AI 绕过规则改状态 |
+| **HTTP 200 但无效输出** | `choices[0].message.content` 缺失/为空 → `textField`（`:91-94, :307-310`）；非 JSON/截断/超长 → `parseScene`（`:96-101`）；选项数不在 2–5 或字段超长 → `parseTurnPayload`（`:103-114`）；`sanitizeEffect`（`src/core/rules.ts:20-68`）白名单钳制 | 结构错误抛错并回退本地，单项数值越界仅被钳制（提示「请检查网络、设置或返回格式」）。`text.slice(indexOf('{'), lastIndexOf('}')+1)` 若尾部含多余 `}` 会解析失败并安全回退 | 不执行未校验字段；回退本地 |
+| **API 输出违反本地规则** | 命中不可触发静态事件 → `EVENT_GATE_ERROR`；原创写本地 flag/setStage → `LOCAL_STATE_ERROR`；写本地专属记忆/最近行动 → `LOCAL_EXCLUSIVE_ERROR`（`:433-439, 467-472`） | 回退本地并显示对应原因（`checkFallback:317-319`） | 保护所列专属信息，未禁止所有数值提议 |
 | **自由行动（API 模式）** | `session.submitAction`（`session.ts:236-268`）→ `ApiDriver.interpretAction`（`api-driver.ts:482-503`）→ `adjudicateAction` → `ApiDriver.narrateAction`（`:505-534`） | **无本地回退**：`interpretAction`/`narrateAction` 任一失败，`execute`（`session.ts:154-159`）设 `warning = '操作失败，请重试。'`，保留输入草稿但不结算；未知 `actionType` 降级 `'other'`（`:253-255`） | 失败不提交状态、不消耗 RNG；但规则已裁定也因叙述失败而整次作废 |
 | **H1-lite 叙事增强** | `app.ts:249-288` → `enhanceNarration`（`fallbackToLocal: false`） | 失败保留本地原文，行内提示「AI 增强失败，已保留本地原文：…」；不阻塞选项与推进 | 不改权威状态 |
 
@@ -128,3 +128,11 @@
   - `git diff --check`：退出码 0。
 - **未验证项**：未调用实网 API（超时/401/429 均来自源码路径与既有 mock 测试）；未做真实玩家长局人工试玩与文风评估；当前额度与重置时间未知。
 - **回滚建议**：本分支仅新增 `docs/EVENT_HYBRID_AUDIT.md`，未合入前删除 `analysis/events-hybrid` 分支即可；已合入则 `git revert` 对应文档提交，不影响任何运行行为。
+
+## 整合复验 · 大雪 tdbfem
+
+在 84a13f8 的编译结果上用内存存储与 GameSession，固定种子 1，向 ApiDriver 注入 fetchImpl，分别模拟 HTTP 401、429、TimeoutError、断网 TypeError、成功响应中只有「!」的无效模型文本。五类各跑三条路径，15 组现状断言均通过。没有调用外网模型。
+
+- 手动开局请求失败仍有本地待选。再次在意图阶段失败，或提供合法 cultivate 意图后在叙述阶段失败，submitAction 均返回失败，前后保存字节完全相同。说明没有丢旧档，但这次行动无法继续。
+- 看海连续 stepAuto 五次均推进到第 5 回合，每类均调用五次，包括 401 与 429。建议补测 Retry-After 到期、配置更新、手动重试、切局后旧响应返回。恢复只允许后续新请求，不能重新结算已经回退的行动。
+- API 原创数值保护仍有缺口。原 API 模式允许白名单内的属性增减，限幅不等于规则授权。新混合模式应以本地可执行选项 ID、已判定结果和公开事实为输入，拒收模型提供的效果、日期、阶段、奖励、关系及地址等额外字段。API 不可用时本地开局→手动/看海→结局→奖励→再开局均需离线跑通。
