@@ -76,7 +76,7 @@ export function renderActionDetails(action: unknown): string {
   const intent = isRecord(action.intent) ? action.intent : undefined;
   const check = isRecord(action.check) ? action.check : undefined;
   const input = cleanText(action.text, 300) ?? cleanText(intent?.text, 300);
-  const category = typeof intent?.actionType === 'string' && intent.actionType in ACTION_LABELS
+  const category = typeof intent?.actionType === 'string' && Object.hasOwn(ACTION_LABELS, intent.actionType)
     ? ACTION_LABELS[intent.actionType as ActionCategory] : undefined;
   const target = cleanText(intent?.target, 80);
   const source = action.source === 'api' ? 'API 解析' : action.source === 'local' ? '本地规则' : undefined;
@@ -93,13 +93,13 @@ export function renderActionDetails(action: unknown): string {
   if (!hasCheckData) {
     checkHtml = '<div class="tl-action-note">判定记录不完整（可能来自旧存档），无法还原成功率与掷骰。</div>';
   } else {
-    const noRoll = (chance !== undefined && chance <= 0) || (roll !== undefined && roll >= 1);
-    const outcome = typeof check?.outcome === 'string' && check.outcome in ACTION_OUTCOME_LABELS
+    const noRoll = chance === 0 && roll === 1;
+    const outcome = typeof check?.outcome === 'string' && Object.hasOwn(ACTION_OUTCOME_LABELS, check.outcome)
       ? (check.outcome as ActionOutcome) : undefined;
     const outcomeLabel = noRoll ? '受阻（未掷骰）' : outcome ? ACTION_OUTCOME_LABELS[outcome] : '未记录';
     const outcomeClass = noRoll ? 'is-blocked' : outcome ? `is-${outcome}` : '';
     const chanceText = noRoll ? '未掷骰' : chance !== undefined ? `${Math.round(chance * 100)}%` : '未记录';
-    const rollText = noRoll ? '未掷骰' : roll !== undefined ? roll.toFixed(2) : '未记录';
+    const rollText = noRoll ? '未掷骰' : roll !== undefined && roll < 1 ? roll.toFixed(2) : '未记录';
     const statText = resolveStatLabel(check?.stat, reasons);
     const reasonsHtml = reasons.length > 0
       ? `<ul>${reasons.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`

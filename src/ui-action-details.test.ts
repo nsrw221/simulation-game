@@ -243,3 +243,13 @@ test('[CONTRACT] mounted app renders collapsed judgment details for saved free a
     dom.window.close();
   }
 });
+
+test('incomplete checks do not invent a blocked action or expose inherited labels', () => {
+  const html = renderActionDetails({
+    intent: { actionType: 'constructor' },
+    check: { outcome: 'toString', roll: 1 },
+  });
+  assert.doesNotMatch(html, /native code|is-toString|未掷骰|受阻/);
+  assert.match(html, /掷骰：未记录/);
+  assert.doesNotMatch(renderActionDetails({ check: { chance: 0 } }), /受阻/);
+});
