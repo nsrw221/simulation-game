@@ -3,6 +3,10 @@ import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { isCharacterDead } from '../core/rules.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
+import {
+  cultivationRequirementUnits, formatCultivationWeeks, growthCapacityForRealm, isGrowthRulesState,
+  RECOVERY_LABELS,
+} from '../core/growth-rules.js';
 import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
@@ -144,6 +148,7 @@ export function mountApp(root: HTMLElement): void {
   let prependTimelineAdjust: { oldHeight: number; oldTop: number } | undefined;
   let decisionOpen = true;
   let decisionKey: string | undefined;
+  let growthPreviewOpen = false;
 
   function readApiSettings(): ApiSettings {
     try {
@@ -410,6 +415,10 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function applySnapshot(next: SessionSnapshot): void {
+    if (!state || !next.state || next.state.runId !== state.runId
+      || next.state.turn !== state.turn || next.state.autoPlay !== state.autoPlay) {
+      growthPreviewOpen = false;
+    }
     // 手机端展开选项或输入自由行动后可能需要上滑。仅在同一局手动回合写入新历史时恢复跟随。
     if (state && next.state && (next.activity === 'turn' || next.activity === 'action')
       && !state.autoPlay && !next.state.autoPlay
@@ -450,7 +459,7 @@ export function mountApp(root: HTMLElement): void {
   syncEndingReward(state);
 
   function start(mode: GameMode, autoPlay = false): void {
-    if (snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted') {
+    if (snapshot.loadStatus === 'corrupted' || snapshot.loadStatus === 'unsupported' || metaStorageStatus === 'corrupted') {
       render();
       return;
     }
@@ -467,7 +476,8 @@ export function mountApp(root: HTMLElement): void {
     actionDraft = '';
     resetTimelineView();
     void session.start(mode, autoPlay, (next) =>
-      applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta, session.getScenario()));
+      applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta, session.getScenario()),
+    { growthRules: 'v2' });
   }
 
   function storageWarningHtml(warningText: string): string {
@@ -564,16 +574,91 @@ export function mountApp(root: HTMLElement): void {
       </details>`;
   }
 
+  function growthPercent(value: number, digits = 1): string {
+    return `${(value * 100).toFixed(digits)}%`;
+  }
+
+  function growthPoints(value: number): string {
+    const points = value * 100;
+    return `${points > 0 ? '+' : ''}${points.toFixed(1)}`;
+  }
+
+  function renderGrowthBar(currentState: WorldState): string {
+    if (!isGrowthRulesState(currentState) || !currentState.growth) return '';
+    const player = currentState.characters[currentState.playerId];
+    const growth = currentState.growth;
+    const requirement = cultivationRequirementUnits(player.realmIndex);
+    const capacity = growthCapacityForRealm(player.realmIndex);
+    const recovery = growth.recovery
+      ? ` · 恢复中：${RECOVERY_LABELS[growth.recovery.kind]}（还需 ${growth.recovery.remainingWeeks} 周）`
+      : '';
+    return `
+      <div class="growth-bar" data-growth-bar>
+        <span>修为 ${formatCultivationWeeks(growth.cultivation)}/${formatCultivationWeeks(requirement)} 周</span>
+        <span>准备${growth.prepared ? '已完成' : '未完成'}</span>
+        <span>巩固${growth.consolidated ? '已完成' : '未完成'}</span>
+        <span>属性容量 ${capacity}</span>${recovery}
+      </div>`;
+  }
+
+  function renderGrowthPreviewCard(currentState: WorldState): string {
+    if (!isGrowthRulesState(currentState) || currentState.autoPlay || currentState.status !== 'playing') return '';
+    const preview = session.growthBreakthroughPreview();
+    if (!preview) return '';
+    const player = currentState.characters[currentState.playerId];
+    const capacity = growthCapacityForRealm(player.realmIndex);
+    const failureTypes = preview.failure.types
+      .map((entry) => `${entry.label} ${Math.round(entry.weight * 100)}%`)
+      .join(' / ');
+    const missing = preview.missing.length > 0
+      ? `<ul class="growth-missing">${preview.missing.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`
+      : '<p class="growth-ok">硬门槛已满足，确认后才消耗这一次突破骰。</p>';
+    const consolidation = preview.consolidation.available
+      ? '可选：4 周巩固后 +8 个百分点'
+      : (preview.consolidation.reason ?? (preview.consolidated ? '本境已巩固' : '当前不可巩固'));
+    return `
+      <div class="panel growth-preview" data-growth-preview>
+        <div class="growth-preview-head">
+          <strong>闭关突破预览${preview.targetRealmName ? ` · ${esc(preview.targetRealmName)}` : ''}</strong>
+          <button class="btn" data-action="growth-preview-close">取消</button>
+        </div>
+        ${missing}
+        <div class="growth-preview-grid">
+          <div><span>修为</span><b>${formatCultivationWeeks(preview.cultivation)}/${formatCultivationWeeks(preview.cultivationRequired)} 周</b></div>
+          <div><span>准备 / 巩固</span><b>${preview.prepared ? '已准备' : '未准备'} / ${preview.consolidated ? '已巩固' : '未巩固'}</b></div>
+          <div><span>灵力</span><b>${preview.spirit}（需 ${preview.spiritCost}）</b></div>
+          <div><span>气血</span><b>${preview.health}（需 ≥ ${preview.minimumHealth}）</b></div>
+          <div><span>闭关耗时</span><b>${preview.retreatWeeks} 周</b></div>
+          <div><span>属性容量 / 悟性 / 心性</span><b>${capacity} / ${player.stats.comprehension} / ${player.stats.mindset}</b></div>
+        </div>
+        <div class="growth-chance">
+          <div><span>基础把握</span><b>${growthPercent(preview.chance.base, 0)}</b></div>
+          <div><span>悟性修正</span><b>${growthPoints(preview.chance.comprehensionAdjustment)} 个百分点</b></div>
+          <div><span>心性修正</span><b>${growthPoints(preview.chance.mindsetAdjustment)} 个百分点</b></div>
+          <div><span>合计修正（夹取 ±8）</span><b>${growthPoints(preview.chance.statAdjustment)} 个百分点</b></div>
+          <div><span>4 周巩固</span><b>${growthPoints(preview.chance.consolidationAdjustment)} 个百分点</b></div>
+          <div><span>夹取前 → 最终</span><b>${growthPercent(preview.chance.unclamped)} → ${growthPercent(preview.chance.probability)}</b></div>
+          <div><span>夹取区间</span><b>${growthPercent(preview.chance.minimum, 0)} – ${growthPercent(preview.chance.maximum, 0)}</b></div>
+        </div>
+        <div class="growth-risk">
+          <span>失败追加：灵力 −${preview.failure.spiritPenalty}、寿元 −${preview.failure.lifespanPenalty} 年，恢复 ${preview.failure.recoveryWeeks} 周（${failureTypes}）</span>
+          <span>${esc(consolidation)}</span>
+          ${preview.discardPending ? `<span class="growth-warning">确认后将放弃当前待选事件《${esc(preview.pendingEventTitle ?? '')}》，不会返还本次预览或重抽。</span>` : ''}
+        </div>
+        <div class="row growth-actions">
+          <button class="btn primary" data-action="growth-confirm-breakthrough"
+            data-growth-turn="${preview.turn}" data-growth-run-id="${esc(preview.runId ?? '')}"
+            ${!preview.allowed || busy ? 'disabled' : ''}>确认闭关突破（耗 ${preview.spiritCost} 灵力，${preview.retreatWeeks} 周）</button>
+        </div>
+      </div>`;
+  }
+
   function renderActionRow(currentState: WorldState): string {
     const player = currentState.characters[currentState.playerId];
     const canBreak = currentState.status === 'playing' && scenario.allowBreakthrough !== false
       && player.realmIndex < scenario.realms.length - 1 && player.stats.spirit >= 30;
     const metaBlocked = metaStorageStatus === 'corrupted';
-    return `
-      <div class="row action-row">
-        ${currentState.status === 'playing' && scenario.allowBreakthrough !== false && player.realmIndex < scenario.realms.length - 1
-          ? `<button class="btn" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${player.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
-          : ''}
+    const moreMenu = `
         <details class="more-menu">
           <summary class="btn">更多</summary>
           <div class="more-body">
@@ -582,7 +667,44 @@ export function mountApp(root: HTMLElement): void {
             <button class="btn" data-action="inventory" ${metaBlocked ? 'disabled' : ''}>天赋与装备</button>
             <button class="btn" data-action="settings">API 设置</button>
           </div>
-        </details>
+        </details>`;
+    if (isGrowthRulesState(currentState) && currentState.growth) {
+      const growth = currentState.growth;
+      const requirement = cultivationRequirementUnits(player.realmIndex);
+      const atMax = player.realmIndex >= scenario.realms.length - 1;
+      const preview = session.growthBreakthroughPreview();
+      const manualPlaying = currentState.status === 'playing' && !currentState.autoPlay;
+      const trainTarget = !growth.prepared
+        ? '完成准备，1 周'
+        : growth.cultivation < requirement
+          ? `至修为上限，${Math.ceil((requirement - growth.cultivation) / 4)} 周`
+          : '';
+      const canTrain = manualPlaying && !atMax && trainTarget !== '';
+      const consolidateAvailable = manualPlaying && preview?.consolidation.available === true;
+      const consolidateReason = preview?.consolidation.reason
+        ?? (growth.consolidated ? '本境已巩固' : '当前不可巩固');
+      const pendingHint = manualPlaying && currentState.pending
+        ? '<span class="growth-hint">专修/巩固/突破会放弃当前待选事件，确认前请留意。</span>'
+        : '';
+      return `
+      <div class="row action-row">
+        ${manualPlaying ? `
+          <button class="btn" data-action="growth-train" ${!canTrain || busy ? 'disabled' : ''}
+            title="${esc(canTrain ? '连续专修到下一目标点，耗时按实际周数计入' : (atMax ? '已至最高境界' : '本轮无需专修'))}">专修${trainTarget ? `（${esc(trainTarget)}）` : ''}</button>
+          <button class="btn" data-action="growth-consolidate" ${!consolidateAvailable || busy ? 'disabled' : ''}
+            title="${esc(consolidateReason)}">巩固（4 周，+8%）</button>
+          <button class="btn" data-action="growth-preview" ${busy ? 'disabled' : ''}>闭关突破预览</button>
+          ${pendingHint}
+        ` : ''}
+        ${moreMenu}
+      </div>`;
+    }
+    return `
+      <div class="row action-row">
+        ${currentState.status === 'playing' && scenario.allowBreakthrough !== false && player.realmIndex < scenario.realms.length - 1
+          ? `<button class="btn" data-action="breakthrough" ${canBreak ? '' : 'disabled'}>闭关突破（耗 30 灵力${player.stats.spirit < 30 ? '，灵力不足' : ''}）</button>`
+          : ''}
+        ${moreMenu}
       </div>`;
   }
 
@@ -646,11 +768,13 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function renderDecisionPane(currentState: WorldState): string {
+    const growthBar = renderGrowthBar(currentState);
+    const growthPreview = growthPreviewOpen ? renderGrowthPreviewCard(currentState) : '';
     if (currentState.status === 'ended') {
-      return `${renderEndingCard(currentState)}${renderNpcPanel(currentState)}${renderActionRow(currentState)}`;
+      return `${renderEndingCard(currentState)}${renderNpcPanel(currentState)}${growthBar}${renderActionRow(currentState)}`;
     }
     const currentCard = currentState.autoPlay ? '' : renderCurrentEventCard(currentState);
-    return `${currentCard}${renderNpcPanel(currentState)}${renderActionRow(currentState)}`;
+    return `${currentCard}${renderNpcPanel(currentState)}${growthBar}${growthPreview}${renderActionRow(currentState)}`;
   }
 
   function renderTimelinePane(currentState: WorldState): string {
@@ -723,7 +847,8 @@ export function mountApp(root: HTMLElement): void {
       return;
     }
     const warning = [...new Set([snapshot.warning, metaWarning].filter((text): text is string => Boolean(text)))].join(' ');
-    const storageBlocked = snapshot.loadStatus === 'corrupted' || metaStorageStatus === 'corrupted';
+    const storageBlocked = snapshot.loadStatus === 'corrupted' || snapshot.loadStatus === 'unsupported'
+      || metaStorageStatus === 'corrupted';
     const metaBlocked = metaStorageStatus === 'corrupted';
     if (!state) {
       setGamePageLock(false);
@@ -902,6 +1027,31 @@ export function mountApp(root: HTMLElement): void {
     root.querySelector('[data-action="breakthrough"]')?.addEventListener('click', () => {
       session.breakthrough();
     });
+    root.querySelector('[data-action="growth-train"]')?.addEventListener('click', () => {
+      growthPreviewOpen = false;
+      void session.growthTrain();
+    });
+    root.querySelector('[data-action="growth-consolidate"]')?.addEventListener('click', () => {
+      growthPreviewOpen = false;
+      void session.growthConsolidate();
+    });
+    root.querySelector('[data-action="growth-preview"]')?.addEventListener('click', () => {
+      growthPreviewOpen = true;
+      refreshUi();
+    });
+    root.querySelector('[data-action="growth-preview-close"]')?.addEventListener('click', () => {
+      growthPreviewOpen = false;
+      refreshUi();
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="growth-confirm-breakthrough"]')?.addEventListener('click', (event) => {
+      const button = event.currentTarget as HTMLButtonElement;
+      const turn = Number(button.dataset.growthTurn);
+      const runId = button.dataset.growthRunId || undefined;
+      void session.growthConfirmBreakthrough({
+        ...(Number.isFinite(turn) ? { turn } : {}),
+        ...(runId ? { runId } : {}),
+      });
+    });
     root.querySelector('[data-action="toggle-auto"]')?.addEventListener('click', () => {
       if (!state) return;
       session.setPaused(!(state.paused ?? false));
@@ -912,6 +1062,7 @@ export function mountApp(root: HTMLElement): void {
     });
     root.querySelector('[data-action="toggle-mode"]')?.addEventListener('click', () => {
       if (!state) return;
+      growthPreviewOpen = false;
       const enteringManual = state.autoPlay;
       // 手机端切回手动并拿到待选事件后显示到最新；普通看海回读与桌面双栏保持原状。
       void session.setAutoPlay(!state.autoPlay).then((result) => {
@@ -1054,6 +1205,7 @@ export function mountApp(root: HTMLElement): void {
     actionDraft = text;
     const result = await session.submitAction(text);
     if (result.ok) {
+      growthPreviewOpen = Boolean(result.value);
       actionDraft = '';
       refreshUi();
     }

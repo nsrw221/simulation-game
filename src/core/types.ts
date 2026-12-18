@@ -139,6 +139,34 @@ export interface Character {
   relationships?: Record<string, number>;
 }
 
+/** 单局存档结构版本：1/2 旧结构，3 预留日级时钟分支，4 成长新规则；读档层另拒绝未知版本。 */
+export type WorldStateVersion = 2 | 4;
+
+/** 成长规则显式标记；规则分支只认此标记，不靠存档版本数字猜测。 */
+export type GrowthRulesVersion = 'v2';
+
+export type GrowthRecoveryKind = 'qi' | 'meridian' | 'heart';
+
+export interface GrowthRecovery {
+  kind: GrowthRecoveryKind;
+  /** 剩余恢复周数（整数，>=1）；归零时清空恢复状态。 */
+  remainingWeeks: number;
+}
+
+/** 新规则修仙局专用成长状态；旧 v1/v2 档不写此字段。 */
+export interface GrowthState {
+  /** 当前境独立修为，内部以 1/4 周为单位（整数，0..当前境需求）。 */
+  cultivation: number;
+  /** 当前境首次专修后完成该境准备记录。 */
+  prepared: boolean;
+  /** 当前境是否已做过一次 4 周巩固。 */
+  consolidated: boolean;
+  /** 吐纳回灵周期中尚未结算的完整周数（0..3）。 */
+  breathWeeks: number;
+  /** 突破失败后的恢复状态；无恢复则不存在。 */
+  recovery?: GrowthRecovery;
+}
+
 /** 选项结算效果：规则层统一钳制数值范围，防止失控 */
 export interface ChoiceEffect {
   stats?: Partial<Stats>;
@@ -226,7 +254,11 @@ export interface TimelineEntry {
 }
 
 export interface WorldState {
-  version: 2;
+  version: WorldStateVersion;
+  /** 成长新规则显式标记；仅 version=4 的内置修仙新局写入。 */
+  growthRules?: GrowthRulesVersion;
+  /** 成长新规则状态；仅带 growthRules 标记的新局存在。 */
+  growth?: GrowthState;
   scenarioId: string;
   /** 稳定局标识；旧存档缺少时由读取层按旧 runKey 规则补齐。 */
   runId?: string;
@@ -277,6 +309,11 @@ export interface Scenario {
   /** 社会层级名称，与领域阶段一一对应；缺省沿用 realms。 */
   socialRanks?: string[];
   createInitialState(mode: GameMode, seed: number): WorldState;
+  /**
+   * 代码侧成长新规则开局钩子（不进入世界卡、快照或存档）。
+   * 仅无自定义 worldSnapshot 的内置修仙局提供；需显式 options.growthRules 才启用。
+   */
+  createGrowthInitialState?(mode: GameMode, seed: number): WorldState;
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
   evolveYear?(state: WorldState, effect: ChoiceEffect, scenario?: Scenario): string[];
@@ -318,7 +355,8 @@ export interface Scenario {
   attributes?: AttributeDef[];
   /**
    * 代码侧成长属性容量钩子（不进入世界卡、快照或存档）。
-   * 未提供时统一容量入口返回原值 100；动态容量数值获批前不得在正式世界启用。
+   * 仅用于旧 v1/v2 档与尚未接入新规则的世界；内置修仙新规则在统一容量入口使用
+   * 代码侧境界表，不依赖世界卡或此钩子。未提供时统一容量入口返回原值 100。
    */
   statCapacity?(
     state: Pick<WorldState, 'scenarioId' | 'worldSnapshot'>,

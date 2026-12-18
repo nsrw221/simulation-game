@@ -7,14 +7,55 @@ import {
 } from '../core/event-composition.js';
 import { isCharacterDead } from '../core/rules.js';
 import { clampGrowthStat } from '../core/stat-capacity.js';
+import { GROWTH_RULES_VERSION, GROWTH_SAVE_VERSION } from '../core/growth-rules.js';
 import type {
-  Character, Choice, ChoiceEffect, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
+  Character, Choice, ChoiceEffect, GameMode, Scenario, ScenarioEvent, Stats, TurnPresentation, WorldState,
 } from '../core/types.js';
 import { applyCompanionSceneDisplay } from './companion-scenes.js';
 import { cultivationEvents } from './cultivation-events.js';
 import { carriesGuardProgress, guardRequestSource } from './guard-request.js';
 
 const CULTIVATION_REALMS = ['凡人', '炼气', '筑基', '金丹', '元婴', '化神'];
+
+function createCultivationInitialState(mode: GameMode, seed: number, growthRules: boolean): WorldState {
+  const companions = Object.fromEntries(INITIAL_COMPANIONS.map((template) => [template.id, makeCompanion(template)]));
+  return {
+    version: growthRules ? GROWTH_SAVE_VERSION : 2,
+    ...(growthRules ? {
+      growthRules: GROWTH_RULES_VERSION,
+      growth: { cultivation: 0, prepared: false, consolidated: false, breathWeeks: 0 },
+    } : {}),
+    scenarioId: 'cultivation',
+    mode,
+    autoPlay: false,
+    seed,
+    rngState: seed,
+    year: 1,
+    month: 1,
+    week: 1,
+    timeUnit: 'month',
+    turn: 0,
+    playerId: 'player',
+    characters: {
+      player: {
+        id: 'player',
+        name: '无名散修',
+        age: 16,
+        lifespan: 80,
+        realmIndex: 0,
+        stats: { health: 80, spirit: 30, comprehension: 50, mindset: 50 },
+        traits: ['勤恳', '谨慎'],
+        memory: ['离开山村，踏上求仙之路。'],
+      },
+      ...companions,
+    },
+    flags: [],
+    log: [{ turn: 0, year: 1, text: '你带着半卷残破功法，在晨雾里回头看了一眼山村，踏上了求仙的山道。' }],
+    timeline: [],
+    society: { stability: 50, prosperity: 50 },
+    status: 'playing',
+  };
+}
 
 /** 作者编写的静态人物定义；不包含局内记忆、气血等运行时状态。 */
 export interface CompanionTemplate {
@@ -803,39 +844,10 @@ export const cultivationScenario: Scenario = {
   buildDynamicEvents: buildCompanionRequest,
   resolveDynamicEvent: resolveCompanionRequest,
   createInitialState(mode, seed) {
-    const companions = Object.fromEntries(INITIAL_COMPANIONS.map((template) => [template.id, makeCompanion(template)]));
-    return {
-      version: 2,
-      scenarioId: 'cultivation',
-      mode,
-      autoPlay: false,
-      seed,
-      rngState: seed,
-      year: 1,
-      month: 1,
-      week: 1,
-      timeUnit: 'month',
-      turn: 0,
-      playerId: 'player',
-      characters: {
-        player: {
-          id: 'player',
-          name: '无名散修',
-          age: 16,
-          lifespan: 80,
-          realmIndex: 0,
-          stats: { health: 80, spirit: 30, comprehension: 50, mindset: 50 },
-          traits: ['勤恳', '谨慎'],
-          memory: ['离开山村，踏上求仙之路。'],
-        },
-        ...companions,
-      },
-      flags: [],
-      log: [{ turn: 0, year: 1, text: '你带着半卷残破功法，在晨雾里回头看了一眼山村，踏上了求仙的山道。' }],
-      timeline: [],
-      society: { stability: 50, prosperity: 50 },
-      status: 'playing',
-    };
+    return createCultivationInitialState(mode, seed, false);
+  },
+  createGrowthInitialState(mode, seed) {
+    return createCultivationInitialState(mode, seed, true);
   },
   eventPool: cultivationEvents,
 };

@@ -2,6 +2,14 @@ import type { TimeUnit } from './types.js';
 
 export const MONTHS_PER_YEAR = 12;
 export const WEEKS_PER_MONTH = 4;
+export const WEEKS_PER_YEAR = MONTHS_PER_YEAR * WEEKS_PER_MONTH;
+
+export const TIME_UNIT_WEEKS: Record<TimeUnit, number> = {
+  week: 1,
+  month: WEEKS_PER_MONTH,
+  quarter: 3 * WEEKS_PER_MONTH,
+  year: WEEKS_PER_YEAR,
+};
 
 export const TIME_UNITS: TimeUnit[] = ['week', 'month', 'quarter', 'year'];
 
@@ -21,6 +29,16 @@ export function normalizeMonth(month?: number): number {
 export function normalizeWeek(week?: number): number {
   if (typeof week !== 'number' || !Number.isFinite(week)) return 1;
   return Math.min(WEEKS_PER_MONTH, Math.max(1, Math.round(week)));
+}
+
+/** 当前周在一年内的下标（0–47）。 */
+export function weekOfYear(month?: number, week?: number): number {
+  return (normalizeMonth(month) - 1) * WEEKS_PER_MONTH + (normalizeWeek(week) - 1);
+}
+
+/** 距离下一次跨年还差多少个整周（1–48）。 */
+export function weeksUntilNextYear(month?: number, week?: number): number {
+  return WEEKS_PER_YEAR - weekOfYear(month, week);
 }
 
 export function formatDate(year: number, month?: number, week?: number, unit: TimeUnit = 'month'): string {

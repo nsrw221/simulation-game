@@ -2,6 +2,7 @@ import { nextRandom } from './rng.js';
 import { isCharacterDead } from './rules.js';
 import { checkConstraint } from './world-rules.js';
 import { attributeLabel } from './attributes.js';
+import { isGrowthRulesState } from './growth-rules.js';
 import type {
   ActionCategory, ActionCheck, ActionIntent, ActionOutcome, ActionResolution, Character, ChoiceEffect,
   NpcEffect, Scenario, SocietyMetrics, Stats, WorldState,
@@ -179,7 +180,13 @@ export function adjudicateAction(
 
   const { value, nextState } = nextRandom(state.rngState);
   const outcome: ActionOutcome = value < baseChance ? 'success' : value < baseChance + 0.12 ? 'partial' : 'failure';
-  const effectStats = outcome === 'success' ? rule.success : outcome === 'partial' ? rule.partial : rule.failure;
+  const effectStats = valueOfEffect(
+    outcome === 'success' ? rule.success : outcome === 'partial' ? rule.partial : rule.failure,
+  );
+  // 新规则用吐纳/修为替换旧自由行动「修炼」的无代价回灵；其他自由行动与旧档不变。
+  if (isGrowthRulesState(state) && intent.actionType === 'cultivate') {
+    delete effectStats.spirit;
+  }
   const socialBase = rule.social[outcome] ?? {};
   const hasSocialImpact = Object.values(socialBase).some((value) => typeof value === 'number' && value !== 0);
   const outcomeLabel = outcome === 'success' ? '成功' : outcome === 'partial' ? '勉强成功' : '失败';

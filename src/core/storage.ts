@@ -18,7 +18,7 @@ export type StorageWriteResult =
   | { ok: true; error?: undefined }
   | { ok: false; error: string };
 
-export type StorageReadStatus = 'ok' | 'empty' | 'corrupted';
+export type StorageReadStatus = 'ok' | 'empty' | 'corrupted' | 'unsupported';
 
 export interface StorageReadResult<T> {
   status: StorageReadStatus;
@@ -43,6 +43,8 @@ export class VersionedStorage<T> {
     private readonly storage: KeyValueStorage,
     readonly key: string,
     private readonly decode: (raw: unknown) => T | null,
+    /** 可选：识别“版本较新/不受支持但不应覆盖”的载荷。 */
+    private readonly isUnsupported?: (raw: unknown) => boolean,
   ) {
     this.backupKey = `${key}:backup`;
   }
@@ -66,6 +68,9 @@ export class VersionedStorage<T> {
           recovered: false,
         };
       }
+      if (this.isUnsupportedText(primaryRaw)) {
+        return this.unsupportedResult();
+      }
     }
 
     let backupRaw: string | null = null;
@@ -85,6 +90,9 @@ export class VersionedStorage<T> {
           recovered: true,
           error: '主存档不可用，已恢复上一版备份。',
         };
+      }
+      if (this.isUnsupportedText(backupRaw)) {
+        return this.unsupportedResult();
       }
     }
 
@@ -120,6 +128,14 @@ export class VersionedStorage<T> {
     }
 
     try {
+      const current = this.storage.getItem(this.key);
+      if (current !== null && this.isUnsupportedText(current)) {
+        return { ok: false, error: '存档版本较新或不受支持，已保留原档并禁止覆盖。' };
+      }
+      const currentBackup = this.storage.getItem(this.backupKey);
+      if (currentBackup !== null && this.isUnsupportedText(currentBackup)) {
+        return { ok: false, error: '备份存档版本较新或不受支持，已保留原档并禁止覆盖。' };
+      }
       const previous = this.storage.getItem(this.key);
       if (previous !== null && this.decodeText(previous) !== null) {
         // 备份失败时不覆盖主存档，宁可报告失败也不冒丢档风险。
@@ -154,6 +170,40 @@ export class VersionedStorage<T> {
     } catch {
       return null;
     }
+  }
+
+  private isUnsupportedText(raw: string): boolean {
+    if (!this.isUnsupported) return false;
+    const payload = this.payloadFromText(raw);
+    if (payload === undefined) return false;
+    try {
+      return this.isUnsupported(payload);
+    } catch {
+      return false;
+    }
+  }
+
+  private payloadFromText(raw: string): unknown | undefined {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (isRecord(parsed) && parsed.format === STORAGE_FORMAT) {
+        if (parsed.envelopeVersion !== STORAGE_ENVELOPE_VERSION) return undefined;
+        return parsed.payload;
+      }
+      return parsed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private unsupportedResult(): StorageReadResult<T> {
+    return {
+      status: 'unsupported',
+      value: null,
+      source: 'empty',
+      recovered: false,
+      error: '存档版本较新或不受支持，已保留原档并禁止覆盖。',
+    };
   }
 
   private isEnvelopeText(raw: string): boolean {

@@ -1,9 +1,13 @@
 import { clampStat, sanitizeEffect } from './rules.js';
+import {
+  GROWTH_RULES_VERSION, GROWTH_SAVE_VERSION, clampGrowthStatValue, cultivationRequirementUnits,
+  failureRecoveryWeeks,
+} from './growth-rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
 import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
-  StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldSnapshot, WorldState,
+  StatDelta, Stats, TimelineEntry, TimeUnit, TurnPresentation, WorldSnapshot, WorldState, GrowthRecoveryKind, GrowthState,
 } from './types.js';
 import type { KeyValueStorage } from './storage.js';
 
@@ -32,25 +36,28 @@ function stringList(value: unknown, maxLength = 500): string[] {
     : [];
 }
 
-function decodeStats(raw: unknown): Stats | null {
+function decodeStats(raw: unknown, growthRealmIndex?: number): Stats | null {
   if (!isRecord(raw)) return null;
   const result = {} as Stats;
   for (const key of ['health', 'spirit', 'comprehension', 'mindset'] as const) {
     const value = raw[key];
     if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-    result[key] = clampStat(value);
+    result[key] = growthRealmIndex === undefined
+      ? clampStat(value)
+      : clampGrowthStatValue(growthRealmIndex, value);
   }
   return result;
 }
 
-function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
+function decodeCharacter(raw: unknown, fallbackId: string, growthRules: boolean): Character | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id, 100, false) ?? fallbackId;
   const name = text(raw.name, 100, false);
   const age = integer(raw.age, 0, 100000);
   const lifespan = integer(raw.lifespan, 1, 1000000);
   const realmIndex = integer(raw.realmIndex, 0, 999);
-  const stats = decodeStats(raw.stats);
+  if (growthRules && (realmIndex === null || realmIndex > 5)) return null;
+  const stats = decodeStats(raw.stats, growthRules && realmIndex !== null ? realmIndex : undefined);
   if (!name || age === null || lifespan === null || realmIndex === null || !stats) return null;
   return {
     id, name, age, lifespan, realmIndex, stats,
@@ -70,6 +77,41 @@ function decodeCharacter(raw: unknown, fallbackId: string): Character | null {
       ),
     } : {}),
   };
+}
+
+const RECOVERY_KINDS: readonly GrowthRecoveryKind[] = ['qi', 'meridian', 'heart'];
+
+function decodeGrowthState(raw: unknown, realmIndex: number): GrowthState | null {
+  if (!isRecord(raw)) return null;
+  const cultivation = integer(raw.cultivation, 0, cultivationRequirementUnits(realmIndex));
+  if (cultivation === null) return null;
+  if (typeof raw.prepared !== 'boolean' || typeof raw.consolidated !== 'boolean') return null;
+  const breathWeeks = integer(raw.breathWeeks, 0, 3);
+  if (breathWeeks === null) return null;
+  let recovery: GrowthState['recovery'];
+  if (raw.recovery !== undefined) {
+    if (!isRecord(raw.recovery)) return null;
+    const kind = String(raw.recovery.kind) as GrowthRecoveryKind;
+    if (!RECOVERY_KINDS.includes(kind)) return null;
+    const remainingWeeks = integer(raw.recovery.remainingWeeks, 1, failureRecoveryWeeks(realmIndex));
+    if (remainingWeeks === null) return null;
+    recovery = { kind, remainingWeeks };
+  }
+  return {
+    cultivation,
+    prepared: raw.prepared,
+    consolidated: raw.consolidated,
+    breathWeeks,
+    ...(recovery ? { recovery } : {}),
+  };
+}
+
+/** 识别必须保留、禁止当前版本覆盖的存档结构版本。 */
+export function unsupportedWorldVersion(raw: unknown): number | undefined {
+  if (!isRecord(raw)) return undefined;
+  const version = raw.version;
+  if (typeof version !== 'number' || !Number.isInteger(version)) return undefined;
+  return version === 3 || version > GROWTH_SAVE_VERSION ? version : undefined;
 }
 
 function decodeChoice(raw: unknown, index: number, minStatDelta: number): Choice | null {
@@ -217,7 +259,9 @@ function decodeEndingRank(raw: unknown): WorldState['endingRank'] | undefined {
 
 /** 严格解析存档：拒绝缺字段或数值非法的状态，不用类型断言掩盖损坏数据。 */
 export function decodeWorldState(raw: unknown): WorldState | null {
-  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2)) return null;
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 4)) return null;
+  const growthRules = raw.version === 4;
+  if (growthRules && (raw.growthRules !== GROWTH_RULES_VERSION || raw.scenarioId !== 'cultivation')) return null;
   const scenarioId = text(raw.scenarioId, 100, false);
   const playerId = text(raw.playerId, 100, false);
   const mode = raw.mode === 'local' || raw.mode === 'api' ? raw.mode : null;
@@ -237,7 +281,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   const entries = Object.entries(raw.characters).slice(0, 200);
   const characters: Record<string, Character> = {};
   for (const [id, value] of entries) {
-    const character = decodeCharacter(value, id);
+    const character = decodeCharacter(value, id, growthRules);
     if (character) characters[id] = character;
   }
   if (!characters[playerId]) return null;
@@ -246,6 +290,11 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     worldSnapshot = decodeWorldSnapshot(raw.worldSnapshot);
     if (!worldSnapshot || worldSnapshot.scenarioId !== scenarioId) return null;
   }
+  if (growthRules && worldSnapshot?.source === 'card') return null;
+  const growth = growthRules
+    ? decodeGrowthState(raw.growth, characters[playerId].realmIndex)
+    : undefined;
+  if (growthRules && !growth) return null;
   const pending = decodePending(raw.pending);
   const endingRank = decodeEndingRank(raw.endingRank);
   const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];
@@ -253,7 +302,8 @@ export function decodeWorldState(raw: unknown): WorldState | null {
     ? raw.timeline.map(decodeTimeline).filter((t): t is TimelineEntry => t !== null).slice(-2000)
     : [];
   return {
-    version: 2,
+    version: growthRules ? GROWTH_SAVE_VERSION : 2,
+    ...(growthRules ? { growthRules: GROWTH_RULES_VERSION, growth: growth! } : {}),
     scenarioId,
     runId: explicitRunId ?? `${scenarioId}:${seed}:${turn}:${mode}`,
     mode,
@@ -280,8 +330,12 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   };
 }
 
+function unsupportedWorldPayload(raw: unknown): boolean {
+  return unsupportedWorldVersion(raw) !== undefined;
+}
+
 function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<WorldState> {
-  return new VersionedStorage(storage, key, decodeWorldState);
+  return new VersionedStorage(storage, key, decodeWorldState, unsupportedWorldPayload);
 }
 
 export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {

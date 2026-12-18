@@ -1,13 +1,20 @@
 import type { ModeDriver } from './driver.js';
 import { clearApiHealthScope } from './api-driver.js';
 import {
-  applyAutoTurn, applyChoice, applyFreeActionResult, attemptBreakthrough, createGame, deleteGame,
-  loadGameResult, saveGame,
+  applyAutoTurn, applyChoice, applyFreeActionResult, attemptBreakthrough, commitGrowthBreakthrough,
+  consolidateGrowth, createGame, decideGrowthAutoAction, deleteGame, loadGameResult,
+  previewGrowthBreakthrough, saveGame, trainGrowth,
 } from './engine.js';
+import {
+  isGrowthRulesState, isGrowthTrainingCommandText,
+} from './growth-rules.js';
 import { adjudicateAction } from './free-action.js';
 import { snapshotForScenario } from './world-module.js';
 import type { KeyValueStorage, StorageReadStatus, StorageWriteResult } from './storage.js';
-import type { ActionRecord, AutoTurnResult, GameMode, Scenario, WorldSnapshot, WorldState } from './types.js';
+import type { GrowthBreakthroughPreview } from './growth-rules.js';
+import type {
+  ActionCheck, ActionRecord, ActionResolution, AutoTurnResult, GameMode, Scenario, WorldSnapshot, WorldState,
+} from './types.js';
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
 
@@ -246,13 +253,19 @@ export class GameSession {
     mode: GameMode,
     autoPlay = false,
     prepare?: (state: WorldState) => WorldState,
+    options?: { growthRules?: WorldState['growthRules'] },
   ): Promise<SessionResult> {
-    if (this.loadStatus === 'corrupted') {
-      return { ok: false, error: '存档损坏，请先重置损坏存档后再开始新游戏。' };
+    if (this.loadStatus === 'corrupted' || this.loadStatus === 'unsupported') {
+      return {
+        ok: false,
+        error: this.loadStatus === 'unsupported'
+          ? '存档版本较新或不受支持，已保留原档；请升级后再读取。'
+          : '存档损坏，请先重置损坏存档后再开始新游戏。',
+      };
     }
     this.cancelCurrent();
     this.apiNotice = '';
-    const base = createGame(this.scenario, mode);
+    const base = createGame(this.scenario, mode, undefined, options);
     base.autoPlay = autoPlay;
     const prepared = prepare ? prepare(base) : base;
     prepared.autoPlay = autoPlay;
@@ -288,7 +301,7 @@ export class GameSession {
     });
   }
 
-  async submitAction(rawText: string): Promise<SessionResult> {
+  async submitAction(rawText: string): Promise<SessionResult<GrowthBreakthroughPreview | undefined>> {
     const text = rawText.trim();
     if (!text) return { ok: false, error: '请输入行动内容。' };
     if (text.length > 300) return { ok: false, error: '行动内容最多 300 字。' };
@@ -296,11 +309,55 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      if (isGrowthRulesState(state)) {
+        if (/突破/.test(text)) {
+          // 自由行动里的突破只到只读预览；不改状态、不消耗随机数。
+          return previewGrowthBreakthrough(state, this.scenario);
+        }
+      }
       const driver = this.createDriver(state.mode);
       const intent = await driver.interpretAction(state, this.scenario, text, { signal });
       if (epoch !== this.epoch) return;
       this.noteDriver(driver);
       const intentSource = this.intentSourceOf(driver);
+      if (isGrowthRulesState(state) && isGrowthTrainingCommandText(text)) {
+        const trainingIntent = { ...intent, actionType: 'cultivate' as const };
+        const check: ActionCheck = {
+          stat: 'comprehension',
+          chance: 1,
+          roll: 1,
+          outcome: 'success',
+          reasons: ['专修指令：按整周连续推进至下一目标点，不额外掷骰。'],
+        };
+        const resolution: ActionResolution = {
+          intent: trainingIntent,
+          allowed: true,
+          check,
+          effect: {},
+          summary: '专修指令生效。',
+        };
+        const narration = await driver.narrateAction(state, this.scenario, trainingIntent, resolution, { signal });
+        if (epoch !== this.epoch) return;
+        this.noteDriver(driver);
+        const action: ActionRecord = {
+          text,
+          intent: trainingIntent,
+          check,
+          source: intentSource,
+        };
+        const trained = trainGrowth(state, this.scenario, {
+          title: narration.title,
+          narration: narration.narration,
+          action,
+        });
+        if (!trained.ok) throw new Error(trained.error ?? '无法专修。');
+        const committed = this.commitState(trained.state);
+        if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+        if (trained.state.status === 'playing') {
+          await this.requestPresentationAfterCommit(epoch, signal);
+        }
+        return undefined;
+      }
       const { resolution, nextRngState } = adjudicateAction(state, this.scenario, intent);
       const narration = await driver.narrateAction(state, this.scenario, intent, resolution, { signal });
       if (epoch !== this.epoch) return;
@@ -322,6 +379,68 @@ export class GameSession {
       const committed = this.commitState(next);
       if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
       if (next.status === 'playing') await this.requestPresentationAfterCommit(epoch, signal);
+      return undefined;
+    });
+  }
+
+  growthBreakthroughPreview(): GrowthBreakthroughPreview | null {
+    const state = this.state;
+    if (!state || !isGrowthRulesState(state)) return null;
+    try {
+      return previewGrowthBreakthrough(state, this.scenario);
+    } catch {
+      return null;
+    }
+  }
+
+  async growthTrain(): Promise<SessionResult> {
+    return this.execute('action', async (epoch, signal) => {
+      const state = this.state;
+      if (!state || state.status === 'ended') throw new Error('本局已结束。');
+      if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      const trained = trainGrowth(state, this.scenario);
+      if (!trained.ok) throw new Error(trained.error ?? '无法专修。');
+      const committed = this.commitState(trained.state);
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+      if (trained.state.status === 'playing') {
+        await this.requestPresentationAfterCommit(epoch, signal);
+      }
+    });
+  }
+
+  async growthConsolidate(): Promise<SessionResult> {
+    return this.execute('action', async (epoch, signal) => {
+      const state = this.state;
+      if (!state || state.status === 'ended') throw new Error('本局已结束。');
+      if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      const consolidated = consolidateGrowth(state, this.scenario);
+      if (!consolidated.ok) throw new Error(consolidated.error ?? '无法巩固。');
+      const committed = this.commitState(consolidated.state);
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+      if (consolidated.state.status === 'playing') {
+        await this.requestPresentationAfterCommit(epoch, signal);
+      }
+    });
+  }
+
+  async growthConfirmBreakthrough(expected?: { runId?: string; turn?: number }): Promise<SessionResult> {
+    return this.execute('action', async (epoch, signal) => {
+      const state = this.state;
+      if (!state || state.status === 'ended') throw new Error('本局已结束。');
+      if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      if (expected?.turn !== undefined && expected.turn !== state.turn) {
+        throw new Error('突破预览已过期，请重新预览。');
+      }
+      if (expected?.runId !== undefined && expected.runId !== state.runId) {
+        throw new Error('突破预览已过期，请重新预览。');
+      }
+      const attempted = commitGrowthBreakthrough(state, this.scenario);
+      if (!attempted.ok) throw new Error(attempted.error ?? '无法突破。');
+      const committed = this.commitState(attempted.state);
+      if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+      if (attempted.state.status === 'playing') {
+        await this.requestPresentationAfterCommit(epoch, signal);
+      }
     });
   }
 
@@ -329,6 +448,9 @@ export class GameSession {
     if (this.activity !== 'idle') return { ok: false, error: '正在处理上一回合，请稍候。' };
     const state = this.state;
     if (!state || state.status === 'ended') return { ok: false, error: '本局已结束。' };
+    if (isGrowthRulesState(state)) {
+      return { ok: false, error: '新规则突破需先查看预览并原子确认。' };
+    }
     let result: { state: WorldState; success: boolean };
     try {
       result = attemptBreakthrough(state, this.scenario);
@@ -344,6 +466,23 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (!state.autoPlay) throw new Error('当前不是看海模式。');
+      if (isGrowthRulesState(state)) {
+        const decision = decideGrowthAutoAction(state, this.scenario);
+        if (decision === 'train') {
+          const trained = trainGrowth(state, this.scenario);
+          if (!trained.ok) throw new Error(trained.error ?? '自动专修失败。');
+          const committed = this.commitState(trained.state);
+          if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+          return;
+        }
+        if (decision === 'breakthrough') {
+          const attempted = commitGrowthBreakthrough(state, this.scenario);
+          if (!attempted.ok) throw new Error(attempted.error ?? '自动突破失败。');
+          const committed = this.commitState(attempted.state);
+          if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+          return;
+        }
+      }
       const driver = this.createDriver(state.mode);
       const { result, nextRngState } = await driver.presentAutoTurn(state, this.scenario, { signal });
       if (epoch !== this.epoch) return;
