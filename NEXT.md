@@ -2,7 +2,7 @@
 
 ## 2026-12-19-r9 v0.8.5 发布（room/xrcic）
 
-- 制作人批准 v4 成长机制并指定发布 `v0.8.5`（覆盖默认 v0.9.0 MINOR 建议），同时要求将旧版本引用规范为标准 `x.x.x`。Mace 在 `release/0.8.5`（基座 `733a322`）整合 `feature/growth-mechanics`，同步包版本、CHANGELOG、VERSIONING 与 [v0.8.5 发布核验](docs/reviews/2026-12-19-release-0.8.5.md)；DSH 执行 `tjw0im` 规范 README 等版本引用。通过全量检查后快进 `main`、推送附注标签 `v0.8.5` 并核对 Pages。
+- 制作人批准 v4 成长机制并指定发布 `v0.8.5`（覆盖默认 v0.9.0 MINOR 建议），同时要求将旧版本引用规范为标准 `x.x.x`。Mace 在 `release/0.8.5`（基座 `733a322`）整合 `feature/growth-mechanics`，同步包版本、CHANGELOG、VERSIONING 与 [v0.8.5 发布核验](docs/reviews/2026-12-19-release-0.8.5.md)；DSH 执行 `tjw0im` 规范 README 等版本引用。发布提交 `16b7a1b` 已快进 `main` 并推送附注标签 `v0.8.5`，Pages 构建 `assets/index-C-yUzP8U.js` 已核对；DSH 经授权用 `gh` 补建 v0.8.5 GitHub Release（Latest），并获准按 `--latest=false` 补建 v0.8.0 历史条目。
 
 ## 2026-12-19-r8 成长机制实现与独审通过（待 v4 协议确认）
 
