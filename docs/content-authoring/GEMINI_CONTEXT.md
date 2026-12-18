@@ -222,9 +222,11 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - **世界规则**：`taboo` 为“背弃誓约”“出卖同伴”（提示性）；`fantasy-oath` 约束关键词“背弃誓约”“出卖同伴”，惩罚意志-5 + 记忆“做了背弃誓约的事”，无例外条件。
 - **NPC**：`npc-captain` 格里姆，41 岁，目标“带佣兵团在边陲活下去”，特质 寡言/可靠，好感 50，最近行动“在营帐里修补旧甲。”
 
-### 6.2 西幻全部事件（6）
+### 6.2 西幻全部事件（9）
 
 - `fantasy-patrol`（边境巡逻，w4，可重复）：`track` 洞察+4/生命-3 + `scouted`；格里姆 好感+2、记忆“听你汇报了巡逻发现”、最近行动“听你汇报巡逻发现。”；`report` 意志+2/战技+1；`rest` 生命+4。
+- `fantasy-loot-disposition`（石廊余物，once，需 ruin-loot，排除 loot-decided、loot-reviewed）：keep 保留、hand-over 上交、lose 换药救人。均写 loot-decided，保留写 loot-kept，后两者写 loot-gone 和各自的 loot-handed 或 loot-lost。
+- `fantasy-loot-held` 与 `fantasy-loot-gone`（纹盘对证与空手说廊，均 once）：需 ruin-loot、loot-decided 和对应的持有或无物标记。两版互斥，均可 recall 口述（洞察 +1）或 leave 退出。仅持有版可 present 出示后收回（洞察 +2）。均写 loot-reviewed 并关闭核对。
 - `fantasy-ruins`（遗迹入口，w3，once，`scouted`）：`enter` 洞察+3/生命-5 + `ruin-loot`；`mark` 洞察+1/意志+2。
 - `fantasy-trial`（佣兵考核，w2，once，`scouted` + minRealm0 + 洞察≥45）：`pass` 生命-2/战技+2 + `ranked` + setStage1；`defer` 意志+1。
 - `fantasy-captain`（副团长考验，w2，once，`ranked` + minRealm1）：`accept` 战技+3/生命-3 + `trusted` + setStage2；`decline` 生命+2/洞察+1。
@@ -236,16 +238,16 @@ Simulation Game 是以模拟流、无限流、文字 Roguelike 为核心的开�
 - `fantasy-captain-ending`（佣兵团的旗帜，immediate）：minRealm3 + `captain`；奖励记忆“成为佣兵团长。”
 - `fantasy-oath-ending`（背誓者，immediate）：`oath-broken`；奖励记忆“背弃了佣兵誓约。”
 - 正常成长：`scouted` → `ranked` → `trusted` → `captain` → immediate ending。
-- 遗迹支线：`scouted` → `fantasy-ruins:enter` → `ruin-loot`（当前无后续）。
+- 遗迹支线：`scouted` → `fantasy-ruins:enter` → `ruin-loot`（进入遗物处置）。
 - 背誓支线：`oath-broken` → immediate ending。
-- 缺口：`ruin-loot` 无消费者；只有格里姆一个 NPC；无宏观事件；5/6 事件 once；没有金币/背包/装备/物品/营地成员实体；`oath-broken` 立即结局，不能假定结束后还能继续。**候选：`ruin-loot` 后续（可能需要物品/资源能力）、营地关系线。**
+- 缺口：只有格里姆一个 NPC；无宏观事件；8/9 事件 once；没有金币/背包/装备/物品/营地成员实体；`oath-broken` 立即结局，不能假定结束后还能继续。**候选：营地关系线。**
 
 ## 7. 共同待办与优先级
 
 1. **修仙：共享传承后续第二/三步（C2 候选）**。`inheritance-study`（青灯拆篇）已实现；“外门风声”需先定义信息传播来源，“分道或同契”需先评估关系/契约表达，不要直接堆固定事件。
 2. **修仙：宗门当值/大比/雷劫标记后续**。补齐 `sect-strict`、`sect-kind`、`heard-poor-disciple`、`sect-tournament`、`thunder-tempered` 后续；注意不要破坏既有隐式/明确语义。
 3. **都市：`joined-product` 后续 / 林岚实体化**。林岚实体化会增加世界卡 NPC 数据，需单独立项；可先写不需要新 NPC 的产品组后续。
-4. **西幻：`ruin-loot` 后续**。先确认是否只需要 flag/叙事，还是必须引入物品/资源系统；不要用假字段。
+4. 西幻遗物已验证单件物证的去向。多物品交易仍需另行评估。
 5. **通用**：缺少调度/冷却/延迟/概率/资源系统/NPC 好感条件时，先记录需求；不要为了剧情编写非法字段。C0 的历史都市“6 事件/networked 死标记”已过时；当前源码已是 8 事件且 `networked` 已消费。
 
 ## 8. 外部模型输出格式
