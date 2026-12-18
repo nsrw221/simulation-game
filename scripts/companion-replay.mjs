@@ -1,5 +1,5 @@
 // npm test && node scripts/companion-replay.mjs
-// 同一脚本可在 508d006 编译产物上复测。只读取本地规则，不使用玩家存档。
+// 在 508d006 编译产物上追加 --legacy 复测。只读取本地规则，不使用玩家存档。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { applyAutoTurn, createGame } from '../dist/core/engine.js';
@@ -22,6 +22,8 @@ const checkScenes = process.argv.includes('--scenes');
 const scenes = new Map();
 const counts = new Map();
 let interludes = 0;
+const marketTurns = [];
+const legacy = process.argv.includes('--legacy');
 
 // 排除每局随机标识、静态世界定义和展示文本。待选在生成时单独采集。
 function recordState({ runId, worldSnapshot, log, timeline, pending, ...state }) {
@@ -35,6 +37,9 @@ class ReplayDriver extends LocalDriver {
     record([eventId, turn.nextRngState, choices.map(({ id, effect }) => [id, effect])]);
     if (eventId === 'quiet-interlude') interludes++;
     if (eventId === 'companion-request') {
+      if (choices.some(c => ['check-herb-prices', 'post-herb-prices', 'pool-herb-orders'].includes(c.id))) {
+        marketTurns.push([state.seed, state.turn + 1, choices.at(-1).id]);
+      }
       const npc = state.characters[choices[0].effect.npcEffects[0].npcId];
       const motive = classifyCompanionGoal(npc.goal);
       const realm = state.characters[state.playerId].realmIndex;
@@ -112,5 +117,13 @@ await manual(3, 3, { 59: 'join-trip' });
 assert.equal(scenes.size, 15);
 const digest = trace.digest('hex');
 console.log('全部情境', scenes.size, '规则轨迹', digest);
-assert.equal(digest, '34a0a10be8226c8ee04230f56ba0f7d751a80c63e64bc39d8c058beab8944d1c',
-  '与 v0.7.1 的选项、效果、随机或结算轨迹不一致');
+// 药价行动会改变看海选项池，分别锁定旧规则和本阶段的真实轨迹。
+assert.deepEqual(marketTurns, legacy ? [] : [
+  [4, 80, 'check-herb-prices'], [5, 53, 'check-herb-prices'], [6, 66, 'check-herb-prices'],
+  [7, 50, 'check-herb-prices'], [7, 76, 'post-herb-prices'],
+  [13, 53, 'check-herb-prices'], [16, 67, 'check-herb-prices'],
+]);
+assert.equal(digest, legacy
+  ? '34a0a10be8226c8ee04230f56ba0f7d751a80c63e64bc39d8c058beab8944d1c'
+  : '14b8e9f2a4ac17f5a7cc07e8ef4e35df6cce9ec1435742886bb2f411436329e1',
+  '与所选版本的选项、效果、随机或结算轨迹不一致');
