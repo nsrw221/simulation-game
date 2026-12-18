@@ -158,6 +158,13 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+  function sameApiConfig(config: Pick<ApiSettings, 'baseUrl' | 'apiKey' | 'model'>): boolean {
+    const current = readApiSettings();
+    return config.baseUrl.trim() === current.baseUrl.trim()
+      && config.apiKey.trim() === current.apiKey.trim()
+      && config.model.trim() === current.model.trim();
+  }
+
   narrativeMode = readApiSettings().narrativeMode;
 
   function getDriver(mode: GameMode): ModeDriver {
@@ -262,7 +269,7 @@ export function mountApp(root: HTMLElement): void {
     render();
     try {
       const { baseUrl, apiKey, model } = readApiSettings();
-      const driver = new ApiDriver({ baseUrl, apiKey, model, fallbackToLocal: false });
+      const driver = session.bindApiDriver(new ApiDriver({ baseUrl, apiKey, model, fallbackToLocal: false }));
       const text = await driver.enhanceNarration(narrativeFactsFor(current, target), controller.signal);
       if (requestId !== narrativeRequestSeq || controller.signal.aborted) return;
       const now = session.getState();
@@ -299,7 +306,7 @@ export function mountApp(root: HTMLElement): void {
     void requestNarrativeEnhancement();
   }
 
-  function applyNarrativeSettings(): void {
+  function applyNarrativeSettings(skipAutoEnhance = false): void {
     const nextMode = normalizeNarrativeMode(readApiSettings().narrativeMode);
     const changed = nextMode !== narrativeMode;
     narrativeMode = nextMode;
@@ -313,7 +320,7 @@ export function mountApp(root: HTMLElement): void {
       narrativeView = 'enhanced';
     }
     render();
-    maybeAutoEnhanceNarrative();
+    if (!skipAutoEnhance) maybeAutoEnhanceNarrative();
   }
 
   function scopeForScenario(): TalentScope {
@@ -1114,6 +1121,8 @@ export function mountApp(root: HTMLElement): void {
 
   function openSettingsDialog(): void {
     const current = readApiSettings();
+    let closed = false;
+    const pendingTests = new Set<AbortController>();
     const dialog = document.createElement('dialog');
     dialog.innerHTML = `
       <form method="dialog">
@@ -1200,18 +1209,27 @@ export function mountApp(root: HTMLElement): void {
         model: String(data.get('model') ?? ''),
         fallbackToLocal: false,
       };
+      const controller = new AbortController();
+      pendingTests.add(controller);
       button.disabled = true;
       if (status) status.textContent = '正在测试连接…';
       try {
-        const reply = await new ApiDriver(config).testConnection();
+        const reply = await new ApiDriver(config).testConnection(controller.signal);
+        if (closed) return;
         if (status) status.textContent = `连接成功：${reply || 'API 已返回内容。'}`;
+        if (sameApiConfig(config)) session.recoverApiHealth();
       } catch (error) {
+        if (closed || controller.signal.aborted) return;
         if (status) status.textContent = `连接失败：${error instanceof Error ? error.message : '未知错误'}`;
       } finally {
-        button.disabled = false;
+        pendingTests.delete(controller);
+        if (!closed) button.disabled = false;
       }
     });
     dialog.addEventListener('close', () => {
+      closed = true;
+      for (const controller of pendingTests) controller.abort();
+      pendingTests.clear();
       if (dialog.returnValue === 'save') {
         const data = new FormData(form);
         localStorage.setItem(API_KEY, JSON.stringify({
@@ -1220,7 +1238,8 @@ export function mountApp(root: HTMLElement): void {
           model: String(data.get('model') ?? ''),
           narrativeMode: normalizeNarrativeMode(data.get('narrativeMode')),
         }));
-        applyNarrativeSettings();
+        applyNarrativeSettings(true);
+        session.recoverApiHealth();
       }
       dialog.remove();
     });
