@@ -1,4 +1,10 @@
 # simulation-game 开发续接
+## 2026-12-20-r12 事件读档保真（room/xrcic）
+
+- 06:30 UTC+8 起 Mace 停止派工，Cinnamon 确认接回唯一指挥与整合权。任务书续文已收齐。制作人批准 B0，验收后推进 B1。当前正式版仍为 v0.8.6。
+- tvq5qy 由 Pepper（deepseek-flash）从 e3bcded 提交 e7786ad，t32ehp 由 Mace 独审通过，tl0ent 由 Cinnamon（Codex，会话记录 gpt-6.3-astra，额度未知）在 integration/events-b0 验收。src/core/save.ts 对齐待选与历史正文 8000、拼接结果 2610、自由行动铁律原因 501 字。保存前验证待选和最近 2000 条历史，无损往返失败时拒写，保护主档与备份。既往已丢失文本无法补回。未改 v4、API 和外部卡协议。
+- src/event-save-roundtrip.test.ts 新增 9 项。npm test 362 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node /mnt/data/event-freeze-check.mjs 均退出 0，修复前脚本退出 1，4001 和 8000 字均丢失。另用 GameSession 本地手动路线，三世界各种子 1、5、17，轮换选择至无待选或 30 次，每次读档核对选项 ID、历史条数和 RNG，分别完成修仙 90、都市 67、西幻 90 次，退出 0。未测真实浏览器和付费 API。风险为长历史校验成本，回滚可在隔离分支撤销 e7786ad，注意旧上限会重新丢字。
+- 下一步 B1 仅内部条件与插槽白名单，外部 schema 2 继续拒绝未知字段。人物可参与指在册且存活，不表示物理同处。退出使用正向终止旗标。C/D 暂缓，tgy6su 种子 5 完整路线先拒绝使好感 50 降至 49，再互校或分篇得到 53 或 51，故基础合作拟用 ≥51，≥55 仅作高阶候选。E 队列须另批。
 
 ## 2026-12-19-r11 指挥权接管与 v0.8.6 发布（room/xrcic）
 
