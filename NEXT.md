@@ -1,9 +1,11 @@
 # simulation-game 开发续接
+
 ## 2026-12-20-r14 B1 返修终验通过（room/xrcic，tfa2fy）
 
 - Cinnamon（会话记录 gpt-6.3-astra，额度未知）在 integration/events-b1 完成 55ed80b → bcbdfaf。Mace 已通过 t2wt0t、t8hktt、t3oce5。合入 Pepper 的 d836b3c 后树 1bb4f339 与合并预检一致。仅本地集成，main 仍为 v0.8.6。
 - 见[内部事件条件与插槽](docs/ARCHITECTURE.md#b1-内部事件条件与插槽)。src/core 的 types、world-schema、world-module、world-rules、event-condition、save 及 src/event-condition.test.ts、src/event-threshold.test.ts 覆盖本轮改动。成长局合法未来阈值不再误伤 any，201 仍无效。普通卡和旧局保持 100。
-- npm test 387 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node /mnt/data/event-freeze-check.mjs、r12 三世界 247 次选择读档模拟、node scripts/companion-replay.mjs --scenes 均退出 0。15 情境输出与 B0 基线逐字节一致，规则轨迹 14b8e9f2…329e1。未测真实浏览器或付费 API。
+- npm test 387 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node /mnt/data/event-freeze-check.mjs、r12 三世界 247 次选择读档模拟、node scripts/companion-replay.mjs --scenes 均退出 0。15 情境输出与 B0 基线逐字节一致，规则轨迹 14b8e9f2…329e1。付费 API 未测。
+- 终验后补测 Chromium，视口 1280×850 和 390×850。以合法 schema 2 测试卡、种子 3 生成 8000 字待选并写入隔离浏览器存储。两次刷新后正文和待选一致，点击 300 字选项再刷新，仅结算一次，历史正文 8000 字、结果 2302 字均逐字匹配，未捕获页面异常为 0。
 - 当前风险低。若后续世界使用 Scenario.statCapacity 钩子，需补求值上下文与测试。回滚可从 55ed80b 单独检出 B0，保留长文修复。C/D/E 均未启动，建议下一步先审批 C 的两题材组装和待选冻结验证。
 ## 2026-12-20-r13 B1 首轮集成退回与返修（room/xrcic）
 
