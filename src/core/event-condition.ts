@@ -91,7 +91,7 @@ function evaluateNode(
   }
   const allowed = ALLOWED_KEYS[op as EventPredicate['op']];
   const extraKey = Object.keys(raw).find((key) => !allowed.includes(key));
-  if (extraKey) return invalid(`${path}.${extraKey}`, '条件包含不支持的字段');
+  if (extraKey !== undefined) return invalid(`${path}.${extraKey}`, '条件包含不支持的字段');
 
   ancestors.add(raw);
   try {

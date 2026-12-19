@@ -942,3 +942,54 @@ test('[B1] builtin content validation still rejects internal event keys', () => 
   const errors = validateBuiltinWorldContent(content);
   assert.ok(errors.some((error) => error.includes('包含不支持的字段：condition')));
 });
+
+test('[B1] empty extra-key names are invalid at root, inside any and in internal cards', () => {
+  const state = { turn: 1 } as unknown as WorldState;
+  const nested = {
+    op: 'any',
+    nodes: [
+      { op: 'turnGte', value: 0 },
+      { op: 'turnGte', value: 1, '': false },
+    ],
+  } as unknown as EventPredicate;
+  const nestedResult = evaluateCondition(nested, state);
+  assert.equal(nestedResult.status, 'invalid');
+  if (nestedResult.status === 'invalid') {
+    assert.ok(nestedResult.path.includes('condition.nodes[1]'));
+    assert.ok(nestedResult.error.includes('不支持的字段'));
+  }
+
+  const root = { op: 'turnGte', value: 1, '': false } as unknown as EventPredicate;
+  const rootResult = evaluateCondition(root, state);
+  assert.equal(rootResult.status, 'invalid');
+  if (rootResult.status === 'invalid') {
+    assert.ok(rootResult.path.startsWith('condition'));
+    assert.ok(rootResult.error.includes('不支持的字段'));
+  }
+
+  const rootCard = conditionCard({
+    op: 'hasFlag', flag: 'initial-flag', '': false,
+  } as unknown as EventPredicate);
+  assert.ok(validateWorldCardV2(rootCard, INTERNAL).some(
+    (error) => error.includes('eventPool[1].condition 包含不支持的字段'),
+  ));
+  assert.throws(
+    () => importWorldJson(rootCard, INTERNAL),
+    /eventPool\[1\]\.condition 包含不支持的字段/,
+  );
+
+  const nestedCard = conditionCard({
+    op: 'any',
+    nodes: [
+      leafPredicate(),
+      { op: 'turnGte', value: 1, '': false },
+    ],
+  } as unknown as EventPredicate);
+  assert.ok(validateWorldCardV2(nestedCard, INTERNAL).some(
+    (error) => error.includes('eventPool[1].condition.nodes[1] 包含不支持的字段'),
+  ));
+  assert.throws(
+    () => importWorldJson(nestedCard, INTERNAL),
+    /eventPool\[1\]\.condition\.nodes\[1\] 包含不支持的字段/,
+  );
+});
