@@ -1,8 +1,9 @@
 import { isCharacterDead } from './rules.js';
+import { statCapacity } from './stat-capacity.js';
 import { checkRequirement } from './world-rules.js';
 import type { Character, EventPredicate, StatKey, WorldState } from './types.js';
 
-/** 内部事件条件/插槽的静态预算；导入、求值共用同一组上限。 */
+/** 内部事件条件/插槽的结构预算；属性门槛按世界卡 schema 或容量入口单独判断。 */
 export const EVENT_CONDITION_LIMITS = {
   maxDepth: 6,
   maxTreeNodes: 64,
@@ -13,7 +14,6 @@ export const EVENT_CONDITION_LIMITS = {
   maxPriority: 100,
   minPriority: -100,
   maxAffinity: 100,
-  maxStatThreshold: 100,
   maxTurn: 1_000_000,
   maxCooldownTurns: 100,
 } as const;
@@ -25,6 +25,16 @@ export type ConditionEvaluation =
 
 const STAT_KEYS: readonly StatKey[] = ['health', 'spirit', 'comprehension', 'mindset'];
 const SAFE_ID = /^[a-zA-Z0-9_-]{1,80}$/;
+const MAX_REALM_STAT_PROBE: Character = {
+  id: '__condition_max_stat_probe__',
+  name: '__condition_max_stat_probe__',
+  age: 0,
+  lifespan: 1,
+  realmIndex: Number.MAX_SAFE_INTEGER,
+  stats: { health: 0, spirit: 0, comprehension: 0, mindset: 0 },
+  traits: [],
+  memory: [],
+};
 const ALLOWED_KEYS: Record<EventPredicate['op'], readonly string[]> = {
   all: ['op', 'nodes'],
   any: ['op', 'nodes'],
@@ -66,6 +76,14 @@ const unmatched: ConditionEvaluation = { status: 'unmatched' };
 interface EvaluationState {
   readonly state: Readonly<WorldState>;
   readonly budget: { nodes: number };
+}
+
+/**
+ * 运行时属性门槛的世界合法上限：复用统一容量入口，以最高境界探针解析。
+ * 普通世界/世界卡仍为 0–100；v4 修仙成长世界按容量表解析（最高 200）。
+ */
+function worldStatThresholdLimit(state: Readonly<WorldState>, key: StatKey): number {
+  return statCapacity(state, MAX_REALM_STAT_PROBE, key);
 }
 
 /** 只读取状态；所有缺事实的叶都返回未匹配，绝不把缺失值当成 0/false 之外的有利事实。 */
@@ -143,8 +161,10 @@ function evaluateNode(
       case 'statGte':
       case 'statLte': {
         if (!STAT_KEYS.includes(raw.stat as StatKey)) return invalid(`${path}.stat`, '未声明的条件属性');
-        if (!isFiniteNumber(raw.value) || raw.value < 0 || raw.value > EVENT_CONDITION_LIMITS.maxStatThreshold) {
-          return invalid(`${path}.value`, `条件属性阈值必须在 0–${EVENT_CONDITION_LIMITS.maxStatThreshold} 之间`);
+        const stat = raw.stat as StatKey;
+        const thresholdLimit = worldStatThresholdLimit(evaluation.state, stat);
+        if (!isFiniteNumber(raw.value) || raw.value < 0 || raw.value > thresholdLimit) {
+          return invalid(`${path}.value`, `条件属性阈值必须在 0–${thresholdLimit} 之间`);
         }
         const player = usablePlayer(evaluation.state);
         if (!player) return unmatched;
