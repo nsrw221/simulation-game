@@ -12,7 +12,7 @@ export interface RuleCheck {
   reasons: string[];
 }
 
-export function checkRequirement(state: WorldState, req?: ChoiceRequirement): RuleCheck {
+export function checkRequirement(state: Readonly<WorldState>, req?: ChoiceRequirement): RuleCheck {
   if (!req) return { ok: true, reasons: [] };
   const player = state.characters[state.playerId];
   const reasons: string[] = [];

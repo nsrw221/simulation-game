@@ -3,14 +3,19 @@ import type {
   ChoiceEffect,
   ChoiceRequirement,
   BuiltinWorldContent,
+  EventPredicate,
+  EventSlot,
+  EventVariant,
   HiddenBranch,
   LoreEntry,
   NpcEffect,
   Scenario,
   ScenarioEvent,
+  StatKey,
   Stats,
   AttributeDef,
   WorldModule,
+  WorldCardParseOptions,
   WorldNpcDef,
   WorldSnapshot,
   WorldRules,
@@ -104,8 +109,8 @@ export function matchLorebook(
 }
 
 /** 将自定义世界观模块编译成游戏引擎可直接使用的 Scenario */
-export function compileWorldModule(input: WorldModule): Scenario {
-  const mod = importWorldJson(input);
+export function compileWorldModule(input: WorldModule, options: WorldCardParseOptions = {}): Scenario {
+  const mod = importWorldJson(input, options);
   const realms = mod.realms.filter(Boolean);
   const safeRealms = realms.length >= 2 ? realms : DEFAULT_REALMS;
   const fallbackEvents = buildFallbackEvents(mod.name);
@@ -252,7 +257,7 @@ function uniqueId(value: unknown, prefix: string, used: Set<string>): string {
  * 导入纯 JSON 世界卡：schemaVersion 2 严格校验；旧版本世界卡与 SillyTavern
  * 角色卡/世界书走兼容适配器，并升级为当前结构。绝不执行脚本或 HTML。
  */
-export function importWorldJson(raw: unknown): WorldModule {
+export function importWorldJson(raw: unknown, options: WorldCardParseOptions = {}): WorldModule {
   if (!isRecord(raw)) throw new Error('JSON 根节点必须是对象');
   let serialized: string;
   try {
@@ -268,13 +273,13 @@ export function importWorldJson(raw: unknown): WorldModule {
     if (raw.schemaVersion !== WORLD_SCHEMA_VERSION) {
       throw new Error(`不支持的世界卡 schemaVersion：${String(raw.schemaVersion)}`);
     }
-    const errors = validateWorldCardV2(raw);
+    const errors = validateWorldCardV2(raw, options);
     if (errors.length > 0) {
       const shown = errors.slice(0, 8).join('；');
       const more = errors.length > 8 ? `；另有 ${errors.length - 8} 项错误` : '';
       throw new Error(`世界卡校验失败：${shown}${more}`);
     }
-    return importWorldCardV2(raw);
+    return importWorldCardV2(raw, options);
   }
   const looksExternal = 'spec' in raw || 'data' in raw || 'character_book' in raw || 'entries' in raw;
   if (raw.version !== undefined && raw.version !== 1 && !looksExternal) {
@@ -348,7 +353,7 @@ function importLegacyWorldJson(raw: Record<string, unknown>): WorldModule {
   };
 }
 
-function importWorldCardV2(raw: Record<string, unknown>): WorldModule {
+function importWorldCardV2(raw: Record<string, unknown>, options: WorldCardParseOptions): WorldModule {
   const realms = (raw.realms as unknown[]).map((value) => text(value, 60)).filter(Boolean);
   const socialRanks = Array.isArray(raw.socialRanks)
     ? raw.socialRanks.map((value) => text(value, 60)).filter(Boolean) : [];
@@ -364,7 +369,7 @@ function importWorldCardV2(raw: Record<string, unknown>): WorldModule {
   }
   const traits = splitList(raw.traits);
   const lorebook = importLoreEntries(raw.lorebook);
-  const eventPool = importEvents(raw.eventPool, realms.length);
+  const eventPool = importEvents(raw.eventPool, realms.length, options.allowInternalEventSchema === true);
   const worldRules = raw.worldRules !== undefined ? importWorldRules(raw.worldRules) : undefined;
   const hiddenBranches = raw.hiddenBranches !== undefined ? importHiddenBranches(raw.hiddenBranches) : undefined;
   const npcs = importNpcs(raw.npcs);
@@ -453,7 +458,7 @@ export function snapshotForScenario(scenario: Scenario): WorldSnapshot {
 }
 
 /** 存档中的快照必须能重新通过同一套世界卡校验；无效快照返回 undefined。 */
-export function decodeWorldSnapshot(raw: unknown): WorldSnapshot | undefined {
+export function decodeWorldSnapshot(raw: unknown, options: WorldCardParseOptions = {}): WorldSnapshot | undefined {
   if (!isRecord(raw)) return undefined;
   if (raw.schemaVersion !== WORLD_SCHEMA_VERSION) return undefined;
   if (!Number.isInteger(raw.contentVersion) || (raw.contentVersion as number) < 1) return undefined;
@@ -480,7 +485,7 @@ export function decodeWorldSnapshot(raw: unknown): WorldSnapshot | undefined {
   }
   if (!isRecord(raw.module)) return undefined;
   try {
-    const module = importWorldJson(raw.module);
+    const module = importWorldJson(raw.module, options);
     if (module.id !== scenarioId || module.schemaVersion !== raw.schemaVersion || module.contentVersion !== contentVersion) {
       return undefined;
     }
@@ -697,7 +702,86 @@ function importHiddenBranches(raw: unknown): HiddenBranch[] | undefined {
   return out.length ? out : undefined;
 }
 
-function importEvents(pool: unknown, realmCount: number): ScenarioEvent[] {
+function importEventPredicate(raw: unknown): EventPredicate {
+  if (!isRecord(raw)) throw new Error('内部事件条件格式错误');
+  switch (raw.op) {
+    case 'all':
+    case 'any':
+      if (!Array.isArray(raw.nodes)) throw new Error('内部事件条件缺少 nodes');
+      return { op: raw.op, nodes: raw.nodes.map(importEventPredicate) };
+    case 'hasFlag':
+    case 'notFlag':
+      return { op: raw.op, flag: text(raw.flag, 40) };
+    case 'npcPresent':
+    case 'npcAbsent':
+      return { op: raw.op, npcId: String(raw.npcId) };
+    case 'npcAffinityGte':
+    case 'npcAffinityLte':
+      return { op: raw.op, npcId: String(raw.npcId), value: Number(raw.value) };
+    case 'statGte':
+    case 'statLte':
+      return { op: raw.op, stat: raw.stat as StatKey, value: Number(raw.value) };
+    case 'stageGte':
+    case 'stageLte':
+    case 'turnGte':
+      return { op: raw.op, value: Number(raw.value) };
+    case 'eventOccurred':
+      return { op: raw.op, eventId: String(raw.eventId) };
+    default:
+      throw new Error('内部事件条件使用了未知操作');
+  }
+}
+
+function importChoiceList(raw: unknown, where: string, choiceIds: Set<string>): Choice[] {
+  if (!Array.isArray(raw)) throw new Error(`${where} 的选项格式错误`);
+  return raw.map((choice, index) => {
+    if (!isRecord(choice) || !text(choice.label) || !text(choice.outcomeText)) {
+      throw new Error(`${where} 的选项 ${index + 1} 需要行动和结果`);
+    }
+    return {
+      id: uniqueId(choice.id, 'choice', choiceIds),
+      label: text(choice.label, 300),
+      outcomeText: text(choice.outcomeText, 2000),
+      effect: importEffect(choice.effect),
+    };
+  });
+}
+
+function importEventSlots(rawSlots: unknown, choiceIds: Set<string>, where: string): EventSlot[] {
+  if (!Array.isArray(rawSlots)) throw new Error(`${where} 的插槽格式错误`);
+  return rawSlots.map((slot, slotIndex) => {
+    if (!isRecord(slot) || !Array.isArray(slot.variants)) {
+      throw new Error(`${where} 的第 ${slotIndex + 1} 个插槽格式错误`);
+    }
+    const slotLabel = `${where} 第 ${slotIndex + 1} 个插槽`;
+    return {
+      id: String(slot.id),
+      priority: numberIn(slot.priority, -100, 100, 0),
+      exclusive: slot.exclusive === true,
+      variants: slot.variants.map((variant, variantIndex): EventVariant => {
+        if (!isRecord(variant)) {
+          throw new Error(`${slotLabel} 的第 ${variantIndex + 1} 个变体格式错误`);
+        }
+        return {
+          id: String(variant.id),
+          priority: numberIn(variant.priority, -100, 100, 0),
+          ...(variant.fallback !== undefined ? { fallback: variant.fallback === true } : {}),
+          ...(variant.condition !== undefined ? { condition: importEventPredicate(variant.condition) } : {}),
+          ...(variant.bodyOverride !== undefined ? { bodyOverride: text(variant.bodyOverride, 8000) } : {}),
+          ...(variant.bodyAppend !== undefined ? { bodyAppend: text(variant.bodyAppend, 8000) } : {}),
+          ...(variant.extraChoices !== undefined
+            ? { extraChoices: importChoiceList(variant.extraChoices, `${slotLabel} 的变体 ${variantIndex + 1}`, choiceIds) }
+            : {}),
+          ...(variant.hideChoiceIds !== undefined
+            ? { hideChoiceIds: Array.isArray(variant.hideChoiceIds) ? variant.hideChoiceIds.map(String) : [] }
+            : {}),
+        };
+      }),
+    };
+  });
+}
+
+function importEvents(pool: unknown, realmCount: number, allowInternalEventSchema = false): ScenarioEvent[] {
   if (!Array.isArray(pool) || pool.length > 250) throw new Error('本地事件应为数组，最多 250 个');
   const ids = new Set<string>();
   return pool.map((raw, i) => {
@@ -711,15 +795,7 @@ function importEvents(pool: unknown, realmCount: number): ScenarioEvent[] {
       title: text(raw.title, 120),
       narration: text(raw.narration),
       weight: numberIn(raw.weight, 1, 10000, 1),
-      choices: raw.choices.map((choice: unknown, j: number): Choice => {
-        if (!isRecord(choice) || !text(choice.label) || !text(choice.outcomeText)) {
-          throw new Error(`事件 ${i + 1} 的选项 ${j + 1} 需要行动和结果`);
-        }
-        return {
-          id: uniqueId(choice.id, 'choice', choiceIds), label: text(choice.label, 300),
-          outcomeText: text(choice.outcomeText, 2000), effect: importEffect(choice.effect),
-        };
-      }),
+      choices: importChoiceList(raw.choices, `事件 ${i + 1}`, choiceIds),
     };
     if (raw.minRealm != null) event.minRealm = numberIn(raw.minRealm, 0, realmCount - 1, 0);
     if (text(raw.requiredFlag)) event.requiredFlag = text(raw.requiredFlag, 40);
@@ -728,6 +804,12 @@ function importEvents(pool: unknown, realmCount: number): ScenarioEvent[] {
     if (raw.requirement !== undefined) {
       const requirement = importRequirement(raw.requirement);
       if (requirement) event.requirement = requirement;
+    }
+    if (allowInternalEventSchema) {
+      if (raw.condition !== undefined) event.condition = importEventPredicate(raw.condition);
+      if (raw.slots !== undefined) event.slots = importEventSlots(raw.slots, choiceIds, `事件 ${i + 1}`);
+      if (raw.cooldownTurns !== undefined) event.cooldownTurns = Number(raw.cooldownTurns);
+      if (raw.exitChoiceId !== undefined) event.exitChoiceId = String(raw.exitChoiceId);
     }
     return event;
   });

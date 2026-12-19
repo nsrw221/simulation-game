@@ -197,6 +197,46 @@ export interface Choice {
   outcomeText: string;
 }
 
+/**
+ * 事件组合条件。条件只读取状态、不修改状态。
+ *
+ * npcPresent / npcAbsent 仅表示已声明的非玩家 NPC 是否在当前局 characters 中在册且存活
+ * （按 isCharacterDead 判断，可参与），不表示与玩家处于同一物理地点。
+ * eventOccurred 只在 state.timeline 保留的已结算记录中找到证据时匹配；历史缺失时失败关闭。
+ */
+export type EventPredicate =
+  | { op: 'all' | 'any'; nodes: EventPredicate[] }
+  | { op: 'hasFlag' | 'notFlag'; flag: string }
+  | { op: 'npcPresent' | 'npcAbsent'; npcId: string }
+  | { op: 'npcAffinityGte' | 'npcAffinityLte'; npcId: string; value: number }
+  | { op: 'statGte' | 'statLte'; stat: StatKey; value: number }
+  | { op: 'stageGte' | 'stageLte'; value: number }
+  | { op: 'turnGte'; value: number }
+  | { op: 'eventOccurred'; eventId: string };
+
+/** 情境插槽内的一个变体；条件在事件被抽中后匹配，不修改游戏状态。 */
+export interface EventVariant {
+  id: string;
+  priority: number;
+  fallback?: boolean;
+  condition?: EventPredicate;
+  bodyOverride?: string;
+  bodyAppend?: string;
+  extraChoices?: Choice[];
+  hideChoiceIds?: string[];
+}
+
+/**
+ * 情境插槽。exclusive 表示槽内最多选择一个匹配变体；
+ * 不同插槽的匹配结果可以叠加。运行时组装尚未接入玩法。
+ */
+export interface EventSlot {
+  id: string;
+  priority: number;
+  exclusive: boolean;
+  variants: EventVariant[];
+}
+
 export interface ScenarioEvent {
   id: string;
   title: string;
@@ -209,6 +249,14 @@ export interface ScenarioEvent {
   choices: Choice[];
   /** 额外隐藏触发条件（满足后才进入事件池）。 */
   requirement?: ChoiceRequirement;
+  /** 与 requirement 取逻辑与的递归条件；仅内部 schema 启用，尚未接入玩法。 */
+  condition?: EventPredicate;
+  /** 情境插槽；仅内部 schema 启用，尚未接入玩法。 */
+  slots?: EventSlot[];
+  /** 硬冷却只做内部 schema 静态字段；B1 尚未接入玩法计时。 */
+  cooldownTurns?: number;
+  /** 不可被 hideChoiceIds 隐藏的基础退出选项；仅内部 schema 启用。 */
+  exitChoiceId?: string;
 }
 
 export interface TurnPresentation {
@@ -398,6 +446,14 @@ export interface LoreEntry {
 export interface WorldInfoConfig {
   background: string;
   lorebook: LoreEntry[];
+}
+
+/**
+ * 世界卡解析选项。默认必须保持关闭；仅内部验证/测试显式开启，
+ * 不得由外部卡内容或生产导入路径设置。
+ */
+export interface WorldCardParseOptions {
+  allowInternalEventSchema?: boolean;
 }
 
 export const WORLD_SCHEMA_VERSION = 2;
