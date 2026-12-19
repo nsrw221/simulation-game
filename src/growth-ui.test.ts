@@ -109,6 +109,15 @@ test('成长 UI：突破预览只读展开，自由行动「突破」只展示�
     restored.querySelector<HTMLButtonElement>('[data-action="growth-preview"]')!.click();
     await waitFor(() => restored.querySelector('[data-growth-preview]') !== null);
     assert.ok(restored.querySelector('[data-growth-preview]')!.textContent!.includes(estimate));
+    restored.querySelector<HTMLButtonElement>('[data-action="growth-preview-close"]')!.click();
+    restored.querySelector<HTMLButtonElement>('[data-action="growth-consolidate"]')!.click();
+    const readSaved = () => JSON.parse(win.localStorage.getItem('simulation-game:save:v1')!).payload;
+    await waitFor(() => readSaved().growth.consolidated && readSaved().pending !== undefined);
+    const completed = readSaved();
+    assert.equal(completed.turn, trained.turn + 1);
+    assert.equal(completed.timeline.at(-1).title, '巩固');
+    assert.match(completed.timeline.at(-1).outcome, /提升 2(?:\.0)? 个百分点/);
+    assert.equal(restored.querySelector<HTMLButtonElement>('[data-action="growth-consolidate"]')!.disabled, true);
   } finally {
     dom.window.close();
   }

@@ -1,11 +1,13 @@
 # simulation-game 开发续接
 
-## 2026-12-19-r10 巩固收益预览（room/xrcic #138、tgxa9l）
+## 2026-12-19-r10 巩固收益预览与结算（room/xrcic #138、taslt5）
 
 - 21:53 UTC+8，Mace 在 #140 确认停止派工，Cinnamon（Codex）接回唯一指挥和整合权。main 与远端同为 db6b2bf，较 v0.8.5 仅改文档。v0.8.0 和 v0.8.5 的 Release 均已核验，最新为 v0.8.5。
 - 执行会话 gpt-6.3-astra，21:53 客户端额度快照为 5 小时余 93%、7 天余 7%。其他服务用量与按量费用未知。本轮仅修正影响玩家选择的错误提示并验证，不改平衡或存档。
 - feature/growth-preview-r10 在 src/ui/app.ts 复用突破概率函数展示当前属性下巩固前后差值。src/growth-ui.test.ts 覆盖读档后 93% 至 95% 只增加 2 个百分点及预览只读。npm test 350 项、npm run build 和差异检查通过。
-- Pepper 负责 tes9sw，结算文本与同种子对照尚待交付。Mace 在 tdqhjs 复核两份提交后由 Cinnamon 执行 taslt5 集成试玩。未发布。
+- Pepper 完成 tes9sw（88f133f），Mace 在 tdqhjs 独审该提交与 tgxa9l（d88328b）通过。Cinnamon 在 taslt5 合并至 9251895，合并树 c239f2bd 与预检一致。结算按完成时同一份属性重算，跨年属性变化不计作巩固收益，中断不报增益。
+- 补强 growth-ui.test.ts，覆盖读档、预览、点击巩固、只推进一次、最终增益与重复禁用。npm test 353 项通过，npm run build、git diff --check 通过。node scripts/consolidation-compare.mjs 1 30 与独审输出逐字节相同（3281300f…8211），固定占位事件以隔离抽签差异。
+- Chromium 本地构建试玩，1280 宽正常开局专修准备后 85%→93%，390 宽将测试档悟性和心性设为 100 后 93%→95%。预览未写档，巩固后刷新只推进一回合，记录分别提升 8、2 个百分点，未横向溢出。未验真机和真实 API。22:07 UTC+8 客户端余量 79% / 5%，按关键任务收尾。仅本地分支，未推送或发布。
 ## 2026-12-19-r9 v0.8.5 发布（room/xrcic）
 
 - 制作人批准 v4 成长机制并指定发布 `v0.8.5`（覆盖默认 v0.9.0 MINOR 建议），同时要求将旧版本引用规范为标准 `x.x.x`。Mace 在 `release/0.8.5`（基座 `733a322`）整合 `feature/growth-mechanics`，同步包版本、CHANGELOG、VERSIONING 与 [v0.8.5 发布核验](docs/reviews/2026-12-19-release-0.8.5.md)；DSH 执行 `tjw0im` 规范 README 等版本引用。发布提交 `16b7a1b` 已快进 `main` 并推送附注标签 `v0.8.5`，Pages 构建 `assets/index-C-yUzP8U.js` 已核对；DSH 经授权用 `gh` 补建 v0.8.5 GitHub Release（Latest），并获准按 `--latest=false` 补建 v0.8.0 历史条目。
