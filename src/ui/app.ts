@@ -4,7 +4,7 @@ import { LocalDriver } from '../core/local-driver.js';
 import { isCharacterDead } from '../core/rules.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
 import {
-  cultivationRequirementUnits, formatCultivationWeeks, growthCapacityForRealm, isGrowthRulesState,
+  breakthroughChance, cultivationRequirementUnits, formatCultivationWeeks, growthCapacityForRealm, isGrowthRulesState,
   RECOVERY_LABELS,
 } from '../core/growth-rules.js';
 import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
@@ -583,6 +583,14 @@ export function mountApp(root: HTMLElement): void {
     return `${points > 0 ? '+' : ''}${points.toFixed(1)}`;
   }
 
+  // 只改变巩固状态，按当前属性比较。跨年后的实际属性可能不同。
+  function consolidationEstimate(state: WorldState) {
+    const player = state.characters[state.playerId];
+    const before = breakthroughChance(player, player.realmIndex, false).probability;
+    const after = breakthroughChance(player, player.realmIndex, true).probability;
+    return `按当前属性，突破把握 ${growthPercent(before)} → ${growthPercent(after)}（${growthPoints(after - before)} 个百分点）`;
+  }
+
   function renderGrowthBar(currentState: WorldState): string {
     if (!isGrowthRulesState(currentState) || !currentState.growth) return '';
     const player = currentState.characters[currentState.playerId];
@@ -614,7 +622,7 @@ export function mountApp(root: HTMLElement): void {
       ? `<ul class="growth-missing">${preview.missing.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`
       : '<p class="growth-ok">硬门槛已满足，确认后才消耗这一次突破骰。</p>';
     const consolidation = preview.consolidation.available
-      ? '可选：4 周巩固后 +8 个百分点'
+      ? `巩固 ${preview.consolidation.weeks} 周。${consolidationEstimate(currentState)}`
       : (preview.consolidation.reason ?? (preview.consolidated ? '本境已巩固' : '当前不可巩固'));
     return `
       <div class="panel growth-preview" data-growth-preview>
@@ -636,7 +644,7 @@ export function mountApp(root: HTMLElement): void {
           <div><span>悟性修正</span><b>${growthPoints(preview.chance.comprehensionAdjustment)} 个百分点</b></div>
           <div><span>心性修正</span><b>${growthPoints(preview.chance.mindsetAdjustment)} 个百分点</b></div>
           <div><span>合计修正（夹取 ±8）</span><b>${growthPoints(preview.chance.statAdjustment)} 个百分点</b></div>
-          <div><span>4 周巩固</span><b>${growthPoints(preview.chance.consolidationAdjustment)} 个百分点</b></div>
+          <div><span>${preview.consolidation.weeks} 周巩固（计入上限前）</span><b>${growthPoints(preview.chance.consolidationAdjustment)} 个百分点</b></div>
           <div><span>夹取前 → 最终</span><b>${growthPercent(preview.chance.unclamped)} → ${growthPercent(preview.chance.probability)}</b></div>
           <div><span>夹取区间</span><b>${growthPercent(preview.chance.minimum, 0)} – ${growthPercent(preview.chance.maximum, 0)}</b></div>
         </div>
@@ -681,7 +689,7 @@ export function mountApp(root: HTMLElement): void {
           : '';
       const canTrain = manualPlaying && !atMax && trainTarget !== '';
       const consolidateAvailable = manualPlaying && preview?.consolidation.available === true;
-      const consolidateReason = preview?.consolidation.reason
+      const consolidateReason = consolidateAvailable ? consolidationEstimate(currentState) : preview?.consolidation.reason
         ?? (growth.consolidated ? '本境已巩固' : '当前不可巩固');
       const pendingHint = manualPlaying && currentState.pending
         ? '<span class="growth-hint">专修/巩固/突破会放弃当前待选事件，确认前请留意。</span>'
@@ -692,8 +700,9 @@ export function mountApp(root: HTMLElement): void {
           <button class="btn" data-action="growth-train" ${!canTrain || busy ? 'disabled' : ''}
             title="${esc(canTrain ? '连续专修到下一目标点，耗时按实际周数计入' : (atMax ? '已至最高境界' : '本轮无需专修'))}">专修${trainTarget ? `（${esc(trainTarget)}）` : ''}</button>
           <button class="btn" data-action="growth-consolidate" ${!consolidateAvailable || busy ? 'disabled' : ''}
-            title="${esc(consolidateReason)}">巩固（4 周，+8%）</button>
+            title="${esc(consolidateReason)}">巩固${preview ? `（${preview.consolidation.weeks} 周）` : ''}</button>
           <button class="btn" data-action="growth-preview" ${busy ? 'disabled' : ''}>闭关突破预览</button>
+          ${consolidateAvailable ? `<span class="growth-hint">${esc(consolidateReason)}</span>` : ''}
           ${pendingHint}
         ` : ''}
         ${moreMenu}

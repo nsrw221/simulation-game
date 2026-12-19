@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { saveGame } from './core/save.js';
 import { mountApp } from './ui/app.js';
 
 test('成长 UI：突破预览只读展开，自由行动「突破」只展示预览，专修按钮走连续专修', async () => {
@@ -84,8 +85,30 @@ test('成长 UI：突破预览只读展开，自由行动「突破」只展示�
     const trained = JSON.parse(win.localStorage.getItem('simulation-game:save:v1')!).payload;
     assert.equal(trained.turn, before.turn + 1);
     assert.equal(trained.growth.prepared, true);
+    const consolidate = root.querySelector<HTMLButtonElement>('[data-action="growth-consolidate"]')!;
+    assert.equal(consolidate.disabled, false);
+    assert.equal(consolidate.textContent, '巩固（4 周）');
+    assert.match(consolidate.title, /按当前属性，突破把握 .*% → .*%/);
+    const saved = win.localStorage.getItem('simulation-game:save:v1');
+    root.querySelector<HTMLButtonElement>('[data-action="growth-preview"]')!.click();
+    await waitFor(() => root.querySelector('[data-growth-preview]') !== null);
+    assert.ok(root.querySelector('[data-growth-preview]')!.textContent!.includes(consolidate.title));
+    assert.equal(win.localStorage.getItem('simulation-game:save:v1'), saved);
     assert.ok(trained.timeline.some((entry: { title: string }) => entry.title === '专修'));
     assert.equal(trained.pending !== undefined, true, '手动专修后应重新抽取下一事件');
+
+    // 用同一份已准备待选验证封顶分支，读档后两个入口都应展示实际增益。
+    const stats = trained.characters[trained.playerId].stats;
+    stats.comprehension = stats.mindset = 100;
+    assert.ok(saveGame(win.localStorage, 'simulation-game:save:v1', trained).ok);
+    const restored = win.document.createElement('div');
+    root.replaceWith(restored);
+    mountApp(restored);
+    const estimate = '93.0% → 95.0%（+2.0 个百分点）';
+    assert.ok(restored.querySelector('.growth-hint')?.textContent?.includes(estimate));
+    restored.querySelector<HTMLButtonElement>('[data-action="growth-preview"]')!.click();
+    await waitFor(() => restored.querySelector('[data-growth-preview]') !== null);
+    assert.ok(restored.querySelector('[data-growth-preview]')!.textContent!.includes(estimate));
   } finally {
     dom.window.close();
   }
