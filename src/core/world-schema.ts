@@ -7,6 +7,7 @@ const STAT_KEYS = ['health', 'spirit', 'comprehension', 'mindset'] as const;
 const RANK_STYLES = ['ancient', 'cultivation', 'fantasy', 'modern'] as const;
 const MAX_EVENT_NARRATION = 8000;
 const MAX_PARTICIPANT_NAME_LENGTH = 100;
+const MAX_CARD_STAT_THRESHOLD = 100;
 const EVENT_PLACEHOLDER = '【姓名】';
 const RESERVED_FLAG_PREFIX = 'secret:';
 const INTERNAL_EVENT_KEYS = ['condition', 'slots', 'cooldownTurns', 'exitChoiceId'];
@@ -474,7 +475,7 @@ function validatePredicate(
         if (!isStatKey(raw.stat) || !ctx.attributeKeys.has(raw.stat)) {
           errors.push(`${path}.stat 引用未声明属性：${String(raw.stat)}`);
         }
-        checkNumber(raw.value, `${path}.value`, errors, 0, EVENT_CONDITION_LIMITS.maxStatThreshold);
+        checkNumber(raw.value, `${path}.value`, errors, 0, MAX_CARD_STAT_THRESHOLD);
         return 1;
       }
       case 'stageGte':
