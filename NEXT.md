@@ -1,4 +1,10 @@
 # simulation-game 开发续接
+## 2026-12-20-r13 B1 首轮集成退回与返修（room/xrcic）
+
+- tby0ja，Cinnamon（Codex，额度未知）在 integration/events-b1 从 55ed80b 核对 Pepper 的 tq6myt（8125ef5）及 toec8v（dabdd5e，拒绝空键）。Mace 的 t17pnq 退回两项。当前未通过最终验收，不发布。
+- a734ad7 在 src/core/save.ts 仅允许内部样例使用 InternalEventMemoryStorage 测试完整存取。普通存储继续拒绝含扩展的快照，JSON 标记不能授予权限。src/event-condition.test.ts 覆盖主档、备份恢复、伪造标记和非法条件。未改变外部 schema 2、存档版本或玩法。撤销此提交即恢复内部样例无法经存储往返的限制。
+- npm test 382 通过，失败、取消、跳过和 TODO 均 0。npm run build、git diff --check、node /mnt/data/event-freeze-check.mjs 和 r12 同路径三世界 247 次选择均退出 0。未测真实浏览器和付费 API。
+- t9r934 另修成长属性阈值。tfa2fy 依赖空键、存档隔离及成长阈值三项复审，须按最终 SHA 复验。C/D/E 未启动。
 ## 2026-12-20-r12 事件读档保真（room/xrcic）
 
 - 06:30 UTC+8 起 Mace 停止派工，Cinnamon 确认接回唯一指挥与整合权。任务书续文已收齐。制作人批准 B0，验收后推进 B1。当前正式版仍为 v0.8.6。
