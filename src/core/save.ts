@@ -273,6 +273,10 @@ function decodeEndingRank(raw: unknown): WorldState['endingRank'] | undefined {
 
 /** 严格解析存档：拒绝缺字段或数值非法的状态，不用类型断言掩盖损坏数据。 */
 export function decodeWorldState(raw: unknown): WorldState | null {
+  return decodeState(raw, false);
+}
+
+function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldState | null {
   if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 4)) return null;
   const growthRules = raw.version === 4;
   if (growthRules && (raw.growthRules !== GROWTH_RULES_VERSION || raw.scenarioId !== 'cultivation')) return null;
@@ -301,7 +305,7 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   if (!characters[playerId]) return null;
   let worldSnapshot: WorldSnapshot | undefined;
   if (raw.worldSnapshot !== undefined) {
-    worldSnapshot = decodeWorldSnapshot(raw.worldSnapshot);
+    worldSnapshot = decodeWorldSnapshot(raw.worldSnapshot, { allowInternalEventSchema });
     if (!worldSnapshot || worldSnapshot.scenarioId !== scenarioId) return null;
   }
   if (growthRules && worldSnapshot?.source === 'card') return null;
@@ -378,12 +382,26 @@ function preservesSubmittedEventPayload(state: WorldState, decoded: WorldState):
   return sameJsonValue(state.timeline.slice(-2000), decoded.timeline);
 }
 
+/** 仅供内部事件样例往返测试，权限不来自世界卡或存档字段，数据不落盘。 */
+export class InternalEventMemoryStorage implements KeyValueStorage {
+  readonly #data = new Map<string, string>();
+  getItem(key: string): string | null { return this.#data.get(key) ?? null; }
+  setItem(key: string, value: string): void { this.#data.set(key, value); }
+  removeItem(key: string): void { this.#data.delete(key); }
+}
+
+function storageDecoder(storage: KeyValueStorage) {
+  return storage instanceof InternalEventMemoryStorage
+    ? (raw: unknown) => decodeState(raw, true)
+    : decodeWorldState;
+}
+
 function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<WorldState> {
-  return new VersionedStorage(storage, key, decodeWorldState, unsupportedWorldPayload);
+  return new VersionedStorage(storage, key, storageDecoder(storage), unsupportedWorldPayload);
 }
 
 export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {
-  const validated = decodeWorldState(state);
+  const validated = storageDecoder(storage)(state);
   if (!validated) return { ok: false, error: '状态校验失败，已阻止覆盖现有存档。' };
   if (!preservesSubmittedEventPayload(state, validated)) {
     return { ok: false, error: '状态校验失败：待选或历史记录无法无损保存，已阻止覆盖现有存档。' };

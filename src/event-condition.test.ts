@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { InternalEventMemoryStorage, saveGame, loadGameResult } from './core/save.js';
 import { createGame } from './core/engine.js';
 import { evaluateCondition } from './core/event-condition.js';
 import { validateBuiltinWorldContent, validateWorldCardV2 } from './core/world-schema.js';
@@ -274,6 +275,38 @@ test('[B1] internal JSON and snapshot roundtrip; production snapshot decode stay
   const restoredModule = restored?.module;
   assert.ok(restoredModule);
   assert.deepEqual(compileWorldModule(restoredModule, INTERNAL).eventPool, scenario.eventPool);
+});
+
+test('[B1] full save and backup roundtrip is confined to internal memory storage', () => {
+  const state = createGame(compileWorldModule(internalCard(), INTERNAL), 'local', 1);
+  const storage = new InternalEventMemoryStorage();
+  const key = 'trial';
+  assert.equal(saveGame(storage, key, state).ok, true);
+  const read = loadGameResult(storage, key);
+  assert.equal(read.status, 'ok');
+  assert.deepEqual(read.value?.worldSnapshot, state.worldSnapshot);
+  assert.equal(read.value?.rngState, state.rngState);
+  const wire = JSON.parse(storage.getItem(key)!);
+  assert.equal('internalEventSchema' in wire.payload.worldSnapshot, false);
+  assert.equal(saveGame(storage, key, state).ok, true);
+  storage.setItem(key, '{');
+  const recovered = loadGameResult(storage, key);
+  assert.equal(recovered.source, 'backup');
+  assert.deepEqual(recovered.value?.worldSnapshot, state.worldSnapshot);
+
+  // 同样的 JSON 甚至伪造的内部标记都不能授权普通存储。
+  const normal = {
+    getItem: () => JSON.stringify(wire),
+    setItem: () => assert.fail('must not overwrite'),
+    removeItem: () => assert.fail('must not delete'),
+  };
+  assert.equal(saveGame(normal, key, state).ok, false);
+  assert.equal(loadGameResult(normal, key).status, 'corrupted');
+  wire.payload.worldSnapshot.internalEventSchema = true;
+  assert.equal(loadGameResult(normal, key).status, 'corrupted');
+  wire.payload.worldSnapshot.module.eventPool[1].condition = { op: 'unknown' };
+  storage.setItem('invalid', JSON.stringify(wire));
+  assert.equal(loadGameResult(storage, 'invalid').status, 'corrupted');
 });
 
 test('[B1] approved urban slot sample validates internally while the external card rejects slots', () => {
