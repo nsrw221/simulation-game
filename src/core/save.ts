@@ -13,6 +13,20 @@ import type { KeyValueStorage } from './storage.js';
 
 export type { KeyValueStorage } from './storage.js';
 
+// 与 world-schema.ts 的事件卡文本上限对齐。
+const MAX_EVENT_NARRATION = 8000;
+const MAX_EVENT_CHOICE_LABEL = 300;
+const MAX_EVENT_CHOICE_OUTCOME = 2000;
+const MAX_RULE_MESSAGE = 300;
+const MAX_CONSTRAINT_DESCRIPTION = 200;
+// 手动结算的 outcome 由“选项标签 + —— + 结果”组成；触发世界铁律时，
+// 结果末尾还会追加 "\n\n【触犯铁律】" + 铁律 message。
+const MAX_HISTORY_OUTCOME =
+  MAX_EVENT_CHOICE_LABEL + '——'.length + MAX_EVENT_CHOICE_OUTCOME
+  + '\n\n【触犯铁律】'.length + MAX_RULE_MESSAGE;
+// 自由行动触发铁律时，判定原因由 constraint.description + "：" + message 构成。
+const MAX_ACTION_CHECK_REASON = MAX_CONSTRAINT_DESCRIPTION + 1 + MAX_RULE_MESSAGE;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -116,8 +130,8 @@ export function unsupportedWorldVersion(raw: unknown): number | undefined {
 
 function decodeChoice(raw: unknown, index: number, minStatDelta: number): Choice | null {
   if (!isRecord(raw)) return null;
-  const label = text(raw.label, 300, false);
-  const outcomeText = text(raw.outcomeText, 2000);
+  const label = text(raw.label, MAX_EVENT_CHOICE_LABEL, false);
+  const outcomeText = text(raw.outcomeText, MAX_EVENT_CHOICE_OUTCOME);
   if (!label || outcomeText === null) return null;
   return {
     id: text(raw.id, 100, false) ?? `choice-${index + 1}`,
@@ -132,7 +146,7 @@ function decodeChoice(raw: unknown, index: number, minStatDelta: number): Choice
 function decodePending(raw: unknown): TurnPresentation | undefined {
   if (!isRecord(raw)) return undefined;
   const title = text(raw.title, 200, false);
-  const narration = text(raw.narration, 4000, false);
+  const narration = text(raw.narration, MAX_EVENT_NARRATION, false);
   if (!title || !narration || !Array.isArray(raw.choices) || raw.choices.length < 1) return undefined;
   const mode: GameMode = raw.source === 'api' ? 'api' : 'local';
   // 本地内置事件允许 -25 反噬，读档必须保留玩家已经看到的待选效果；API 仍按 -20 收紧。
@@ -170,7 +184,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
   const year = integer(raw.year, 0, 1000000);
   const age = integer(raw.age, 0, 100000);
   const title = text(raw.title, 200, false);
-  const narration = text(raw.narration, 4000, false);
+  const narration = text(raw.narration, MAX_EVENT_NARRATION, false);
   if (year === null || age === null || !title || !narration) return null;
   const deltas: StatDelta[] = Array.isArray(raw.deltas)
     ? raw.deltas.filter(isRecord).flatMap((delta) => {
@@ -182,7 +196,7 @@ function decodeTimeline(raw: unknown): TimelineEntry | null {
     : [];
   return {
     year, age, title, narration, deltas,
-    ...(text(raw.outcome, 2000) !== null ? { outcome: text(raw.outcome, 2000)! } : {}),
+    ...(text(raw.outcome, MAX_HISTORY_OUTCOME) !== null ? { outcome: text(raw.outcome, MAX_HISTORY_OUTCOME)! } : {}),
     ...(text(raw.eventId, 100) !== null ? { eventId: text(raw.eventId, 100)! } : {}),
     ...(text(raw.secret, 200) !== null ? { secret: text(raw.secret, 200)! } : {}),
     ...(Array.isArray(raw.news) ? { news: stringList(raw.news, 1000) } : {}),
@@ -237,7 +251,7 @@ function decodeActionRecord(raw: unknown): ActionRecord | undefined {
       text: actionText, actionType, approach,
       ...(text(raw.intent.target, 80) !== null ? { target: text(raw.intent.target, 80)! } : {}),
     },
-    check: { stat, chance, roll, outcome, reasons: stringList(raw.check.reasons, 300) },
+    check: { stat, chance, roll, outcome, reasons: stringList(raw.check.reasons, MAX_ACTION_CHECK_REASON) },
     source: raw.source === 'api' ? 'api' : 'local',
   };
 }
@@ -334,6 +348,36 @@ function unsupportedWorldPayload(raw: unknown): boolean {
   return unsupportedWorldVersion(raw) !== undefined;
 }
 
+/** 仅用于提交给存储前的无损校验：对象键顺序无关，显式 undefined 视作缺省。 */
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((item, index) => sameJsonValue(item, right[index]));
+  }
+  if (!isRecord(left) || !isRecord(right)) return false;
+  const leftKeys = Object.keys(left).filter((key) => left[key] !== undefined);
+  const rightKeys = Object.keys(right).filter((key) => right[key] !== undefined);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) =>
+    Object.prototype.hasOwnProperty.call(right, key) && sameJsonValue(left[key], right[key]));
+}
+
+/**
+ * 解码器为兼容旧档会在读档时过滤坏条目。新提交的存档必须与此相反：
+ * 待选（含选项）与时间线若会在存读之间丢失或改写，就拒绝写入而不是静默裁剪。
+ * 时间线仍沿用既有“最多保留最近 2000 条”的截断策略，只校验会被保留的尾部。
+ */
+function preservesSubmittedEventPayload(state: WorldState, decoded: WorldState): boolean {
+  if (state.pending !== undefined) {
+    if (!decoded.pending || !sameJsonValue(state.pending, decoded.pending)) return false;
+  } else if (decoded.pending !== undefined) {
+    return false;
+  }
+  if (!Array.isArray(state.timeline)) return false;
+  return sameJsonValue(state.timeline.slice(-2000), decoded.timeline);
+}
+
 function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<WorldState> {
   return new VersionedStorage(storage, key, decodeWorldState, unsupportedWorldPayload);
 }
@@ -341,6 +385,9 @@ function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<Worl
 export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {
   const validated = decodeWorldState(state);
   if (!validated) return { ok: false, error: '状态校验失败，已阻止覆盖现有存档。' };
+  if (!preservesSubmittedEventPayload(state, validated)) {
+    return { ok: false, error: '状态校验失败：待选或历史记录无法无损保存，已阻止覆盖现有存档。' };
+  }
   return gameStore(storage, key).save(validated);
 }
 
