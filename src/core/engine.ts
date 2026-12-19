@@ -458,12 +458,20 @@ export function consolidateGrowth(
     const branchSecret = applyGrowthHiddenBranch(state, scenario, carry.news);
     if (branchSecret) secret = branchSecret;
   }
-  const narration = state.status === 'playing'
-    ? `你静心闭关 ${CONSOLIDATION_WEEKS} 周，完成了本境巩固。`
-    : `你闭关巩固 ${timed.elapsedWeeks} 周，旅途在此中断。`;
-  const outcome = state.status === 'playing'
-    ? `本境突破成功把握提升 ${Math.round(CONSOLIDATION_BONUS * 100)} 个百分点。`
-    : `计划 ${CONSOLIDATION_WEEKS} 周，实际 ${timed.elapsedWeeks} 周；行动在年界/寿终时停止。`;
+  let narration: string;
+  let outcome: string;
+  if (completed) {
+    // 跨年或完成时的属性变化会改变把握；按完成时同一份属性比较巩固前后实际概率。
+    const completedPlayer = state.characters[state.playerId];
+    const beforeChance = breakthroughChance(completedPlayer, completedPlayer.realmIndex, false).probability;
+    const afterChance = breakthroughChance(completedPlayer, completedPlayer.realmIndex, true).probability;
+    const gainPoints = Number(((afterChance - beforeChance) * 100).toFixed(1));
+    narration = `你静心闭关 ${CONSOLIDATION_WEEKS} 周，完成了本境巩固。`;
+    outcome = `本境突破成功把握提升 ${gainPoints} 个百分点。`;
+  } else {
+    narration = `你闭关巩固 ${timed.elapsedWeeks} 周，旅途在此中断。`;
+    outcome = `计划 ${CONSOLIDATION_WEEKS} 周，实际 ${timed.elapsedWeeks} 周；行动在年界/寿终时停止。`;
+  }
   addGrowthRecord(
     state, scenario, beforePlayer, '巩固', narration, outcome, carry.news, secret,
   );

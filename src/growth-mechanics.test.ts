@@ -435,6 +435,113 @@ test('4 周巩固只在已准备且未巩固时可用，耗 4 周、不累积修
   assert.equal(consolidateGrowth(unprepared, cultivationScenario).ok, false);
 });
 
+test('巩固完成记录按完成时同一属性计算实际把握增益（85→93、93→95）', () => {
+  const normal = readyState(2);
+  const normalPlayer = normal.characters[normal.playerId];
+  assert.equal(
+    Number((breakthroughChance(normalPlayer, normalPlayer.realmIndex, false).probability * 100).toFixed(1)),
+    85,
+  );
+  assert.equal(
+    Number((breakthroughChance(normalPlayer, normalPlayer.realmIndex, true).probability * 100).toFixed(1)),
+    93,
+  );
+  const normalRng = normal.rngState;
+  const normalResult = consolidateGrowth(normal, cultivationScenario);
+  assert.equal(normalResult.ok, true);
+  assert.match(normalResult.summary ?? '', /提升 8 个百分点/);
+  assert.match(normalResult.state.timeline.at(-1)?.outcome ?? '', /提升 8 个百分点/);
+  assert.equal(normalResult.state.rngState, normalRng);
+  assert.equal(growthOf(normalResult.state).consolidated, true);
+
+  const capped = readyState(2);
+  const cappedPlayer = capped.characters[capped.playerId];
+  cappedPlayer.stats.comprehension = 100;
+  cappedPlayer.stats.mindset = 100;
+  assert.equal(
+    Number((breakthroughChance(cappedPlayer, cappedPlayer.realmIndex, false).probability * 100).toFixed(1)),
+    93,
+  );
+  assert.equal(
+    Number((breakthroughChance(cappedPlayer, cappedPlayer.realmIndex, true).probability * 100).toFixed(1)),
+    95,
+  );
+  const cappedRng = capped.rngState;
+  const cappedResult = consolidateGrowth(capped, cultivationScenario);
+  assert.equal(cappedResult.ok, true);
+  assert.match(cappedResult.summary ?? '', /提升 2 个百分点/);
+  assert.match(cappedResult.state.timeline.at(-1)?.outcome ?? '', /提升 2 个百分点/);
+  assert.doesNotMatch(cappedResult.summary ?? '', /提升 8 个百分点/);
+  assert.equal(cappedResult.state.rngState, cappedRng);
+  assert.equal(growthOf(cappedResult.state).consolidated, true);
+});
+
+test('巩固跨年时按完成时同一属性记录实际增益，而非起始值或固定 8', () => {
+  const state = readyState(2);
+  setDate(state, 1, 12, 2);
+  const startPlayer = state.characters[state.playerId];
+  assert.equal(
+    Number((breakthroughChance(startPlayer, startPlayer.realmIndex, false).probability * 100).toFixed(1)),
+    85,
+  );
+  // 内置年度演化会通过同行者赠礼/流言改变悟性或心性；这里固定一次跨年属性变化，锁定完成时取值。
+  const crossYearScenario = {
+    ...cultivationScenario,
+    evolveYear: (yearState: WorldState) => {
+      const yearPlayer = yearState.characters[yearState.playerId];
+      yearPlayer.stats.comprehension = 100;
+      yearPlayer.stats.mindset = 100;
+      return [];
+    },
+  };
+  const beforeRng = state.rngState;
+  const result = consolidateGrowth(state, crossYearScenario);
+  assert.equal(result.ok, true);
+  assert.equal(result.elapsedWeeks, 4);
+  assert.equal(result.state.year, 2);
+  assert.equal(result.state.month, 1);
+  assert.equal(result.state.week, 2);
+  assert.equal(result.state.status, 'playing');
+  assert.equal(result.state.characters[result.state.playerId].age, 17);
+  assert.equal(growthOf(result.state).consolidated, true);
+  assert.equal(result.state.rngState, beforeRng);
+  const completedPlayer = result.state.characters[result.state.playerId];
+  assert.equal(
+    Number((breakthroughChance(completedPlayer, completedPlayer.realmIndex, false).probability * 100).toFixed(1)),
+    93,
+  );
+  assert.equal(
+    Number((breakthroughChance(completedPlayer, completedPlayer.realmIndex, true).probability * 100).toFixed(1)),
+    95,
+  );
+  assert.match(result.summary ?? '', /提升 2 个百分点/);
+  assert.doesNotMatch(result.summary ?? '', /提升 8 个百分点/);
+});
+
+test('巩固走到 4 周年界却因寿终中断时，只记录中断不写完成增益', () => {
+  const state = readyState(2);
+  setDate(state, 1, 12, 1);
+  const player = state.characters[state.playerId];
+  player.age = 79;
+  player.lifespan = 80;
+  const beforeRng = state.rngState;
+  const result = consolidateGrowth(state, cultivationScenario);
+  assert.equal(result.ok, true);
+  assert.equal(result.elapsedWeeks, 4);
+  assert.equal(result.ended, true);
+  assert.equal(result.state.status, 'ended');
+  assert.match(result.state.ending ?? '', /寿终/);
+  assert.equal(result.state.year, 2);
+  assert.equal(result.state.month, 1);
+  assert.equal(result.state.week, 1);
+  assert.equal(result.state.characters[result.state.playerId].age, 80);
+  assert.equal(growthOf(result.state).consolidated, false);
+  assert.match(result.summary ?? '', /计划 4 周，实际 4 周/);
+  assert.doesNotMatch(result.summary ?? '', /提升/);
+  assert.doesNotMatch(result.state.timeline.at(-1)?.outcome ?? '', /提升/);
+  assert.equal(result.state.rngState, beforeRng);
+});
+
 test('专修先完成准备再推进到修为上限，按整周真实耗时且截断溢出', () => {
   const state = freshGrowth(3);
   setDate(state, 1, 1, 1);
