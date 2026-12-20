@@ -1,4 +1,9 @@
 # simulation-game 开发续接
+## 2026-12-20-r18 D1 合作修正终验（room/xrcic，ty4luh）
+
+- integration/events-d 从 2fd69f6 合入 Pepper 的 4099631，Mace 已在 tq4u4g 复核，Cinnamon 验收提交 225913f。仅改 study-cause-trial.ts 与对应测试。成功互校、分篇或交还总纲保留后续资格。各自研读、孤立 ready、人物死亡或目标不符均不能新开回访。旧合作完成标记本身不表示分开研读。
+- npm ci、npm test、npm run build、git diff --check、三世界 90 局对照与六路存读均退出 0。420 项通过，无失败、跳过、取消或 TODO。种子 1 三条历史在 turn 62 看海退出，种子 2 在 turn 122 分别完成三种行动。待选重载与手动同选项的结算一致。种子 2、15 另证实完成旧合作后仍可回访。
+- 本轮功能止于 D1。下一窗口先决定如何向玩家开放一个样例及冻结旧快照，另评估后续行为和退出路径。未批准持久队列或协议升级。
 
 ## 2026-12-20-r17 同道破境回访首轮验收（room/xrcic，to8a3o）
 

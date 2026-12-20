@@ -61,15 +61,49 @@ const HISTORY = {
 } as const;
 
 type History = keyof typeof HISTORY;
+type CompanionPolicy = 'shared' | 'exchange' | 'separate';
 
 function pick(presentation: TurnPresentation, id: string): Choice | undefined {
   return presentation.choices.find((choice) => choice.id === id);
 }
 
-function chooseRoute(state: WorldState, presentation: TurnPresentation, history: History): Choice {
+function chooseRoute(
+  state: WorldState,
+  presentation: TurnPresentation,
+  history: History,
+  policy?: CompanionPolicy,
+): Choice {
   const id = presentation.eventId ?? '';
   if (id === 'companion-request') {
-    if (history === 'returned' && !state.flags.includes('study-returned')) {
+    if (policy === 'separate') {
+      if (
+        state.flags.includes('study-kept')
+        && !state.flags.includes('study-returned')
+        && !state.flags.includes('study-closed')
+      ) {
+        const keepSeparate = pick(presentation, 'keep-separate');
+        if (keepSeparate) return keepSeparate;
+      }
+      const decline = pick(presentation, 'decline');
+      if (decline) return decline;
+    }
+    if (
+      policy === 'shared'
+      && state.flags.includes('study-cross')
+      && !state.flags.includes('study-closed')
+    ) {
+      const shared = pick(presentation, 'use-shared-inheritance');
+      if (shared) return shared;
+    }
+    if (
+      policy === 'exchange'
+      && state.flags.includes('study-split')
+      && !state.flags.includes('study-closed')
+    ) {
+      const exchanged = pick(presentation, 'exchange-notes');
+      if (exchanged) return exchanged;
+    }
+    if (policy === undefined && history === 'returned' && !state.flags.includes('study-returned')) {
       const returnCore = pick(presentation, 'return-core');
       if (returnCore) return returnCore;
     }
@@ -85,8 +119,9 @@ function chooseRoute(state: WorldState, presentation: TurnPresentation, history:
     if (choice) return choice;
   }
   if (id === 'inheritance-study') {
-    const choice = pick(presentation, HISTORY[history].study);
-    assert.ok(choice, `缺少 ${id}:${HISTORY[history].study}`);
+    const study = policy === 'separate' ? 'keep-core' : HISTORY[history].study;
+    const choice = pick(presentation, study);
+    assert.ok(choice, `缺少 ${id}:${study}`);
     return choice;
   }
   const preferred = pick(presentation, ROUTE_CHOICES[id]);
@@ -94,13 +129,24 @@ function chooseRoute(state: WorldState, presentation: TurnPresentation, history:
 }
 
 /** 真实 v4 训练与事件路径；不写境界、好感、旗标或时间。 */
-async function reachCause(history: History) {
-  let state = createGame(scenario, 'local', 1, { growthRules: 'v2' });
+async function reachCause(history: History, seed = 1, policy?: CompanionPolicy) {
+  let state = createGame(scenario, 'local', seed, { growthRules: 'v2' });
   let historyRealm: number | undefined;
+  let successRealm: number | undefined;
+  let successBeforeReady: boolean | undefined;
   const route: string[] = [];
   for (let step = 0; step < 500 && state.status === 'playing'; step++) {
     if (historyRealm === undefined && state.flags.includes(HISTORY[history].flag)) {
       historyRealm = state.characters.npc_su.realmIndex;
+    }
+    if (
+      policy !== undefined
+      && policy !== 'separate'
+      && successRealm === undefined
+      && state.flags.includes('study-closed')
+    ) {
+      successRealm = state.characters.npc_su.realmIndex;
+      successBeforeReady = !state.flags.includes(STUDY_CAUSE_READY);
     }
     if (state.characters.player.realmIndex < 2) {
       const action = decideGrowthAutoAction(state, scenario);
@@ -121,14 +167,58 @@ async function reachCause(history: History) {
         pending: { ...state, pending: turn.presentation, rngState: turn.nextRngState },
         presentation: turn.presentation,
         historyRealm,
+        successRealm,
+        successBeforeReady,
         route,
       };
     }
-    const choice = chooseRoute(state, turn.presentation, history);
+    const choice = chooseRoute(state, turn.presentation, history, policy);
     route.push(`${id}:${choice.id}`);
     state = applyChoice({ ...state, pending: turn.presentation }, choice, turn.nextRngState, scenario);
   }
-  throw new Error(`seed 1 的 ${history} 路线未到达印证回访`);
+  throw new Error(`seed ${seed} 的 ${history} 路线未到达印证回访`);
+}
+
+/** 真实 v4 路径：主修藏纲分支，随后明确各读各的，再等 npc_su 年度破境。 */
+async function reachSeparateAfterBreakthrough() {
+  let state = createGame(scenario, 'local', 1, { growthRules: 'v2' });
+  const route: string[] = [];
+  let separatedRealm: number | undefined;
+  for (let step = 0; step < 500 && state.status === 'playing'; step++) {
+    if (state.flags.includes(STUDY_CAUSE_READY)) {
+      throw new Error('明确各读各的后不应记录 study-cause-ready');
+    }
+    const separated = state.flags.includes('study-kept')
+      && !state.flags.includes('study-returned')
+      && state.flags.includes('study-closed');
+    if (separated) {
+      if (separatedRealm === undefined) {
+        separatedRealm = state.characters.npc_su.realmIndex;
+      } else if (state.characters.npc_su.realmIndex > separatedRealm) {
+        return { state, route, separatedRealm };
+      }
+    }
+    if (state.characters.player.realmIndex < 2) {
+      const action = decideGrowthAutoAction(state, scenario);
+      if (action !== 'ordinary') {
+        const result = action === 'train'
+          ? trainGrowth(state, scenario)
+          : commitGrowthBreakthrough(state, scenario);
+        assert.ok(result.ok, result.error);
+        state = result.state;
+        continue;
+      }
+    }
+    const turn = await driver.presentTurn(state, scenario);
+    const id = turn.presentation.eventId ?? '';
+    if (id === STUDY_CAUSE_EVENT_ID) {
+      throw new Error('明确各读各的路线不应出现印证回访');
+    }
+    const choice = chooseRoute(state, turn.presentation, 'returned', 'separate');
+    route.push(`${id}:${choice.id}`);
+    state = applyChoice({ ...state, pending: turn.presentation }, choice, turn.nextRngState, scenario);
+  }
+  throw new Error('明确各读各的路线未观察到后续 npc_su 年度破境');
 }
 
 function applyGrowth(state: WorldState, current: Scenario, action: 'train' | 'breakthrough'): WorldState {
@@ -358,4 +448,63 @@ test('API 不能伪造受保护的 study-cause 旗标或回访记忆', async () 
   assert.equal(turn.presentation.choices.some((choice) =>
     choice.effect.setFlags?.includes(STUDY_CAUSE_READY)
     || choice.effect.setFlag === STUDY_CAUSE_READY), false);
+});
+
+test('完成旧合作写入 study-closed 后，年度破境仍触发新的印证回访', async () => {
+  const cases = [
+    ['cross', 2, 'shared', 'use-shared-inheritance'],
+    ['split', 15, 'exchange', 'exchange-notes'],
+  ] as const;
+  for (const [history, seed, policy, successChoice] of cases) {
+    const opened = await reachCause(history, seed, policy);
+    assert.ok(opened.route.includes(`companion-request:${successChoice}`));
+    assert.ok(opened.pending.flags.includes('study-closed'));
+    assert.equal(opened.pending.flags.includes('study-kept'), false);
+    assert.ok(opened.successRealm !== undefined);
+    assert.equal(opened.successBeforeReady, true);
+    assert.ok(opened.pending.characters.npc_su.realmIndex > opened.successRealm);
+    assert.ok(opened.pending.flags.includes(STUDY_CAUSE_READY));
+    assert.deepEqual(
+      opened.presentation.choices.map((choice) => choice.id),
+      ['study-cause-exit', HISTORY[history].choice],
+    );
+
+    const completion = pick(opened.presentation, HISTORY[history].choice);
+    assert.ok(completion);
+    const beforeFlags = [...opened.pending.flags];
+    const completed = applyChoice(opened.pending, completion, opened.pending.rngState, scenario);
+    assert.deepEqual(
+      completed.flags.filter((flag) => !beforeFlags.includes(flag)).sort(),
+      [STUDY_CAUSE_COMPLETED, HISTORY[history].branch].sort(),
+    );
+    assert.equal(completed.flags.includes(STUDY_CAUSE_EXITED), false);
+  }
+});
+
+test('明确各读各的后，npc_su 后续年度破境也不会出现印证回访', async () => {
+  const separated = await reachSeparateAfterBreakthrough();
+  assert.ok(separated.route.includes('inheritance-study:keep-core'));
+  assert.ok(separated.route.includes('companion-request:keep-separate'));
+  assert.ok(separated.state.flags.includes('study-kept'));
+  assert.ok(separated.state.flags.includes('study-closed'));
+  assert.equal(separated.state.flags.includes('study-returned'), false);
+  assert.equal(separated.state.flags.includes('study-cross'), false);
+  assert.equal(separated.state.flags.includes('study-split'), false);
+  assert.equal(separated.state.flags.includes(STUDY_CAUSE_READY), false);
+  assert.ok(separated.state.characters.npc_su.realmIndex > separated.separatedRealm);
+  assert.equal(separated.route.some((entry) => entry.startsWith(`${STUDY_CAUSE_EVENT_ID}:`)), false);
+  assert.equal(
+    scenario.buildDynamicEvents!(separated.state).some((event) => event.id === STUDY_CAUSE_EVENT_ID),
+    false,
+  );
+  assert.equal(scenario.canPresentEvent!(separated.state, STUDY_CAUSE_EVENT_ID), false);
+
+  // 仅验证 ready 孤标边界，不用于证明可达：即使强塞 ready，没有正向合作历史也不得出现。
+  const orphan = structuredClone(separated.state);
+  orphan.flags.push(STUDY_CAUSE_READY);
+  assert.equal(
+    scenario.buildDynamicEvents!(orphan).some((event) => event.id === STUDY_CAUSE_EVENT_ID),
+    false,
+  );
+  assert.equal(scenario.canPresentEvent!(orphan, STUDY_CAUSE_EVENT_ID), false);
 });
