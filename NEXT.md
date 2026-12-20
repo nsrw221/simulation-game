@@ -1,4 +1,10 @@
 # simulation-game 开发续接
+## 2026-12-20-r15 C 阶段内部试玩首轮（room/xrcic，tzylxr）
+
+- integration/events-c 从 564850f 到 b1c6f1b。Pepper 完成 t3bmlz、ti9g0l，Cinnamon 完成 t5d5ov、tqzwp4、ttdar1，Mace 的 tf7px9、tshwy3、tlqpom、tzbpf6 均通过。合并树 2cf3c826 与预检一致。回滚可从 564850f 续接。
+- 组合、驱动、两个 trial 样例及测试见[架构](docs/ARCHITECTURE.md#c-阶段内部组装与裁决)与[内容规划](docs/CONTENT_PLAN.md)。公开交接正常可达性另由 tgrons、t525yx 补验。未发布。
+- npm test 412 通过，失败、跳过、取消、TODO 均 0。npm run build、git diff --check、node scripts/event-route-compare.mjs、node scripts/companion-replay.mjs --scenes、长文及三世界 247 次选择回归均退出 0。正式三世界 90 局 2258 回合与 564850f 对照逐字节相同，不据此推断内部样例降低了重复率。
+- Chromium 1280 和 390 宽生产构建均保留 8000 字正文与 2302 字结果。另在 Chromium 调用编译后的 GameSession 和都市样例，重建会话后待选及 RNG 一致。种子 1 共 27 回合、种子 3 共 26 回合，均只遇一次带队。种子 3 拒绝在先，回访后仍为骨干。未调用付费 API。
 
 ## 2026-12-20-r14 B1 返修终验通过（room/xrcic，tfa2fy）
 
