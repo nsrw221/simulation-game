@@ -1,5 +1,5 @@
 import type { ActionNarration, DriverOptions, ModeDriver } from './driver.js';
-import { isEventEligible, LocalDriver } from './local-driver.js';
+import { isEventEligible, LocalDriver, usesEventModules } from './local-driver.js';
 import { sanitizeEffect } from './rules.js';
 import { ACTION_TYPES, localActionNarration, parseLocalAction } from './free-action.js';
 import { attributeLabel, scenarioAttributes } from './attributes.js';
@@ -706,7 +706,18 @@ export class ApiDriver implements ModeDriver {
     return ids;
   }
 
+  // API 旧格式不能证明变体、隐藏选项与参与者来源。含模块的候选池由本地
+  // 完整裁决，避免原始定义被误认成已解析实例或由原创响应代写剧情效果。
+  private useLocalEventPool(state: WorldState, scenario: Scenario, options?: DriverOptions): boolean {
+    if (options?.signal?.aborted || this.config.signal?.aborted) {
+      throw new ApiRequestError('请求已取消', { kind: 'aborted' });
+    }
+    return !!state.pending || scenario.eventPool.some(usesEventModules) ||
+      !!scenario.buildDynamicEvents?.(state).some(usesEventModules);
+  }
+
   async presentTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {
+    if (this.useLocalEventPool(state, scenario, options)) return this.fallback.presentTurn(state, scenario, options);
     try {
       const scene = parseTurnPayload(await this.request(state, scenario, false, options?.signal));
       const event = matchingTurnEvent(scene, scenario);
@@ -747,7 +758,7 @@ export class ApiDriver implements ModeDriver {
   }
 
   async presentAutoTurn(state: WorldState, scenario: Scenario, options?: DriverOptions) {
-    if (state.pending) return this.fallback.presentAutoTurn(state, scenario, options);
+    if (this.useLocalEventPool(state, scenario, options)) return this.fallback.presentAutoTurn(state, scenario, options);
     try {
       const result = parseAutoPayload(await this.request(state, scenario, true, options?.signal));
       const match = matchingAutoEvent(result, scenario);

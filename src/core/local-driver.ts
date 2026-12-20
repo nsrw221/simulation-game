@@ -1,3 +1,5 @@
+import { EVENT_CONDITION_LIMITS } from './event-condition.js';
+import { resolveModularEvent } from './event-composition.js';
 import type { DriverOptions, ModeDriver } from './driver.js';
 import { localActionNarration, parseLocalAction } from './free-action.js';
 import { nextRandom, pickWeighted } from './rng.js';
@@ -14,15 +16,36 @@ const interlude: ScenarioEvent = {
   ],
 };
 
-export function isEventEligible(state: WorldState, scenario: Scenario, event: ScenarioEvent): boolean {
+export function usesEventModules(event: ScenarioEvent): boolean {
+  return event.condition !== undefined || event.slots !== undefined ||
+    event.cooldownTurns !== undefined || event.exitChoiceId !== undefined;
+}
+
+// 每次提交行动都会同时增加 turn 并写一条时间线。读档只保留最近 2000 条，
+// 冷却最多 100 回合。若记录缺失到不足以判断最近 N 回合，拒绝准入。
+function cooldownReady(state: WorldState, event: ScenarioEvent): boolean {
+  const n = event.cooldownTurns;
+  if (n === undefined || n === 0) return true;
+  if (!Number.isInteger(n) || n < 0 || n > EVENT_CONDITION_LIMITS.maxCooldownTurns) return false;
+  if (state.timeline.length < Math.min(state.turn, n)) return false;
+  return !state.timeline.slice(-n).some(entry => entry.eventId === event.id);
+}
+
+function eligibleInstance(state: WorldState, scenario: Scenario, event: ScenarioEvent): ScenarioEvent | null {
   const realm = state.characters[state.playerId].realmIndex;
-  return event.weight > 0 && Number.isFinite(event.weight) && event.choices.length > 0 &&
+  const eligible = event.weight > 0 && Number.isFinite(event.weight) && event.choices.length > 0 &&
     realm >= (event.minRealm ?? 0) &&
     (!event.requiredFlag || state.flags.includes(event.requiredFlag)) &&
     (!event.excludedFlag || !state.flags.includes(event.excludedFlag)) &&
     (!event.once || !state.timeline.some(entry => entry.eventId === event.id)) &&
-    checkRequirement(state, event.requirement).ok &&
+    cooldownReady(state, event) && checkRequirement(state, event.requirement).ok &&
     (scenario.canPresentEvent?.(state, event.id) ?? true);
+  if (!eligible) return null;
+  return usesEventModules(event) ? resolveModularEvent(event, state) : event;
+}
+
+export function isEventEligible(state: WorldState, scenario: Scenario, event: ScenarioEvent): boolean {
+  return eligibleInstance(state, scenario, event) !== null;
 }
 
 /**
@@ -52,13 +75,11 @@ export function dynamicEventWeight(state: WorldState, event: ScenarioEvent): num
 }
 
 function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
-  const eligible = scenario.eventPool
-    .filter(event => isEventEligible(state, scenario, event))
-    .map(event => ({ ...event, weight: dynamicEventWeight(state, event) }));
-  const dynamicEligible = (scenario.buildDynamicEvents?.(state) ?? [])
-    .filter(event => isEventEligible(state, scenario, event))
-    .map(event => ({ ...event, weight: dynamicEventWeight(state, event) }));
-  eligible.push(...dynamicEligible);
+  const eligible: ScenarioEvent[] = [];
+  for (const definition of [...scenario.eventPool, ...(scenario.buildDynamicEvents?.(state) ?? [])]) {
+    const event = eligibleInstance(state, scenario, definition);
+    if (event) eligible.push({ ...event, weight: dynamicEventWeight(state, event) });
+  }
   // 优先避开最近三年；小事件池逐步缩短冷却，绝不直接重放上一个事件。
   for (let depth = 3; depth > 0; depth--) {
     const recent = state.timeline.slice(-depth);

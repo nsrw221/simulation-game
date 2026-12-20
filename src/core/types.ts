@@ -214,7 +214,7 @@ export type EventPredicate =
   | { op: 'turnGte'; value: number }
   | { op: 'eventOccurred'; eventId: string };
 
-/** 情境插槽内的一个变体；条件在事件被抽中后匹配，不修改游戏状态。 */
+/** 情境插槽内的一个变体；条件在事件进入候选池前匹配，不修改游戏状态。 */
 export interface EventVariant {
   id: string;
   priority: number;
@@ -228,7 +228,7 @@ export interface EventVariant {
 
 /**
  * 情境插槽。exclusive 表示槽内最多选择一个匹配变体；
- * 不同插槽的匹配结果可以叠加。运行时组装尚未接入玩法。
+ * 不同插槽的匹配结果可以叠加。仅内部样例启用。
  */
 export interface EventSlot {
   id: string;
@@ -249,11 +249,11 @@ export interface ScenarioEvent {
   choices: Choice[];
   /** 额外隐藏触发条件（满足后才进入事件池）。 */
   requirement?: ChoiceRequirement;
-  /** 与 requirement 取逻辑与的递归条件；仅内部 schema 启用，尚未接入玩法。 */
+  /** 与 requirement 取逻辑与的递归条件；仅内部 schema 启用。 */
   condition?: EventPredicate;
-  /** 情境插槽；仅内部 schema 启用，尚未接入玩法。 */
+  /** 情境插槽；仅内部 schema 启用。 */
   slots?: EventSlot[];
-  /** 硬冷却只做内部 schema 静态字段；B1 尚未接入玩法计时。 */
+  /** 结算后须经过的其他回合数，0 仍受原软排重约束。 */
   cooldownTurns?: number;
   /** 不可被 hideChoiceIds 隐藏的基础退出选项；仅内部 schema 启用。 */
   exitChoiceId?: string;
