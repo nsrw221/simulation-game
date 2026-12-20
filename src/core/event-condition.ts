@@ -1,7 +1,7 @@
 import { isCharacterDead } from './rules.js';
 import { statCapacity } from './stat-capacity.js';
 import { checkRequirement } from './world-rules.js';
-import type { Character, EventPredicate, StatKey, WorldState } from './types.js';
+import type { Character, EventPredicate, Scenario, StatKey, WorldState } from './types.js';
 
 /** 内部事件条件/插槽的结构预算；属性门槛按世界卡 schema 或容量入口单独判断。 */
 export const EVENT_CONDITION_LIMITS = {
@@ -76,14 +76,19 @@ const unmatched: ConditionEvaluation = { status: 'unmatched' };
 interface EvaluationState {
   readonly state: Readonly<WorldState>;
   readonly budget: { nodes: number };
+  readonly scenario?: Scenario;
 }
 
 /**
  * 运行时属性门槛的世界合法上限：复用统一容量入口，以最高境界探针解析。
  * 普通世界/世界卡仍为 0–100；v4 修仙成长世界按容量表解析（最高 200）。
  */
-function worldStatThresholdLimit(state: Readonly<WorldState>, key: StatKey): number {
-  return statCapacity(state, MAX_REALM_STAT_PROBE, key);
+function worldStatThresholdLimit(
+  state: Readonly<WorldState>,
+  key: StatKey,
+  scenario?: Scenario,
+): number {
+  return statCapacity(state, MAX_REALM_STAT_PROBE, key, scenario);
 }
 
 /** 只读取状态；所有缺事实的叶都返回未匹配，绝不把缺失值当成 0/false 之外的有利事实。 */
@@ -162,7 +167,7 @@ function evaluateNode(
       case 'statLte': {
         if (!STAT_KEYS.includes(raw.stat as StatKey)) return invalid(`${path}.stat`, '未声明的条件属性');
         const stat = raw.stat as StatKey;
-        const thresholdLimit = worldStatThresholdLimit(evaluation.state, stat);
+        const thresholdLimit = worldStatThresholdLimit(evaluation.state, stat, evaluation.scenario);
         if (!isFiniteNumber(raw.value) || raw.value < 0 || raw.value > thresholdLimit) {
           return invalid(`${path}.value`, `条件属性阈值必须在 0–${thresholdLimit} 之间`);
         }
@@ -236,11 +241,13 @@ function evaluateNpcPresence(state: Readonly<WorldState>, npcId: string, present
 /**
  * 纯函数递归求值。行为不依赖 any 的短路来掩盖非法子树：所有子节点都会遍历。
  * 缺少 NPC、好感、属性、时间线等必要事实时返回未匹配；只有条件本身不合法时才返回 invalid。
+ * 可选 scenario 只用于把代码侧 statCapacity 钩子传给属性门槛校验；两参数调用保持旧规则。
  */
 export function evaluateCondition(
   predicate: EventPredicate,
   state: Readonly<WorldState>,
+  scenario?: Scenario,
 ): ConditionEvaluation {
   if (!isRecord(state)) return invalid('condition', '状态无效');
-  return evaluateNode(predicate, 'condition', 1, { state, budget: { nodes: 0 } }, new Set());
+  return evaluateNode(predicate, 'condition', 1, { state, budget: { nodes: 0 }, scenario }, new Set());
 }
