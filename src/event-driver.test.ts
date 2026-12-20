@@ -17,7 +17,7 @@ function fixture(cooldownTurns = 0) {
     id: 'review', priority: 0, exclusive: true,
     variants: [{
       id: 'mentor', priority: 1, condition: { op: 'npcPresent', npcId: 'npc-mentor' },
-      bodyAppend: '主管递来一个标满红圈的样稿。',
+      bodyAppend: '【姓名】递来一个标满红圈的样稿。',
       hideChoiceIds: ['stay'],
       extraChoices: [{
         id: 'revise', label: '逐项校对', outcomeText: '你核完了主管的批注。',
@@ -44,7 +44,7 @@ test('modular local and API turns freeze the same actions, including auto decisi
   assert.deepEqual(state, before);
   assert.deepEqual(await api.presentTurn(state, scenario), turn);
   assert.deepEqual(await api.presentAutoTurn(state, scenario), await local.presentAutoTurn(state, scenario));
-  assert.match(turn.presentation.narration, /红圈/);
+  assert.match(turn.presentation.narration, /周主管递来一个标满红圈的样稿/);
   assert.deepEqual(turn.presentation.choices.map(c => c.id), ['leave', 'ask', 'revise']);
   const storage = new InternalEventMemoryStorage();
   const pending = { ...state, pending: turn.presentation, rngState: turn.nextRngState };

@@ -1,6 +1,6 @@
 import { evaluateCondition } from './event-condition.js';
 import type {
-  Choice, EventSlot, EventVariant, ScenarioEvent, WorldState,
+  Choice, EventPredicate, EventSlot, EventVariant, ScenarioEvent, WorldState,
 } from './types.js';
 
 /** 情境事实只读值：由具体世界代码整理，通用组合函数不解释其含义。 */
@@ -145,18 +145,17 @@ function validateHideChoiceIds(event: ScenarioEvent, declared: Set<string>): voi
 function selectVariants(
   event: ScenarioEvent,
   state: Readonly<WorldState>,
-): SelectedVariant[] {
+): SelectedVariant[] | null {
   const selected: SelectedVariant[] = [];
   for (const orderedSlot of orderedSlots(event.slots ?? [])) {
     const variants = orderedVariants(orderedSlot.slot.variants);
     const matched: OrderedVariant[] = [];
     for (const entry of variants) {
       if (entry.variant.fallback === true) continue;
-      if (entry.variant.condition === undefined
-        || evaluateCondition(entry.variant.condition, state).status === 'matched') {
-        matched.push(entry);
-        if (orderedSlot.slot.exclusive) break;
-      }
+      const condition = entry.variant.condition;
+      const status = condition === undefined ? 'matched' : evaluateCondition(condition, state).status;
+      if (status === 'invalid') return null;
+      if (status === 'matched' && (!orderedSlot.slot.exclusive || matched.length === 0)) matched.push(entry);
     }
     const picked = matched.length > 0
       ? matched
@@ -172,18 +171,47 @@ function selectVariants(
   return selected;
 }
 
-function composeNarration(event: ScenarioEvent, selected: readonly SelectedVariant[]): string {
-  let base = event.narration;
-  for (const entry of selected) {
-    if (entry.variant.bodyOverride !== undefined) {
-      base = entry.variant.bodyOverride;
-      break;
-    }
+// 仅采纳命中分支中的正向人物证据，不从否定、未命中分支或效果目标猜姓名。
+function participants(condition: EventPredicate | undefined, state: Readonly<WorldState>): string[] {
+  if (!condition || evaluateCondition(condition, state).status !== 'matched') return [];
+  switch (condition.op) {
+    case 'all':
+    case 'any': return condition.nodes.flatMap(node => participants(node, state));
+    case 'npcPresent':
+    case 'npcAffinityGte':
+    case 'npcAffinityLte': return [condition.npcId];
+    default: return [];
   }
-  const appends = selected
-    .map((entry) => entry.variant.bodyAppend)
-    .filter((text): text is string => text !== undefined);
-  return [base, ...appends].join('\n');
+}
+
+function composeNarration(
+  event: ScenarioEvent, selected: readonly SelectedVariant[], state: Readonly<WorldState>, diagnostics: string[],
+): string | null {
+  const overrides = selected.filter(e => e.variant.bodyOverride !== undefined);
+  const winner = overrides[0]?.variant;
+  for (const entry of overrides.slice(1)) {
+    diagnostics.push(`slots[${entry.slotIndex}].variants[${entry.variantIndex}].bodyOverride 被更早命中的正文覆盖`);
+  }
+  const parts = [{ text: winner?.bodyOverride ?? event.narration, condition: winner?.condition }];
+  for (const { variant } of selected) {
+    if (variant.bodyAppend !== undefined) parts.push({ text: variant.bodyAppend, condition: variant.condition });
+  }
+  const lines: string[] = [];
+  for (const { text, condition } of parts) {
+    if (!text.includes('【姓名】')) {
+      lines.push(text);
+      continue;
+    }
+    const local = participants(condition, state);
+    const ids = new Set(local.length ? local : participants(event.condition, state));
+    const name = ids.size === 1 ? state.characters[[...ids][0]]?.name : undefined;
+    if (!name?.trim()) {
+      diagnostics.push('正文中的【姓名】缺少唯一可参与人物');
+      return null;
+    }
+    lines.push(text.replaceAll('【姓名】', () => name));
+  }
+  return lines.join('\n');
 }
 
 function compositionSources(
@@ -217,6 +245,18 @@ export function resolveModularEvent(
   event: ScenarioEvent,
   state: Readonly<WorldState>,
 ): ScenarioEvent | null {
+  return inspectModularEvent(event, state).event;
+}
+
+/** 作者预览可读取冲突位置。诊断只属于本次解析，不进入事件、存档或运行日志。 */
+export function inspectModularEvent(event: ScenarioEvent, state: Readonly<WorldState>) {
+  const diagnostics: string[] = [];
+  return { event: assembleEvent(event, state, diagnostics), diagnostics };
+}
+
+function assembleEvent(
+  event: ScenarioEvent, state: Readonly<WorldState>, diagnostics: string[],
+): ScenarioEvent | null {
   if (event.condition !== undefined
     && evaluateCondition(event.condition, state).status !== 'matched') {
     return null;
@@ -230,8 +270,9 @@ export function resolveModularEvent(
   if (event.exitChoiceId !== undefined && !exitChoice) return null;
 
   const selected = selectVariants(event, state);
-  const narration = composeNarration(event, selected);
-  if (narration.length > MAX_EVENT_NARRATION) return null;
+  if (!selected) return null;
+  const narration = composeNarration(event, selected, state, diagnostics);
+  if (narration === null || narration.length > MAX_EVENT_NARRATION) return null;
 
   const hidden = new Set<string>();
   for (const entry of selected) {

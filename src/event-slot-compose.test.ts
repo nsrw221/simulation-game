@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveModularEvent } from './core/event-composition.js';
+import { inspectModularEvent, resolveModularEvent } from './core/event-composition.js';
 import { createGame } from './core/engine.js';
 import { validateWorldCardV2 } from './core/world-schema.js';
 import { compileWorldModule } from './core/world-module.js';
@@ -339,4 +339,33 @@ test('[C1] resolves the approved internal urban slot fixture into final options'
   assert.equal('condition' in result, false);
   assert.equal('slots' in result, false);
   assert.ok(event.slots);
+});
+
+
+test('模板姓名仅取已匹配的参与者，按字面插入，缺失或歧义时排除事件', () => {
+  const state = testState();
+  const mentor = state.characters['npc-mentor'];
+  mentor.name = '周$&';
+  const event = makeEvent({ narration: '【姓名】与【姓名】的笔记' });
+  assert.equal(resolveModularEvent(event, state), null);
+  event.condition = { op: 'npcPresent', npcId: mentor.id };
+  assert.equal(resolveModularEvent(event, state)?.narration, '周$&与周$&的笔记');
+  state.characters.second = { ...mentor, id: 'second', name: '林' };
+  event.condition = { op: 'any', nodes: [event.condition, { op: 'npcPresent', npcId: 'second' }] };
+  assert.equal(resolveModularEvent(event, state), null);
+  state.characters.second.stats = { ...mentor.stats, health: 0 };
+  assert.equal(resolveModularEvent(event, state)?.narration, '周$&与周$&的笔记');
+  mentor.stats.health = 0;
+  assert.equal(resolveModularEvent(event, state), null);
+});
+
+test('作者可定位被忽略的正文覆盖，非法变体不得触发兜底', () => {
+  const event = makeEvent({ slots: [makeSlot('notes', 0, false, [
+    normal('a', 1, { bodyOverride: '甲' }), normal('b', 0, { bodyOverride: '乙' }),
+  ])] });
+  const result = inspectModularEvent(event, testState());
+  assert.equal(result.event?.narration, '甲');
+  assert.ok(result.diagnostics[0].includes('slots[0].variants[1].bodyOverride'));
+  event.slots![0].variants = [normal('bad', 1, { condition: { op: 'any', nodes: [] } }), fallback('other')];
+  assert.equal(resolveModularEvent(event, testState()), null);
 });
