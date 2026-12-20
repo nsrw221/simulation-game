@@ -33,9 +33,11 @@ const causeNpcMemories = [
 const has = (flag: string): EventPredicate => ({ op: 'hasFlag', flag });
 const lacks = (flag: string): EventPredicate => ({ op: 'notFlag', flag });
 const all = (...nodes: EventPredicate[]): EventPredicate => ({ op: 'all', nodes });
+const any = (...nodes: EventPredicate[]): EventPredicate => ({ op: 'any', nodes });
 
 function hasStudyHistory(flags: readonly string[]): boolean {
-  return historyFlags.some((flag) => flags.includes(flag)) && !flags.includes('study-closed');
+  // study-closed 也由成功合作写入，不能作为退出证据；各读各的没有这三个正向旗标。
+  return historyFlags.some((flag) => flags.includes(flag));
 }
 
 function partnerAvailable(state: WorldState): boolean {
@@ -48,7 +50,8 @@ function partnerAvailable(state: WorldState): boolean {
 }
 
 function causeAvailable(state: WorldState): boolean {
-  return partnerAvailable(state)
+  return hasStudyHistory(state.flags)
+    && partnerAvailable(state)
     && state.flags.includes(STUDY_CAUSE_READY)
     && !state.flags.includes(STUDY_CAUSE_COMPLETED)
     && !state.flags.includes(STUDY_CAUSE_EXITED);
@@ -151,6 +154,7 @@ function studyCauseEvent(): ScenarioEvent {
       has(STUDY_CAUSE_READY),
       lacks(STUDY_CAUSE_COMPLETED),
       lacks(STUDY_CAUSE_EXITED),
+      any(...historyFlags.map((flag) => has(flag))),
       { op: 'npcPresent', npcId: STUDY_PARTNER_ID },
     ),
     choices: [
