@@ -81,7 +81,7 @@ function projectAdjustmentEvent(): ScenarioEvent {
         id: 'backbone',
         priority: 0,
         condition: { op: 'stageLte', value: 1 },
-        bodyAppend: '作为普通骨干，你只能先认领个人工单。',
+        bodyAppend: '作为普通骨干，名单上的个人工单先分到你手上。',
         extraChoices: [ticketChoice],
       },
     ],
@@ -106,6 +106,34 @@ function projectAdjustmentEvent(): ScenarioEvent {
     ],
     slots: [invitationSlot, positionSlot],
     exitChoiceId: 'project-exit',
+  };
+}
+
+/** 加班夜的可选独立完成路径：不增加周主管好感，也能拿到成果与专业增长。 */
+function independentCompletionSlot(): EventSlot {
+  return {
+    id: 'independent-completion',
+    priority: 0,
+    exclusive: true,
+    variants: [
+      {
+        id: 'solo-completion',
+        priority: 0,
+        condition: { op: 'notFlag', flag: 'proven-skill' },
+        extraChoices: [
+          {
+            id: 'solo',
+            label: '独立完成方案',
+            outcomeText: '你戴上耳机，按自己的清单逐页改完，天亮前把方案交了上去。',
+            effect: {
+              stats: { health: -4, comprehension: 5, mindset: -1 },
+              setFlags: ['proven-skill'],
+              addMemory: '独自赶完加班夜的方案，没有请周主管把关。',
+            },
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -157,6 +185,8 @@ trialWorld.name = '都市浮沉·项目调整样例';
 trialWorld.eventPool.push(projectAdjustmentEvent());
 const leadEvent = requireEvent(trialWorld, 'urban-lead');
 leadEvent.slots = [...(leadEvent.slots ?? []), projectLeadSlot()];
+const overtimeEvent = requireEvent(trialWorld, 'urban-overtime');
+overtimeEvent.slots = [...(overtimeEvent.slots ?? []), independentCompletionSlot()];
 
 export const urbanProjectTrialWorld: WorldModule = trialWorld;
 

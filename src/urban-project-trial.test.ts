@@ -158,6 +158,15 @@ test('都市项目样例只在内部开关下编译，且不进入注册表或�
       ['backbone', { op: 'stageLte', value: 1 }],
     ],
   );
+  assert.doesNotMatch(position.variants[1].bodyAppend ?? '', /只能/);
+
+  const overtime = scenario.eventPool.find((event) => event.id === 'urban-overtime');
+  assert.ok(overtime);
+  assert.deepEqual(overtime.choices.map((choice) => choice.id), ['stay', 'leave', 'ask']);
+  const independent = overtime.slots?.find((slot) => slot.id === 'independent-completion');
+  assert.ok(independent);
+  assert.deepEqual(independent.variants[0].condition, { op: 'notFlag', flag: 'proven-skill' });
+  assert.deepEqual(independent.variants[0].extraChoices?.map((choice) => choice.id), ['solo']);
 
   const lead = scenario.eventPool.find((event) => event.id === 'urban-lead');
   assert.ok(lead);
@@ -232,6 +241,7 @@ test('项目调整的退出、担责与职位选项各有真实成本且不会�
     opened.presentation.choices.map((choice) => choice.id),
     ['project-exit', 'lead-callback', 'project-ticket'],
   );
+  assert.doesNotMatch(opened.presentation.narration, /只能/);
   const player = opened.state.characters.player;
   const beforeStats = { ...player.stats };
   const beforeRealm = player.realmIndex;
@@ -284,6 +294,82 @@ test('项目调整的退出、担责与职位选项各有真实成本且不会�
   assert.ok(original.state.flags.includes('lead'));
 });
 
+test('种子 1 独立完成方案可在好感 55 走公开交接，并与好感 58 邀请分流', async () => {
+  const overtime = await pendingAt(createGame(scenario, 'local', 1), 'urban-overtime');
+  assert.equal(overtime.state.characters['npc-mentor']?.affinity, 55);
+  assert.deepEqual(
+    overtime.presentation.choices.map((choice) => choice.id),
+    ['stay', 'leave', 'ask', 'solo'],
+  );
+  const stayChoice = overtime.presentation.choices.find((choice) => choice.id === 'stay');
+  assert.ok(stayChoice);
+  assert.ok(stayChoice.effect.npcEffects?.some(
+    (effect) => effect.npcId === 'npc-mentor' && effect.affinity === 3,
+  ));
+  const soloChoice = overtime.presentation.choices.find((choice) => choice.id === 'solo');
+  assert.ok(soloChoice);
+  assert.equal(soloChoice.effect.npcEffects, undefined);
+
+  const overtimeBefore = { ...overtime.state.characters.player.stats };
+  const completed = settlePending(overtime.state, 'solo');
+  assert.equal(completed.state.characters['npc-mentor']?.affinity, 55);
+  assert.equal(completed.state.characters.player.stats.health, overtimeBefore.health - 4);
+  assert.equal(completed.state.characters.player.stats.comprehension, overtimeBefore.comprehension + 5);
+  assert.equal(completed.state.characters.player.stats.mindset, overtimeBefore.mindset - 1);
+  assert.ok(completed.state.flags.includes('proven-skill'));
+
+  const publicProject = await pendingAt(completed.state, URBAN_PROJECT_ADJUSTMENT_ID, {
+    'urban-overtime': 'leave',
+  });
+  assert.equal(publicProject.state.characters['npc-mentor']?.affinity, 55);
+  assert.deepEqual(
+    publicProject.presentation.choices.map((choice) => choice.id),
+    ['project-exit', 'public-handover', 'project-ticket'],
+  );
+  assert.match(publicProject.presentation.narration, /没有内部邀请/);
+  assert.doesNotMatch(publicProject.presentation.narration, /周主管请你先带一轮客户回访/);
+  assert.doesNotMatch(publicProject.presentation.narration, /只能/);
+
+  const publicBefore = { ...publicProject.state.characters.player.stats };
+  const publicHandover = settlePending(publicProject.state, 'public-handover');
+  assert.equal(publicHandover.state.characters.player.stats.health, publicBefore.health - 3);
+  assert.equal(publicHandover.state.characters.player.stats.spirit, publicBefore.spirit + 1);
+  assert.ok(publicHandover.state.flags.includes('callback-owner'));
+  assert.ok(publicHandover.state.flags.includes('public-handover'));
+  assert.equal(publicHandover.state.flags.includes('lead'), false);
+  assert.equal(publicHandover.state.flags.includes('project-lead'), false);
+
+  const publicLead = await pendingAt(publicHandover.state, 'urban-lead', {
+    'urban-overtime': 'leave',
+  });
+  assert.deepEqual(
+    publicLead.presentation.choices.map((choice) => choice.id),
+    ['take', 'decline', URBAN_PROJECT_LEAD_CHOICE_ID],
+  );
+  const publicLed = settlePending(publicLead.state, URBAN_PROJECT_LEAD_CHOICE_ID);
+  assert.ok(publicLed.state.flags.includes('public-handover'));
+  assert.ok(publicLed.state.flags.includes('project-lead'));
+
+  const invitedOvertime = await pendingAt(createGame(scenario, 'local', 1), 'urban-overtime');
+  const stayed = settlePending(invitedOvertime.state, 'stay');
+  assert.equal(stayed.state.characters['npc-mentor']?.affinity, 58);
+  const invitedProject = await pendingAt(stayed.state, URBAN_PROJECT_ADJUSTMENT_ID);
+  assert.equal(invitedProject.state.characters['npc-mentor']?.affinity, 58);
+  assert.deepEqual(
+    invitedProject.presentation.choices.map((choice) => choice.id),
+    ['project-exit', 'lead-callback', 'project-ticket'],
+  );
+  assert.match(invitedProject.presentation.narration, /周主管请你先带一轮客户回访/);
+  assert.doesNotMatch(invitedProject.presentation.narration, /没有内部邀请/);
+  assert.doesNotMatch(invitedProject.presentation.narration, /只能/);
+  const invitedBefore = { ...invitedProject.state.characters.player.stats };
+  const invited = settlePending(invitedProject.state, 'lead-callback');
+  assert.equal(invited.state.characters.player.stats.health, invitedBefore.health - 4);
+  assert.equal(invited.state.characters.player.stats.spirit, invitedBefore.spirit + 2);
+  assert.ok(invited.state.flags.includes('callback-owner'));
+  assert.equal(invited.state.flags.includes('public-handover'), false);
+});
+
 test('种子 1 的责任路线可达项目带队，拒绝合伙不会强制结局', async () => {
   const led = await advance(
     createGame(scenario, 'local', 1),
@@ -305,6 +391,7 @@ test('种子 1 的责任路线可达项目带队，拒绝合伙不会强制结�
   }
   assert.equal(led.state.flags.includes('project-ticket'), false);
   assert.equal(led.state.flags.includes('project-scheduler'), false);
+  assert.equal(led.state.flags.includes('public-handover'), false);
 
   const partner = await advance(led.state, {}, {
     after: (entry) => entry === 'urban-partner:stay',
@@ -323,7 +410,7 @@ test('种子 1 的责任路线可达项目带队，拒绝合伙不会强制结�
   });
 });
 
-test('种子 3 的主管职位路线只能接排期责任，不会因项目事件再晋级', async () => {
+test('种子 3 的主管职位槽提供排期责任，不会因项目事件再晋级', async () => {
   const opened = await pendingAt(createGame(scenario, 'local', 3), URBAN_PROJECT_ADJUSTMENT_ID);
   assert.deepEqual(opened.route, [
     'urban-dinner:join',
