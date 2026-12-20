@@ -3,7 +3,7 @@ import { clearApiHealthScope } from './api-driver.js';
 import {
   applyAutoTurn, applyChoice, applyFreeActionResult, attemptBreakthrough, commitGrowthBreakthrough,
   consolidateGrowth, createGame, decideGrowthAutoAction, deleteGame, loadGameResult,
-  previewGrowthBreakthrough, saveGame, trainGrowth,
+  previewGrowthBreakthrough, saveGame, trainGrowth, type CreateGameOptions,
 } from './engine.js';
 import {
   isGrowthRulesState, isGrowthTrainingCommandText,
@@ -253,7 +253,7 @@ export class GameSession {
     mode: GameMode,
     autoPlay = false,
     prepare?: (state: WorldState) => WorldState,
-    options?: { growthRules?: WorldState['growthRules'] },
+    options?: CreateGameOptions,
   ): Promise<SessionResult> {
     if (this.loadStatus === 'corrupted' || this.loadStatus === 'unsupported') {
       return {

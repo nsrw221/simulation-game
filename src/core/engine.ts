@@ -32,6 +32,8 @@ export { deleteGame, loadGame, loadGameResult, saveGame, type KeyValueStorage } 
 export interface CreateGameOptions {
   /** 只有显式请求且场景提供代码侧新规则初始状态时才启用；旧局与默认入口保持 v2。 */
   growthRules?: WorldState['growthRules'];
+  /** 仅新开内置都市局时显式启用都市项目调整样例；不写入世界卡或存档协议。 */
+  urbanProjectLive?: boolean;
 }
 
 export function createGame(
@@ -45,7 +47,10 @@ export function createGame(
     && !scenario.worldCard
     ? scenario.createGrowthInitialState(mode, seed)
     : undefined;
-  const state = growthState ?? scenario.createInitialState(mode, seed);
+  const initialState = growthState ?? scenario.createInitialState(mode, seed);
+  const state = options?.urbanProjectLive === true && scenario.enableUrbanProjectLive
+    ? scenario.enableUrbanProjectLive(initialState)
+    : initialState;
   return {
     ...state,
     runId: state.runId ?? createRandomId('run'),

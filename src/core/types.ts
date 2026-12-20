@@ -362,6 +362,12 @@ export interface Scenario {
    * 仅无自定义 worldSnapshot 的内置修仙局提供；需显式 options.growthRules 才启用。
    */
   createGrowthInitialState?(mode: GameMode, seed: number): WorldState;
+  /**
+   * 代码侧新局样例开关（不进入世界卡、世界快照或存档结构）。
+   * 仅新开内置都市局且调用方显式传 createGame options.urbanProjectLive 时启用；
+   * 返回的新状态只通过既有 flags 数组携带启用标记。
+   */
+  enableUrbanProjectLive?(state: WorldState): WorldState;
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
   evolveYear?(state: WorldState, effect: ChoiceEffect, scenario?: Scenario): string[];

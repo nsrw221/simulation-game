@@ -18,7 +18,7 @@ const invitedToCallback: EventPredicate = {
 };
 
 /** 只使用已通过项目交接证明在册的产品项目成员；未内推者不会拿到 joined-product。 */
-function projectAdjustmentEvent(): ScenarioEvent {
+export function projectAdjustmentEvent(): ScenarioEvent {
   const callbackChoice: Choice = {
     id: 'lead-callback',
     label: '承担第一轮回访',
@@ -110,7 +110,7 @@ function projectAdjustmentEvent(): ScenarioEvent {
 }
 
 /** 加班夜的可选独立完成路径：不增加周主管好感，也能拿到成果与专业增长。 */
-function independentCompletionSlot(): EventSlot {
+export function independentCompletionSlot(): EventSlot {
   return {
     id: 'independent-completion',
     priority: 0,
@@ -138,7 +138,7 @@ function independentCompletionSlot(): EventSlot {
 }
 
 /** 回访完成后，既有带队机会增加一条项目路线；原带队与退出路线仍保留。 */
-function projectLeadSlot(): EventSlot {
+export function projectLeadSlot(): EventSlot {
   return {
     id: 'project-lead-route',
     priority: 0,
