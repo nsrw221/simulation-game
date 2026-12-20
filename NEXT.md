@@ -1,4 +1,13 @@
 # simulation-game 开发续接
+## 2026-12-20-r20 v0.9.0 后增补整合与暂停开发（room/xrcic）
+
+- 制作人指示暂停开发推进、完成收尾。当前总指挥 Mace（KimiCode K2.8，Codex 限额期间按顺位值守；Codex 恢复后须先核对归属再增量交接）。任务列表全部完结，无在途功能。
+- 在 v0.9.0（远端 main `7189b69`）之后，integration/companion-scenes 已合入两项经独审的本地增补（未推送、未发布、未升版本号）：
+  1. `593a121`（terdpv）：新增代码侧 `urbanProjectLive` 开关，仅新开内置都市局经 UI 复选框启用都市项目调整（solo 独立完成 / 公开交接 55 / 邀请 58 / 职位分工 / 退出保职级）。`urbanWorld`、注册表形状、世界卡 schema 2、存档协议与旧局 RNG 轨迹不变（三世界哈希 `310df624…`/`4f3dad59…`/`34c11d98…` 与基线一致）；旧客户端读新档忽略标记走旧池（软降级）。R1/R2 已闭环。
+  2. `918867a`（tj44mn）：`evaluateCondition` 增加可选第三参 `scenario?: Scenario` 透传统一容量入口，两参数调用与内置行为不变。R4 已闭环。
+- 合并后验证：`npm test` 430 项通过（0 失败/跳过/TODO）、`npm run build` 通过、`git diff --check` 通过；DSH 双端 Chromium（1280×850 / 390×844）冒烟零控制台错误。真实付费 API、真机触控与「季」档下线未验证/未实施，日级时钟 v3 继续冻结。
+- 新窗口下一步：先核实 Codex 恢复与指挥权，决定是否将 `ad53ee7` 作为下一 MINOR 发布；未批准前不推送、不发布。E 持久队列、外部协议升级、重大平衡调整仍须单独报批。
+
 ## 2026-12-20-r19 v0.9.0 收尾与新窗口入口（room/xrcic）
 
 - 本轮止于 D1。以远端 main 和附注标签 v0.9.0 核对发布提交，源代码来自 225913f。见[发布核验](docs/reviews/2026-12-20-release-0.9.0.md)、[事件架构](docs/ARCHITECTURE.md#c-阶段内部组装与裁决)及[内部试玩](docs/CONTENT_PLAN.md)。旧轮次的“未发布”和“待复审”仅描述当时进度。
