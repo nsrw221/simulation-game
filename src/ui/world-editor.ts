@@ -12,7 +12,11 @@ import {
   saveCustomWorldList,
   type CustomWorldLoadResult,
 } from '../core/world-store.js';
-import { BUILTIN_WORLDS, getBuiltinWorld } from '../scenarios/registry.js';
+import {
+  BUILTIN_WORLDS,
+  getBuiltinWorld,
+  withBuiltinScenarioExtensions,
+} from '../scenarios/registry.js';
 
 /** 自定义世界库视图；底层写入统一走版本信封与错误结果。 */
 export function loadCustomWorlds(): WorldModule[] {
@@ -27,17 +31,19 @@ export function saveCustomWorlds(worlds: WorldModule[]) {
 export function resolveScenario(worldId: string, snapshot?: WorldSnapshot) {
   if (snapshot) {
     try {
-      if (snapshot.source === 'card' && snapshot.module) return compileWorldModule(snapshot.module);
+      if (snapshot.source === 'card' && snapshot.module) {
+        return withBuiltinScenarioExtensions(compileWorldModule(snapshot.module));
+      }
       if (snapshot.source === 'builtin') {
         const builtin = getBuiltinWorld(snapshot.scenarioId);
-        if (builtin) return restoreBuiltinScenario(builtin.scenario, snapshot);
+        if (builtin) return withBuiltinScenarioExtensions(restoreBuiltinScenario(builtin.scenario, snapshot));
       }
     } catch {
       // 快照编译异常时保留启动降级；存档解码出的损坏快照会在读取阶段被拒绝。
     }
   }
   const builtin = getBuiltinWorld(worldId);
-  if (builtin) return builtin.scenario;
+  if (builtin) return withBuiltinScenarioExtensions(builtin.scenario);
   const custom = loadCustomWorldList(localStorage).worlds.find((world) => world.id === worldId);
   if (custom) {
     try { return compileWorldModule(custom); } catch { /* 损坏卡不阻断内置世界 */ }
