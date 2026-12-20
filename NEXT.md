@@ -1,9 +1,18 @@
 # simulation-game 开发续接
+
+## 2026-12-20-r17 同道破境回访首轮验收（room/xrcic，to8a3o）
+
+- Cinnamon 在独立 integration/events-d 从 e91c01e 快进至 7a28114。Pepper 的 ti5ybf 由 Mace 在 twmd43 独审通过。仅新增 src/scenarios/study-cause-trial.ts 和 src/study-cause-trial.test.ts。内部样例未注册或发布，回退点 e91c01e。
+- 从 v4 开局正常专修至筑基，沿测试中的互校、分篇、交还总纲三条路线，在印证回访处保存、读取并比较冻结内容与随机状态。种子 1 在 turn 62 苏晚晴境界从 1 升至 2 后遇到回访，看海均选择退出。种子 2 在 turn 122 从 2 升至 3 后遇到回访，看海分别完成对应行动。六次均用同一选项对照手动结算，人物和旗标相同。两种结算策略的随机消耗分开计算。另验证每个待选行动结算后再次存读均不重复回访。
+- npm test 418 通过，失败、跳过、取消、TODO 均 0。npm run build、git diff --check、node scripts/event-route-compare.mjs、临时模拟脚本均退出 0。正式三世界 90 局 2258 回合输出与 564850f 一致。未测付费 API。待 ts8ynh 与 tq4u4g 处理旧合作完成被误判为退出的问题，首轮结果不覆盖该修正。
+- 后续仅用已有结构化行动证据和剧情旗标推进因果，不从叙事猜测事实。精确到期队列、外部卡扩展和存档变更仍待单独批准。
+
 ## 2026-12-20-r16 都市公开交接集成验收（room/xrcic，t81udi）
 
 - Cinnamon 从 integration/events-c 的 1c838d6 合入 Pepper 的 ee36c1b（tgrons，Mace 已在 t525yx 独审），代码 705f1ed，树 4a6b6deb 与预检一致。仅更新 src/scenarios/urban-project-trial.ts 和 src/urban-project-trial.test.ts。未发布，回退点 1c838d6。
 - Chromium 调用内部 GameSession，种子 1 首次加班选 solo 保持主管好感 55，公开接手健康 −3、人脉 +1 并保留 public-handover。选 stay 则好感 58，邀请担责健康 −4、人脉 +2。选项互斥，均可凭责任走项目带队，均运行 27 回合。首次脚本重复选已不可用的 solo 被正确拒绝，改为只在取得成果前选择后通过。种子 3 先拒绝带队，26 回合只触发一次。待选重建会话后内容与随机状态一致。
 - npm test 413 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node scripts/event-route-compare.mjs、node scripts/companion-replay.mjs --scenes 退出 0。正式三世界 90 局 2258 回合与 564850f 一致，15 情境轨迹未变。未测付费 API。D 首项优先复用 NPC 年度结算与既有选择标记，E 继续冻结。
+
 ## 2026-12-20-r15 C 阶段内部试玩首轮（room/xrcic，tzylxr）
 
 - integration/events-c 从 564850f 到 b1c6f1b。Pepper 完成 t3bmlz、ti9g0l，Cinnamon 完成 t5d5ov、tqzwp4、ttdar1，Mace 的 tf7px9、tshwy3、tlqpom、tzbpf6 均通过。合并树 2cf3c826 与预检一致。回滚可从 564850f 续接。
