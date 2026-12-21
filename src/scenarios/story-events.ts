@@ -1,5 +1,5 @@
 import type { EventPredicate, Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
-import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, fantasyWave5, urbanStories, urbanWave2, urbanWave3, urbanWave4, urbanWave5, type StoryBlock, type StorySpec2, type StorySpec5 } from './story-text.js';
+import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, fantasyWave5, fantasyWave6, urbanStories, urbanWave2, urbanWave3, urbanWave4, urbanWave5, urbanWave6, type StoryBlock, type StorySpec2, type StorySpec5 } from './story-text.js';
 
 /** 代码侧新局涌现事件标记；不进入世界卡、世界快照或任何卡 JSON。 */
 export const STORY_EVENTS_FLAG = 'story-events-live';
@@ -59,6 +59,14 @@ const FANTASY_GAIN_STATS_W5: readonly StatKey[] = [
   'spirit', 'comprehension', 'spirit', 'comprehension',
 ];
 
+// 西幻六波 A 行动获益：8 组战技、8 组洞察，按数组顺序对应。
+const FANTASY_GAIN_STATS_W6: readonly StatKey[] = [
+  'comprehension', 'spirit', 'spirit', 'spirit',
+  'spirit', 'comprehension', 'comprehension', 'comprehension',
+  'comprehension', 'comprehension', 'spirit', 'spirit',
+  'spirit', 'spirit', 'comprehension', 'spirit',
+];
+
 interface StoryWorldSpec {
   scenarioId: string;
   idPrefix: string;
@@ -67,11 +75,13 @@ interface StoryWorldSpec {
   wave3: readonly StorySpec2[];
   wave4: readonly StorySpec2[];
   wave5: readonly StorySpec5[];
+  wave6: readonly StorySpec5[];
   gainStat(index: number): StatKey;
   gainStat2(index: number): StatKey;
   gainStat3(index: number): StatKey;
   gainStat4(index: number): StatKey;
   gainStat5(index: number): StatKey;
+  gainStat6(index: number): StatKey;
 }
 
 const URBAN_SPEC: StoryWorldSpec = {
@@ -82,11 +92,13 @@ const URBAN_SPEC: StoryWorldSpec = {
   wave3: urbanWave3,
   wave4: urbanWave4,
   wave5: urbanWave5,
+  wave6: urbanWave6,
   gainStat: () => 'comprehension',
   gainStat2: () => 'comprehension',
   gainStat3: () => 'comprehension',
   gainStat4: () => 'comprehension',
   gainStat5: () => 'comprehension',
+  gainStat6: () => 'comprehension',
 };
 
 const FANTASY_SPEC: StoryWorldSpec = {
@@ -97,11 +109,13 @@ const FANTASY_SPEC: StoryWorldSpec = {
   wave3: fantasyWave3,
   wave4: fantasyWave4,
   wave5: fantasyWave5,
+  wave6: fantasyWave6,
   gainStat: (index) => FANTASY_GAIN_STATS[index],
   gainStat2: (index) => FANTASY_GAIN_STATS_W2[index],
   gainStat3: (index) => FANTASY_GAIN_STATS_W3[index],
   gainStat4: (index) => FANTASY_GAIN_STATS_W4[index],
   gainStat5: (index) => FANTASY_GAIN_STATS_W5[index],
+  gainStat6: (index) => FANTASY_GAIN_STATS_W6[index],
 };
 
 const SPECS: readonly StoryWorldSpec[] = [URBAN_SPEC, FANTASY_SPEC];
@@ -147,6 +161,9 @@ function storyPair(
 function storyPair5(idPrefix: string, idNum: number, entry: StorySpec5, gain: StatKey): [ScenarioEvent, ScenarioEvent] {
   const id = `${idPrefix}-${String(idNum).padStart(2, '0')}`;
   const [main, ret] = storyPair(id, entry.block, gain, entry.minRealm !== undefined ? { minRealm: entry.minRealm } : undefined);
+  if (entry.minTurn !== undefined) {
+    main.condition = { op: 'turnGte', value: entry.minTurn };
+  }
   if (entry.afterAny && entry.afterAny.length > 0) {
     const flagFor = (n: number) => storyAcceptedFlag(`${idPrefix}-${String(n).padStart(2, '0')}`);
     main.condition = { op: 'any', nodes: entry.afterAny.map((n): EventPredicate => ({ op: 'hasFlag', flag: flagFor(n) })) };
@@ -190,6 +207,10 @@ export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
   const wave5Offset = spec.stories.length + spec.wave2.length + spec.wave3.length + spec.wave4.length;
   spec.wave5.forEach((entry, index) => {
     events.push(...storyPair5(spec.idPrefix, wave5Offset + index + 1, entry, spec.gainStat5(index)));
+  });
+  const wave6Offset = wave5Offset + spec.wave5.length;
+  spec.wave6.forEach((entry, index) => {
+    events.push(...storyPair5(spec.idPrefix, wave6Offset + index + 1, entry, spec.gainStat6(index)));
   });
   return events;
 }

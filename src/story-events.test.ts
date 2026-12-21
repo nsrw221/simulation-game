@@ -15,7 +15,7 @@ import {
   storyEventsFor,
   withStoryEvents,
 } from './scenarios/story-events.js';
-import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, fantasyWave5, urbanStories, urbanWave2, urbanWave3, urbanWave4, urbanWave5 } from './scenarios/story-text.js';
+import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, fantasyWave5, fantasyWave6, urbanStories, urbanWave2, urbanWave3, urbanWave4, urbanWave5, urbanWave6 } from './scenarios/story-text.js';
 import { resolveModularEvent } from './core/event-composition.js';
 
 const driver = new LocalDriver();
@@ -36,13 +36,13 @@ function storyPool(state: WorldState, scenario: Scenario) {
   return (scenario.buildDynamicEvents?.(state) ?? []).filter((event) => event.id.startsWith('story-'));
 }
 
-test('涌现事件构建：都市/西幻各 124 主 124 回访，ID 与效果符合机制约定', () => {
-  const urbanEvents = storyEventsFor({ scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories, wave2: urbanWave2, wave3: urbanWave3, wave4: urbanWave4, wave5: urbanWave5, gainStat: () => 'comprehension', gainStat2: () => 'comprehension', gainStat3: () => 'comprehension', gainStat4: () => 'comprehension', gainStat5: () => 'comprehension' });
-  assert.equal(urbanEvents.length, 248);
+test('涌现事件构建：都市/西幻各 140 主 140 回访，ID 与效果符合机制约定', () => {
+  const urbanEvents = storyEventsFor({ scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories, wave2: urbanWave2, wave3: urbanWave3, wave4: urbanWave4, wave5: urbanWave5, wave6: urbanWave6, gainStat: () => 'comprehension', gainStat2: () => 'comprehension', gainStat3: () => 'comprehension', gainStat4: () => 'comprehension', gainStat5: () => 'comprehension', gainStat6: () => 'comprehension' });
+  assert.equal(urbanEvents.length, 280);
   const main = urbanEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
   const returns = urbanEvents.filter((event) => event.id.endsWith(STORY_RETURN_SUFFIX));
-  assert.equal(main.length, 124);
-  assert.equal(returns.length, 124);
+  assert.equal(main.length, 140);
+  assert.equal(returns.length, 140);
   assert.equal(main[0].id, 'story-urban-01');
   assert.equal(main[16].id, 'story-urban-17');
   assert.equal(main[31].id, 'story-urban-32');
@@ -50,9 +50,11 @@ test('涌现事件构建：都市/西幻各 124 主 124 回访，ID 与效果符
   assert.equal(main[64].id, 'story-urban-65');
   assert.equal(main[99].id, 'story-urban-100');
   assert.equal(main[123].id, 'story-urban-124');
+  assert.equal(main[139].id, 'story-urban-140');
   assert.equal(returns[0].id, 'story-urban-01-return');
   assert.equal(returns[99].id, 'story-urban-100-return');
   assert.equal(returns[123].id, 'story-urban-124-return');
+  assert.equal(returns[139].id, 'story-urban-140-return');
   for (const event of urbanEvents) {
     assert.equal(event.once, true);
     assert.ok(event.choices.length >= 2);
@@ -107,9 +109,10 @@ test('涌现事件构建：西幻 A 行动按组映射战技或洞察', () => {
   const w3 = ['comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit'] as const;
   const w4 = ['comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension'] as const;
   const w5 = ['spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension'] as const;
-  const fantasyEvents = storyEventsFor({ scenarioId: 'fantasy-adventure', idPrefix: 'story-fantasy', stories: fantasyStories, wave2: fantasyWave2, wave3: fantasyWave3, wave4: fantasyWave4, wave5: fantasyWave5, gainStat: (i) => w1[i], gainStat2: (i) => w2[i], gainStat3: (i) => w3[i], gainStat4: (i) => w4[i], gainStat5: (i) => w5[i] });
+  const w6 = ['comprehension', 'spirit', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'spirit', 'spirit', 'comprehension', 'spirit'] as const;
+  const fantasyEvents = storyEventsFor({ scenarioId: 'fantasy-adventure', idPrefix: 'story-fantasy', stories: fantasyStories, wave2: fantasyWave2, wave3: fantasyWave3, wave4: fantasyWave4, wave5: fantasyWave5, wave6: fantasyWave6, gainStat: (i) => w1[i], gainStat2: (i) => w2[i], gainStat3: (i) => w3[i], gainStat4: (i) => w4[i], gainStat5: (i) => w5[i], gainStat6: (i) => w6[i] });
   const main = fantasyEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
-  assert.equal(main.length, 124);
+  assert.equal(main.length, 140);
   assert.deepEqual(main[0].choices[0].effect.stats, { health: -2, spirit: 1 });
   assert.deepEqual(main[1].choices[0].effect.stats, { health: -2, comprehension: 1 });
   assert.deepEqual(main[5].choices[0].effect.stats, { health: -2, spirit: 1 });
@@ -164,7 +167,7 @@ test('未显式开启时新局与旧局都没有涌现事件', async () => {
 test('开启后涌现事件可抽取，A 行动结算数值并立标记', async () => {
   const state = createGame(urban, 'local', 11, { growthRules: 'v2', storyEvents: true });
   assert.ok(state.flags.includes(STORY_EVENTS_FLAG));
-  assert.equal(storyPool(state, urban).length, 248);
+  assert.equal(storyPool(state, urban).length, 280);
   const before = state.characters[state.playerId].stats;
   const main = storyPool(state, urban).find((event) => event.id === 'story-urban-01');
   assert.ok(main);
@@ -232,7 +235,7 @@ test('涌现待选经普通存储存读一致，读档场景恢复涌现钩子',
   assert.deepEqual(loaded.value, pendingState);
   const restored = withBuiltinScenarioExtensions(compileWorldModule(urbanWorld));
   const pool = storyPool(loaded.value!, restored);
-  assert.equal(pool.length, 248);
+  assert.equal(pool.length, 280);
 });
 
 test('API 原创效果不得伪造涌现标记', () => {
@@ -315,4 +318,21 @@ test('五波随机组合链：任一前置解锁且情境补文随前置变化',
   assert.equal(isEventEligible(fAccepted, fantasy, fChain), true);
   const fResolved = resolveModularEvent(fChain, fAccepted, fantasy);
   assert.ok(fResolved?.narration.includes('止血粉'));
+});
+
+test('六波时间解锁：turnGte 事件按回合准入且不依赖职级', () => {
+  const state = createGame(urban, 'local', 3, { growthRules: 'v2', storyEvents: true });
+  const timed = storyPool(state, urban).find((event) => event.id === 'story-urban-137');
+  assert.ok(timed);
+  assert.deepEqual(timed.condition, { op: 'turnGte', value: 40 });
+  assert.equal(isEventEligible(state, urban, timed), false, '回合 0 不准入');
+  const later: WorldState = { ...state, turn: 40 };
+  assert.equal(isEventEligible(later, urban, timed), true, '回合 40 即使职级 0 也准入');
+  const early = storyPool(state, urban).find((event) => event.id === 'story-urban-125');
+  assert.ok(early);
+  assert.equal(isEventEligible(state, urban, early), true, '六波早期事件开局即可入');
+  const fState = createGame(fantasy, 'local', 3, { growthRules: 'v2', storyEvents: true });
+  const fTimed = storyPool(fState, fantasy).find((event) => event.id === 'story-fantasy-140');
+  assert.ok(fTimed);
+  assert.deepEqual(fTimed.condition, { op: 'turnGte', value: 70 });
 });
