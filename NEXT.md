@@ -1,4 +1,14 @@
 # simulation-game 开发续接
+
+## 2026-12-21-r21 两轮开发验收（room/xrcic）
+
+- Mace 已交回，唯一指挥与整合人为 Cinnamon。当前开发基线从 `3cec53b` 推进到 `integration/scoped-events`（工作树 `/root/workspace/simulation-scoped`，合并 `b197f81`，离线脚本补测 `afa76ae`）。正式 main 仍为 v0.9.0 `7189b69`。本轮未发布。
+- 第一轮 tzemxa Pepper（DSH，073052a）把场景容量贯通 LocalDriver、事件、槽和参与者判定。tgokaz Cinnamon（Codex，3f91416）复现并阻止关闭项目的都市局通过原创 API 写入开关和六个分支标记，保留原场景守卫与正常原创。新增项目标记时同步维护 urban-project-live.ts 的 projectFlags。
+- 第二轮 t17aa5 / tqnxqh（001be0f、1e7f99f）精简 AGENTS 派工模板和 API 消息。意图只给世界、阶段和原文。回合与行动叙事保留最近五条内最多三段不同日志尾部，每段最多 240 个 UTF-16 单元，长记录开头可能缺失。铁律和当前事实独立传入。未改存档、外卡协议、时钟、平衡。
+- t972ai Mace（KimiCode，回报 K2.8）独审通过。trs6rj 整合时 npm test 435 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node scripts/event-route-compare.mjs、node scripts/companion-replay.mjs --scenes 均退出 0。三世界 90 局 2258 回合与原对照一致，15 情境轨迹不变。Chromium 1280×850 和 390×844 都市默认、勾选、待选刷新通过。
+- 在各工作树构建后从其根目录调用新版 scripts/prompt-budget.mjs。三世界每组 12 次模拟消息正文，开局 10878→7639，种子 1 看海五回合后 12212→8281，合成长日志 28167→8703。按 JS 字符串长度统计。额度未知，未测付费 API、实际分词计费、真机及模型叙事质量。
+- 下一步优先用带指代的行动验证精简后分类，再对照都市项目开启后的机会差异和重复率。日只作事件记录粒度的方向保留，周月季年突发事件中断需验证跨期与恢复。持久队列与协议变更另报批。回退可从 3cec53b 建独立分支复现。
+
 ## 2026-12-20-r20 v0.9.0 后增补整合与暂停开发（room/xrcic）
 
 - 制作人指示暂停开发推进、完成收尾。当前总指挥 Mace（KimiCode K2.8，Codex 限额期间按顺位值守；Codex 恢复后须先核对归属再增量交接）。任务列表全部完结，无在途功能。
