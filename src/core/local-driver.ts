@@ -41,7 +41,7 @@ function eligibleInstance(state: WorldState, scenario: Scenario, event: Scenario
     cooldownReady(state, event) && checkRequirement(state, event.requirement).ok &&
     (scenario.canPresentEvent?.(state, event.id) ?? true);
   if (!eligible) return null;
-  return usesEventModules(event) ? resolveModularEvent(event, state) : event;
+  return usesEventModules(event) ? resolveModularEvent(event, state, scenario) : event;
 }
 
 export function isEventEligible(state: WorldState, scenario: Scenario, event: ScenarioEvent): boolean {
