@@ -545,3 +545,25 @@ test('[T12] invalid 200 responses fall back locally without writing provider err
     resetApiHealth();
   }
 });
+
+test('意图只带场景和行动，回合上下文有界去重，长记录保留结尾且不拆字符', async () => {
+  const state = createGame(cultivationScenario, 'api', 1);
+  const lines = ['很早', '甲', '乙', '甲', '长'.repeat(500) + '😀'.repeat(130) + '终'];
+  state.log = lines.map(text => ({ ...state.log[0], text }));
+  const old = structuredClone(state);
+  const seen: string[] = [];
+  const driver = new ApiDriver({ ...config(), fallbackToLocal: false, fetchImpl: async (_, init) => {
+    const { messages } = JSON.parse(String(init?.body));
+    seen.push(messages[1].content);
+    return contentResponse(seen.length === 1 ? { actionType: 'rest' } : TURN);
+  } });
+  await driver.interpretAction(state, cultivationScenario, '坐下歇息');
+  await driver.presentTurn(state, cultivationScenario);
+  assert.deepEqual(JSON.parse(seen[0]), { world: cultivationScenario.title,
+    stage: cultivationScenario.realms[state.characters[state.playerId].realmIndex], action: '坐下歇息' });
+  const { recent } = JSON.parse(seen[1]);
+  assert.deepEqual(recent.slice(0, -1), ['乙', '甲']);
+  assert.ok(recent[2].endsWith('终') && recent[2].length <= 240);
+  assert.doesNotMatch(recent[2], /[\uD800-\uDFFF]/u);
+  assert.deepEqual(state, old);
+});
