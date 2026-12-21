@@ -15,7 +15,7 @@ import {
   storyEventsFor,
   withStoryEvents,
 } from './scenarios/story-events.js';
-import { fantasyStories, fantasyWave2, fantasyWave3, urbanStories, urbanWave2, urbanWave3 } from './scenarios/story-text.js';
+import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, urbanStories, urbanWave2, urbanWave3, urbanWave4 } from './scenarios/story-text.js';
 
 const driver = new LocalDriver();
 const urban = getBuiltinScenario('urban-life');
@@ -35,18 +35,21 @@ function storyPool(state: WorldState, scenario: Scenario) {
   return (scenario.buildDynamicEvents?.(state) ?? []).filter((event) => event.id.startsWith('story-'));
 }
 
-test('涌现事件构建：都市/西幻各 64 主 64 回访，ID 与效果符合机制约定', () => {
-  const urbanEvents = storyEventsFor({ scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories, wave2: urbanWave2, wave3: urbanWave3, gainStat: () => 'comprehension', gainStat2: () => 'comprehension', gainStat3: () => 'comprehension' });
-  assert.equal(urbanEvents.length, 128);
+test('涌现事件构建：都市/西幻各 100 主 100 回访，ID 与效果符合机制约定', () => {
+  const urbanEvents = storyEventsFor({ scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories, wave2: urbanWave2, wave3: urbanWave3, wave4: urbanWave4, gainStat: () => 'comprehension', gainStat2: () => 'comprehension', gainStat3: () => 'comprehension', gainStat4: () => 'comprehension' });
+  assert.equal(urbanEvents.length, 200);
   const main = urbanEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
   const returns = urbanEvents.filter((event) => event.id.endsWith(STORY_RETURN_SUFFIX));
-  assert.equal(main.length, 64);
-  assert.equal(returns.length, 64);
+  assert.equal(main.length, 100);
+  assert.equal(returns.length, 100);
   assert.equal(main[0].id, 'story-urban-01');
   assert.equal(main[16].id, 'story-urban-17');
   assert.equal(main[31].id, 'story-urban-32');
   assert.equal(main[63].id, 'story-urban-64');
+  assert.equal(main[64].id, 'story-urban-65');
+  assert.equal(main[99].id, 'story-urban-100');
   assert.equal(returns[0].id, 'story-urban-01-return');
+  assert.equal(returns[99].id, 'story-urban-100-return');
   for (const event of urbanEvents) {
     assert.equal(event.once, true);
     assert.ok(event.choices.length >= 2);
@@ -75,15 +78,34 @@ test('涌现事件构建：都市/西幻各 64 主 64 回访，ID 与效果符�
   assert.deepEqual(wave3Chain?.requirement, { requiredFlags: [storyAcceptedFlag('story-urban-03')], minRealm: 1 });
   const wave3Late = main.find((event) => event.id === 'story-urban-63');
   assert.deepEqual(wave3Late?.requirement, { requiredFlags: [storyAcceptedFlag('story-urban-26')], minRealm: 3 });
+  // 四波：续号 65..100，含 minRealm 0 独立事件与挂接三波主事件的链式
+  const wave4Independent = main.find((event) => event.id === 'story-urban-65');
+  assert.deepEqual(wave4Independent?.requirement, { minRealm: 0 });
+  const wave4Chain = main.find((event) => event.id === 'story-urban-89');
+  assert.deepEqual(wave4Chain?.requirement, { requiredFlags: [storyAcceptedFlag('story-urban-01')], minRealm: 1 });
+  const wave4Late = main.find((event) => event.id === 'story-urban-100');
+  assert.deepEqual(wave4Late?.requirement, { requiredFlags: [storyAcceptedFlag('story-urban-52')], minRealm: 3 });
+  const wave4 = main.slice(64);
+  assert.equal(wave4.length, 36);
+  assert.deepEqual(
+    [...new Set(wave4.map((event) => event.requirement?.minRealm).filter((realm): realm is number => realm !== undefined))].sort((a, b) => a - b),
+    [0, 1, 2, 3],
+  );
+  const chainFlags = wave4.flatMap((event) => event.requirement?.requiredFlags ?? []);
+  assert.equal(chainFlags.length, 12);
+  for (const flag of chainFlags) {
+    assert.match(flag, /^story-urban-(0[1-9]|[1-5]\d|6[0-4])-accepted$/);
+  }
 });
 
 test('涌现事件构建：西幻 A 行动按组映射战技或洞察', () => {
   const w1 = ['spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension'] as const;
   const w2 = ['comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'spirit'] as const;
   const w3 = ['comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit'] as const;
-  const fantasyEvents = storyEventsFor({ scenarioId: 'fantasy-adventure', idPrefix: 'story-fantasy', stories: fantasyStories, wave2: fantasyWave2, wave3: fantasyWave3, gainStat: (i) => w1[i], gainStat2: (i) => w2[i], gainStat3: (i) => w3[i] });
+  const w4 = ['comprehension', 'comprehension', 'comprehension', 'spirit', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'spirit', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension'] as const;
+  const fantasyEvents = storyEventsFor({ scenarioId: 'fantasy-adventure', idPrefix: 'story-fantasy', stories: fantasyStories, wave2: fantasyWave2, wave3: fantasyWave3, wave4: fantasyWave4, gainStat: (i) => w1[i], gainStat2: (i) => w2[i], gainStat3: (i) => w3[i], gainStat4: (i) => w4[i] });
   const main = fantasyEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
-  assert.equal(main.length, 64);
+  assert.equal(main.length, 100);
   assert.deepEqual(main[0].choices[0].effect.stats, { health: -2, spirit: 1 });
   assert.deepEqual(main[1].choices[0].effect.stats, { health: -2, comprehension: 1 });
   assert.deepEqual(main[5].choices[0].effect.stats, { health: -2, spirit: 1 });
@@ -96,11 +118,28 @@ test('涌现事件构建：西幻 A 行动按组映射战技或洞察', () => {
   const c5 = main.find((event) => event.id === 'story-fantasy-29');
   assert.deepEqual(c5?.requirement, { requiredFlags: [storyAcceptedFlag('story-fantasy-10')], minRealm: 2 });
   assert.deepEqual(c5?.choices[0].effect.stats, { health: -2, spirit: 1 });
-  const spiritW3 = main.slice(32).filter((event) => event.choices[0].effect.stats?.spirit === 1).length;
+  const spiritW3 = main.slice(32, 64).filter((event) => event.choices[0].effect.stats?.spirit === 1).length;
   assert.equal(spiritW3, 13);
   const w3Chain = main.find((event) => event.id === 'story-fantasy-54');
   assert.deepEqual(w3Chain?.requirement, { requiredFlags: [storyAcceptedFlag('story-fantasy-03')], minRealm: 1 });
   assert.deepEqual(w3Chain?.choices[0].effect.stats, { health: -2, comprehension: 1 });
+  const spiritW4 = main.slice(64).filter((event) => event.choices[0].effect.stats?.spirit === 1).length;
+  assert.equal(spiritW4, 17);
+  const w4Chain = main.find((event) => event.id === 'story-fantasy-89');
+  assert.deepEqual(w4Chain?.requirement, { requiredFlags: [storyAcceptedFlag('story-fantasy-01')], minRealm: 1 });
+  const w4Late = main.find((event) => event.id === 'story-fantasy-100');
+  assert.deepEqual(w4Late?.requirement, { requiredFlags: [storyAcceptedFlag('story-fantasy-53')], minRealm: 3 });
+  const wave4 = main.slice(64);
+  assert.equal(wave4.length, 36);
+  assert.deepEqual(
+    [...new Set(wave4.map((event) => event.requirement?.minRealm).filter((realm): realm is number => realm !== undefined))].sort((a, b) => a - b),
+    [0, 1, 2, 3],
+  );
+  const chainFlags = wave4.flatMap((event) => event.requirement?.requiredFlags ?? []);
+  assert.equal(chainFlags.length, 12);
+  for (const flag of chainFlags) {
+    assert.match(flag, /^story-fantasy-(0[1-9]|[1-5]\d|6[0-4])-accepted$/);
+  }
 });
 
 test('未显式开启时新局与旧局都没有涌现事件', async () => {
@@ -121,7 +160,7 @@ test('未显式开启时新局与旧局都没有涌现事件', async () => {
 test('开启后涌现事件可抽取，A 行动结算数值并立标记', async () => {
   const state = createGame(urban, 'local', 11, { growthRules: 'v2', storyEvents: true });
   assert.ok(state.flags.includes(STORY_EVENTS_FLAG));
-  assert.equal(storyPool(state, urban).length, 128);
+  assert.equal(storyPool(state, urban).length, 200);
   const before = state.characters[state.playerId].stats;
   const main = storyPool(state, urban).find((event) => event.id === 'story-urban-01');
   assert.ok(main);
@@ -189,7 +228,7 @@ test('涌现待选经普通存储存读一致，读档场景恢复涌现钩子',
   assert.deepEqual(loaded.value, pendingState);
   const restored = withBuiltinScenarioExtensions(compileWorldModule(urbanWorld));
   const pool = storyPool(loaded.value!, restored);
-  assert.equal(pool.length, 128);
+  assert.equal(pool.length, 200);
 });
 
 test('API 原创效果不得伪造涌现标记', () => {
