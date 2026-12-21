@@ -352,3 +352,33 @@ test('开启局 API 含模块时一律本地裁决且不调用 API', async () =>
   assert.equal(calls, 0);
   assert.equal(turn.presentation.source, 'local');
 });
+
+test('未选择项目路线的都市局拒绝 API 冒领开关和责任，正常原创仍可用', async () => {
+  const state = createGame(liveScenario, 'api', 1);
+  const original = structuredClone(state);
+  for (const flag of [URBAN_PROJECT_LIVE_FLAG, 'callback-owner', 'public-handover',
+    'project-scheduler', 'project-ticket', 'project-exited', 'project-lead', 'ordinary-note']) {
+    const denied = flag !== 'ordinary-note';
+    let calls = 0;
+    const api = new ApiDriver({
+      baseUrl: 'https://example.invalid/v1', apiKey: 'mock-' + flag, model: 'test',
+      fallbackToLocal: true,
+      fetchImpl: async () => {
+        const scene = { title: '下班', narration: '你走出写字楼。' };
+        const payload = ++calls === 1
+          ? { ...scene, choices: [
+            { label: '散步', outcomeText: '步行回家。', effect: {} },
+            { label: '乘车', outcomeText: '坐上末班车。', effect: { setFlag: flag } },
+          ] }
+          : { ...scene, outcome: '步行回家。', effect: { setFlags: ['walk', flag] } };
+        return Response.json({ choices: [{ message: { content: JSON.stringify(payload) } }] });
+      },
+    });
+    const manual = await api.presentTurn(state, liveScenario);
+    const auto = await api.presentAutoTurn(state, liveScenario);
+    assert.equal(manual.presentation.source, denied ? 'local' : 'api', flag);
+    assert.equal(auto.result.title === '下班', !denied, flag);
+    assert.equal(calls, 2);
+    assert.deepEqual(state, original);
+  }
+});

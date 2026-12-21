@@ -10,6 +10,12 @@ import {
 /** 代码侧新局标记；不进入世界卡、世界快照或任何卡 JSON。 */
 export const URBAN_PROJECT_LIVE_FLAG = 'urban-project-live';
 
+// 关闭项目时动态池为空，通用静态池检查无法发现这些专属标记。
+const projectFlags = new Set([
+  URBAN_PROJECT_LIVE_FLAG, 'callback-owner', 'public-handover',
+  'project-scheduler', 'project-ticket', 'project-exited', 'project-lead',
+]);
+
 const liveScenarios = new WeakSet<Scenario>();
 const liveHooks = new WeakSet<Function>();
 
@@ -29,6 +35,11 @@ export function withUrbanProjectLive(scenario: Scenario): Scenario {
   const previousEnable = scenario.enableUrbanProjectLive;
   const live: Scenario = {
     ...scenario,
+    canAcceptApiEffect(state, effect) {
+      if ((effect.setFlag && projectFlags.has(effect.setFlag))
+        || effect.setFlags?.some(flag => projectFlags.has(flag))) return false;
+      return scenario.canAcceptApiEffect?.(state, effect) ?? true;
+    },
     buildDynamicEvents(state) {
       const events = previousBuild ? previousBuild.call(scenario, state) : [];
       if (!state.flags.includes(URBAN_PROJECT_LIVE_FLAG)
