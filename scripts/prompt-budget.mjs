@@ -6,14 +6,24 @@ import { pathToFileURL } from 'node:url';
 
 const load = name => import(pathToFileURL(resolve('dist', name + '.js')));
 const { ApiDriver } = await load('core/api-driver');
-const { createGame } = await load('core/engine');
+const { LocalDriver } = await load('core/local-driver');
+const { createGame, applyAutoTurn } = await load('core/engine');
 const { BUILTIN_WORLDS } = await load('scenarios/registry');
 
-for (const profile of ['start', 'long']) {
+for (const profile of ['start', 'turn5', 'long']) {
   let chars = 0;
   let bytes = 0;
   for (const { scenario } of BUILTIN_WORLDS) {
-    const state = createGame(scenario, 'api', 1);
+    let state = createGame(scenario, 'api', 1);
+    if (profile === 'turn5') {
+      const local = new LocalDriver();
+      for (let i = 0; i < 5; i++) {
+        const { result, nextRngState } = await local.presentAutoTurn(state, scenario);
+        state = applyAutoTurn(state, result, nextRngState, scenario);
+      }
+      assert.equal(state.status, 'playing');
+      assert.equal(state.turn, 5);
+    }
     if (profile === 'long') {
       state.log = Array.from({ length: 5 }, (_, i) => ({ text: i + '旧记录。'.repeat(125) }));
     }
