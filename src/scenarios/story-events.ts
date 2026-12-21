@@ -1,5 +1,5 @@
-import type { Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
-import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, urbanStories, urbanWave2, urbanWave3, urbanWave4, type StoryBlock, type StorySpec2 } from './story-text.js';
+import type { EventPredicate, Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
+import { fantasyStories, fantasyWave2, fantasyWave3, fantasyWave4, fantasyWave5, urbanStories, urbanWave2, urbanWave3, urbanWave4, urbanWave5, type StoryBlock, type StorySpec2, type StorySpec5 } from './story-text.js';
 
 /** 代码侧新局涌现事件标记；不进入世界卡、世界快照或任何卡 JSON。 */
 export const STORY_EVENTS_FLAG = 'story-events-live';
@@ -49,6 +49,16 @@ const FANTASY_GAIN_STATS_W4: readonly StatKey[] = [
   'spirit', 'comprehension', 'comprehension', 'comprehension',
 ];
 
+// 西幻五波 A 行动获益：9 组战技、15 组洞察，按数组顺序对应。
+const FANTASY_GAIN_STATS_W5: readonly StatKey[] = [
+  'spirit', 'comprehension', 'comprehension', 'comprehension',
+  'spirit', 'comprehension', 'comprehension', 'comprehension',
+  'comprehension', 'comprehension', 'spirit', 'spirit',
+  'comprehension', 'spirit', 'comprehension', 'comprehension',
+  'spirit', 'comprehension', 'spirit', 'comprehension',
+  'spirit', 'comprehension', 'spirit', 'comprehension',
+];
+
 interface StoryWorldSpec {
   scenarioId: string;
   idPrefix: string;
@@ -56,10 +66,12 @@ interface StoryWorldSpec {
   wave2: readonly StorySpec2[];
   wave3: readonly StorySpec2[];
   wave4: readonly StorySpec2[];
+  wave5: readonly StorySpec5[];
   gainStat(index: number): StatKey;
   gainStat2(index: number): StatKey;
   gainStat3(index: number): StatKey;
   gainStat4(index: number): StatKey;
+  gainStat5(index: number): StatKey;
 }
 
 const URBAN_SPEC: StoryWorldSpec = {
@@ -69,10 +81,12 @@ const URBAN_SPEC: StoryWorldSpec = {
   wave2: urbanWave2,
   wave3: urbanWave3,
   wave4: urbanWave4,
+  wave5: urbanWave5,
   gainStat: () => 'comprehension',
   gainStat2: () => 'comprehension',
   gainStat3: () => 'comprehension',
   gainStat4: () => 'comprehension',
+  gainStat5: () => 'comprehension',
 };
 
 const FANTASY_SPEC: StoryWorldSpec = {
@@ -82,10 +96,12 @@ const FANTASY_SPEC: StoryWorldSpec = {
   wave2: fantasyWave2,
   wave3: fantasyWave3,
   wave4: fantasyWave4,
+  wave5: fantasyWave5,
   gainStat: (index) => FANTASY_GAIN_STATS[index],
   gainStat2: (index) => FANTASY_GAIN_STATS_W2[index],
   gainStat3: (index) => FANTASY_GAIN_STATS_W3[index],
   gainStat4: (index) => FANTASY_GAIN_STATS_W4[index],
+  gainStat5: (index) => FANTASY_GAIN_STATS_W5[index],
 };
 
 const SPECS: readonly StoryWorldSpec[] = [URBAN_SPEC, FANTASY_SPEC];
@@ -127,6 +143,26 @@ function storyPair(
   ];
 }
 
+/** 五波随机组合链：任一前置主事件的 A 行动接手即解锁，情境插槽按实际前置补入对应因果叙事。 */
+function storyPair5(idPrefix: string, idNum: number, entry: StorySpec5, gain: StatKey): [ScenarioEvent, ScenarioEvent] {
+  const id = `${idPrefix}-${String(idNum).padStart(2, '0')}`;
+  const [main, ret] = storyPair(id, entry.block, gain, entry.minRealm !== undefined ? { minRealm: entry.minRealm } : undefined);
+  if (entry.afterAny && entry.afterAny.length > 0) {
+    const flagFor = (n: number) => storyAcceptedFlag(`${idPrefix}-${String(n).padStart(2, '0')}`);
+    main.condition = { op: 'any', nodes: entry.afterAny.map((n): EventPredicate => ({ op: 'hasFlag', flag: flagFor(n) })) };
+    const variants = entry.afterAny
+      .filter((n) => entry.origins?.[n] !== undefined)
+      .map((n, i) => ({
+        id: `origin-${n}`,
+        priority: entry.afterAny!.length - i,
+        condition: { op: 'hasFlag', flag: flagFor(n) } as EventPredicate,
+        bodyAppend: entry.origins![n],
+      }));
+    if (variants.length > 0) main.slots = [{ id: 'origin', priority: 1, exclusive: true, variants }];
+  }
+  return [main, ret];
+}
+
 /** 一波 16 组无门槛；二/三/四波带职级门槛或链接既有主事件的因果链（after 可挂任意前序序号）。 */
 export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
   const events: ScenarioEvent[] = [];
@@ -151,6 +187,10 @@ export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
       events.push(...storyPair(id, entry.block, gain(index), requirement));
     });
   }
+  const wave5Offset = spec.stories.length + spec.wave2.length + spec.wave3.length + spec.wave4.length;
+  spec.wave5.forEach((entry, index) => {
+    events.push(...storyPair5(spec.idPrefix, wave5Offset + index + 1, entry, spec.gainStat5(index)));
+  });
   return events;
 }
 
