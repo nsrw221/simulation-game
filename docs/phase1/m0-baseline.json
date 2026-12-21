@@ -1,0 +1,2331 @@
+{
+  "schema": "phase1-m0-baseline",
+  "task": "te5k2c",
+  "baseline": {
+    "commit": "112793559396f6e9f7827da42c7ffbd231cddb3b",
+    "phase1InstructionCommit": "a081eb8",
+    "packageVersion": "0.10.1",
+    "scenarioId": "urban-life"
+  },
+  "setup": {
+    "world": "urban-life",
+    "mode": "local",
+    "timeUnit": "month",
+    "inheritance": false,
+    "storyEvents": true,
+    "urbanProjectLive": false,
+    "seeds": {
+      "from": 1,
+      "to": 200,
+      "count": 200,
+      "pairedAcrossPolicies": true
+    },
+    "maxTurns": 50,
+    "initialStats": {
+      "health": 70,
+      "spirit": 35,
+      "comprehension": 45,
+      "mindset": 55
+    },
+    "initialAge": 24,
+    "initialLifespan": 65,
+    "initialRealmIndex": 0,
+    "initialRealm": "0 职场新人",
+    "initialDate": {
+      "year": 1,
+      "month": 1,
+      "week": 1
+    },
+    "startupFlags": [
+      "story-events-live"
+    ],
+    "policyRuns": 4,
+    "totalRuns": 800,
+    "decisionBoundary": {
+      "manualEntry": "LocalDriver.presentTurn -> visibleView -> strategy -> pending + applyChoice",
+      "autoEntry": "LocalDriver.presentAutoTurn -> applyAutoTurn",
+      "manualVisibleFields": [
+        "title",
+        "narration",
+        "choice.label",
+        "player stats",
+        "realm",
+        "age",
+        "date"
+      ],
+      "forbiddenDecisionInputs": [
+        "choice.effect",
+        "choice.id (except as the eventual selected key)",
+        "choice.outcomeText",
+        "eventId",
+        "flags",
+        "rngState",
+        "future events or future random draws"
+      ],
+      "note": "当前 v0.10.1 都市事件卡只显示标签，不显示成本/结果预览；四策没有读取任何隐藏效果。"
+    },
+    "observationBoundary": "观察层可读取完整状态、静态事件定义和已选效果骨架；只用于统计与已知问题留证，不回传策略。"
+  },
+  "policies": [
+    {
+      "id": "random-seas",
+      "name": "随机看海",
+      "mode": "auto",
+      "description": "完全沿用 LocalDriver.presentAutoTurn：事件与选项均由原驱动随机决定。",
+      "runs": 200,
+      "turns": 10000,
+      "averageTurns": 50,
+      "endedRuns": 0,
+      "reachedTurnLimitRuns": 200,
+      "outcomeCounts": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 200,
+        "unexpected-death": 0
+      },
+      "outcomeRates": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 1,
+        "unexpected-death": 0
+      },
+      "endingTypeDistribution": {
+        "进行中": 200
+      },
+      "career": {
+        "finalStageDistribution": {
+          "0 职场新人": 196,
+          "1 业务骨干": 4
+        },
+        "peakStageDistribution": {
+          "0 职场新人": 196,
+          "1 业务骨干": 4
+        },
+        "routeFlagRuns": {
+          "promoted": 4,
+          "proven-skill": 64
+        }
+      },
+      "careerOpportunities": {
+        "critical": {
+          "urban-review": {
+            "title": "晋升评审",
+            "once": true,
+            "eligibleTurns": 1455,
+            "eligibleRuns": 63,
+            "drawnTurns": 9,
+            "drawnRuns": 9,
+            "acceptedRuns": 4,
+            "declinedRuns": 5,
+            "neverSeenRuns": 191,
+            "eligibleButUnseenRuns": 54
+          },
+          "urban-lead": {
+            "title": "带队机会",
+            "once": true,
+            "eligibleTurns": 60,
+            "eligibleRuns": 4,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 4
+          },
+          "urban-partner": {
+            "title": "合伙邀请",
+            "once": true,
+            "eligibleTurns": 0,
+            "eligibleRuns": 0,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 0
+          }
+        },
+        "declineLockRuns": 5,
+        "declineWitnesses": [
+          {
+            "seed": 34,
+            "eventId": "urban-review",
+            "title": "晋升评审",
+            "choiceLabel": "主动把机会让给别人",
+            "turn": 8
+          },
+          {
+            "seed": 61,
+            "eventId": "urban-review",
+            "title": "晋升评审",
+            "choiceLabel": "主动把机会让给别人",
+            "turn": 25
+          },
+          {
+            "seed": 80,
+            "eventId": "urban-review",
+            "title": "晋升评审",
+            "choiceLabel": "主动把机会让给别人",
+            "turn": 28
+          },
+          {
+            "seed": 146,
+            "eventId": "urban-review",
+            "title": "晋升评审",
+            "choiceLabel": "主动把机会让给别人",
+            "turn": 17
+          },
+          {
+            "seed": 165,
+            "eventId": "urban-review",
+            "title": "晋升评审",
+            "choiceLabel": "主动把机会让给别人",
+            "turn": 31
+          }
+        ],
+        "eligibleButUnseenAnyRuns": 58,
+        "unseenWitnesses": [
+          {
+            "seed": 4,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 17
+              }
+            ]
+          },
+          {
+            "seed": 7,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 49
+              }
+            ]
+          },
+          {
+            "seed": 10,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 10
+              }
+            ]
+          },
+          {
+            "seed": 19,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-lead",
+                "eligibleTurns": 16
+              }
+            ]
+          },
+          {
+            "seed": 22,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 37
+              }
+            ]
+          },
+          {
+            "seed": 23,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 19
+              }
+            ]
+          },
+          {
+            "seed": 28,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 7
+              }
+            ]
+          },
+          {
+            "seed": 37,
+            "turn": 50,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 7
+              }
+            ]
+          }
+        ],
+        "neverSeenAnyRuns": 200
+      },
+      "repetition": {
+        "turns": 10000,
+        "eventIdRepeats": 49,
+        "eventIdRepeatRate": 0.0049,
+        "mechanismRepeats": 9116,
+        "mechanismRepeatRate": 0.9116,
+        "distinctEventIdsObserved": 148,
+        "distinctMechanismsObserved": 10,
+        "storyTurns": 9693,
+        "staticTurns": 307,
+        "interludeTurns": 0,
+        "topEventIds": [
+          {
+            "key": "urban-overtime",
+            "count": 165
+          },
+          {
+            "key": "story-urban-07",
+            "count": 138
+          },
+          {
+            "key": "story-urban-82",
+            "count": 135
+          },
+          {
+            "key": "story-urban-16",
+            "count": 133
+          },
+          {
+            "key": "urban-dinner",
+            "count": 133
+          },
+          {
+            "key": "story-urban-04",
+            "count": 132
+          },
+          {
+            "key": "story-urban-73",
+            "count": 132
+          },
+          {
+            "key": "story-urban-88",
+            "count": 132
+          },
+          {
+            "key": "story-urban-126",
+            "count": 131
+          },
+          {
+            "key": "story-urban-72",
+            "count": 131
+          },
+          {
+            "key": "story-urban-87",
+            "count": 131
+          },
+          {
+            "key": "story-urban-71",
+            "count": 130
+          }
+        ],
+        "topMechanisms": [
+          {
+            "key": "empty",
+            "count": 4821
+          },
+          {
+            "key": "stats:comprehension+1,health-2;flags:1",
+            "count": 3971
+          },
+          {
+            "key": "stats:health-1,spirit+2",
+            "count": 901
+          },
+          {
+            "key": "stats:health+2,mindset+2",
+            "count": 78
+          },
+          {
+            "key": "stats:comprehension+5,health-4,mindset-1;flags:1;npc:1",
+            "count": 70
+          },
+          {
+            "key": "stats:health-2,spirit+5;flags:1",
+            "count": 55
+          },
+          {
+            "key": "stats:comprehension+2,health-1,spirit+2;npc:1",
+            "count": 49
+          },
+          {
+            "key": "stats:health+3,mindset+2",
+            "count": 46
+          }
+        ]
+      },
+      "actualGains": {
+        "initialStatsAvg": {
+          "health": 70,
+          "spirit": 35,
+          "comprehension": 45,
+          "mindset": 55
+        },
+        "finalStatsAvg": {
+          "health": 25.02,
+          "spirit": 45.875,
+          "comprehension": 67.155,
+          "mindset": 55.915
+        },
+        "statDeltaAvg": {
+          "health": -44.98,
+          "spirit": 10.875,
+          "comprehension": 22.155,
+          "mindset": 0.915
+        },
+        "finalStatTotalAvg": 193.965,
+        "statTotalDeltaAvg": -11.035,
+        "endingRankDistribution": {},
+        "endingScoreAvg": null,
+        "endingScoreRuns": 0
+      },
+      "witnesses": {
+        "deaths": []
+      }
+    },
+    {
+      "id": "active-promotion",
+      "name": "主动追逐晋升",
+      "mode": "manual",
+      "description": "以成为合伙人为目标；在可见标题/标签中选择承担、接手、申请、准备、带队、合伙与专业积累，回避让出机会和把责任推给他人。",
+      "runs": 200,
+      "turns": 8203,
+      "averageTurns": 41.015,
+      "endedRuns": 200,
+      "reachedTurnLimitRuns": 0,
+      "outcomeCounts": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 0,
+        "unexpected-death": 200
+      },
+      "outcomeRates": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 0,
+        "unexpected-death": 1
+      },
+      "endingTypeDistribution": {
+        "陨落": 200
+      },
+      "career": {
+        "finalStageDistribution": {
+          "0 职场新人": 183,
+          "1 业务骨干": 15,
+          "2 部门主管": 2
+        },
+        "peakStageDistribution": {
+          "0 职场新人": 183,
+          "1 业务骨干": 15,
+          "2 部门主管": 2
+        },
+        "routeFlagRuns": {
+          "lead": 2,
+          "promoted": 17,
+          "proven-skill": 120
+        }
+      },
+      "careerOpportunities": {
+        "critical": {
+          "urban-review": {
+            "title": "晋升评审",
+            "once": true,
+            "eligibleTurns": 2359,
+            "eligibleRuns": 118,
+            "drawnTurns": 17,
+            "drawnRuns": 17,
+            "acceptedRuns": 17,
+            "declinedRuns": 0,
+            "neverSeenRuns": 183,
+            "eligibleButUnseenRuns": 101
+          },
+          "urban-lead": {
+            "title": "带队机会",
+            "once": true,
+            "eligibleTurns": 218,
+            "eligibleRuns": 16,
+            "drawnTurns": 2,
+            "drawnRuns": 2,
+            "acceptedRuns": 2,
+            "declinedRuns": 0,
+            "neverSeenRuns": 198,
+            "eligibleButUnseenRuns": 14
+          },
+          "urban-partner": {
+            "title": "合伙邀请",
+            "once": true,
+            "eligibleTurns": 1,
+            "eligibleRuns": 1,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 1
+          }
+        },
+        "declineLockRuns": 0,
+        "declineWitnesses": [],
+        "eligibleButUnseenAnyRuns": 116,
+        "unseenWitnesses": [
+          {
+            "seed": 1,
+            "turn": 41,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 39
+              }
+            ]
+          },
+          {
+            "seed": 2,
+            "turn": 38,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 13
+              }
+            ]
+          },
+          {
+            "seed": 3,
+            "turn": 38,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 14
+              }
+            ]
+          },
+          {
+            "seed": 4,
+            "turn": 43,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 13
+              }
+            ]
+          },
+          {
+            "seed": 5,
+            "turn": 43,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 29
+              }
+            ]
+          },
+          {
+            "seed": 6,
+            "turn": 39,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 37
+              }
+            ]
+          },
+          {
+            "seed": 7,
+            "turn": 40,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 39
+              }
+            ]
+          },
+          {
+            "seed": 12,
+            "turn": 39,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 33
+              }
+            ]
+          }
+        ],
+        "neverSeenAnyRuns": 200
+      },
+      "repetition": {
+        "turns": 8203,
+        "eventIdRepeats": 26,
+        "eventIdRepeatRate": 0.00317,
+        "mechanismRepeats": 7384,
+        "mechanismRepeatRate": 0.900158,
+        "distinctEventIdsObserved": 158,
+        "distinctMechanismsObserved": 8,
+        "storyTurns": 7945,
+        "staticTurns": 258,
+        "interludeTurns": 0,
+        "topEventIds": [
+          {
+            "key": "urban-overtime",
+            "count": 137
+          },
+          {
+            "key": "story-urban-125",
+            "count": 110
+          },
+          {
+            "key": "story-urban-133",
+            "count": 107
+          },
+          {
+            "key": "story-urban-88",
+            "count": 107
+          },
+          {
+            "key": "story-urban-80",
+            "count": 105
+          },
+          {
+            "key": "story-urban-103",
+            "count": 104
+          },
+          {
+            "key": "story-urban-17",
+            "count": 104
+          },
+          {
+            "key": "story-urban-84",
+            "count": 104
+          },
+          {
+            "key": "story-urban-72",
+            "count": 103
+          },
+          {
+            "key": "story-urban-02",
+            "count": 102
+          },
+          {
+            "key": "story-urban-11",
+            "count": 102
+          },
+          {
+            "key": "story-urban-13",
+            "count": 102
+          }
+        ],
+        "topMechanisms": [
+          {
+            "key": "stats:comprehension+1,health-2;flags:1",
+            "count": 5748
+          },
+          {
+            "key": "stats:health-1,spirit+2",
+            "count": 1793
+          },
+          {
+            "key": "empty",
+            "count": 404
+          },
+          {
+            "key": "stats:comprehension+5,health-4,mindset-1;flags:1;npc:1",
+            "count": 137
+          },
+          {
+            "key": "stats:health-2,spirit+5;flags:1",
+            "count": 101
+          },
+          {
+            "key": "stats:comprehension+3,health-2;stage:1;flags:1",
+            "count": 17
+          },
+          {
+            "key": "stats:comprehension+2,health-3,spirit+4;stage:2;flags:1",
+            "count": 2
+          },
+          {
+            "key": "flags:2;memory:1",
+            "count": 1
+          }
+        ]
+      },
+      "actualGains": {
+        "initialStatsAvg": {
+          "health": 70,
+          "spirit": 35,
+          "comprehension": 45,
+          "mindset": 55
+        },
+        "finalStatsAvg": {
+          "health": 0,
+          "spirit": 55.495,
+          "comprehension": 77.44,
+          "mindset": 54.315
+        },
+        "statDeltaAvg": {
+          "health": -70,
+          "spirit": 20.495,
+          "comprehension": 32.44,
+          "mindset": -0.685
+        },
+        "finalStatTotalAvg": 187.25,
+        "statTotalDeltaAvg": -17.75,
+        "endingRankDistribution": {
+          "B": 2,
+          "C": 15,
+          "D": 183
+        },
+        "endingScoreAvg": 215.24,
+        "endingScoreRuns": 200
+      },
+      "witnesses": {
+        "deaths": [
+          {
+            "seed": 1,
+            "turn": 41,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 6 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 2,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 3,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 4,
+            "turn": 43,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 8 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 5,
+            "turn": 43,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 8 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 6,
+            "turn": 39,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 4 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 7,
+            "turn": 40,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 5 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 8,
+            "turn": 42,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 7 月，林舟 气血耗尽，旅途终止。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "conservative",
+      "name": "稳健保守",
+      "mode": "manual",
+      "description": "回避健康、关系与职业风险；在可见标题/标签中优先下班、休息、婉拒、撤回、留任与维持现状。",
+      "runs": 200,
+      "turns": 10000,
+      "averageTurns": 50,
+      "endedRuns": 0,
+      "reachedTurnLimitRuns": 200,
+      "outcomeCounts": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 200,
+        "unexpected-death": 0
+      },
+      "outcomeRates": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 1,
+        "unexpected-death": 0
+      },
+      "endingTypeDistribution": {
+        "进行中": 200
+      },
+      "career": {
+        "finalStageDistribution": {
+          "0 职场新人": 200
+        },
+        "peakStageDistribution": {
+          "0 职场新人": 200
+        },
+        "routeFlagRuns": {}
+      },
+      "careerOpportunities": {
+        "critical": {
+          "urban-review": {
+            "title": "晋升评审",
+            "once": true,
+            "eligibleTurns": 0,
+            "eligibleRuns": 0,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 0
+          },
+          "urban-lead": {
+            "title": "带队机会",
+            "once": true,
+            "eligibleTurns": 0,
+            "eligibleRuns": 0,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 0
+          },
+          "urban-partner": {
+            "title": "合伙邀请",
+            "once": true,
+            "eligibleTurns": 0,
+            "eligibleRuns": 0,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 0
+          }
+        },
+        "declineLockRuns": 0,
+        "declineWitnesses": [],
+        "eligibleButUnseenAnyRuns": 0,
+        "unseenWitnesses": [],
+        "neverSeenAnyRuns": 200
+      },
+      "repetition": {
+        "turns": 10000,
+        "eventIdRepeats": 95,
+        "eventIdRepeatRate": 0.0095,
+        "mechanismRepeats": 9357,
+        "mechanismRepeatRate": 0.9357,
+        "distinctEventIdsObserved": 68,
+        "distinctMechanismsObserved": 4,
+        "storyTurns": 9599,
+        "staticTurns": 401,
+        "interludeTurns": 0,
+        "topEventIds": [
+          {
+            "key": "urban-overtime",
+            "count": 228
+          },
+          {
+            "key": "urban-dinner",
+            "count": 173
+          },
+          {
+            "key": "story-urban-78",
+            "count": 160
+          },
+          {
+            "key": "story-urban-126",
+            "count": 159
+          },
+          {
+            "key": "story-urban-03",
+            "count": 158
+          },
+          {
+            "key": "story-urban-12",
+            "count": 158
+          },
+          {
+            "key": "story-urban-11",
+            "count": 157
+          },
+          {
+            "key": "story-urban-125",
+            "count": 157
+          },
+          {
+            "key": "story-urban-10",
+            "count": 156
+          },
+          {
+            "key": "story-urban-37",
+            "count": 156
+          },
+          {
+            "key": "story-urban-129",
+            "count": 155
+          },
+          {
+            "key": "story-urban-16",
+            "count": 155
+          }
+        ],
+        "topMechanisms": [
+          {
+            "key": "empty",
+            "count": 9462
+          },
+          {
+            "key": "stats:health+3,mindset+2",
+            "count": 228
+          },
+          {
+            "key": "stats:health+2,mindset+2",
+            "count": 173
+          },
+          {
+            "key": "stats:comprehension+1,health-2;flags:1",
+            "count": 137
+          }
+        ]
+      },
+      "actualGains": {
+        "initialStatsAvg": {
+          "health": 70,
+          "spirit": 35,
+          "comprehension": 45,
+          "mindset": 55
+        },
+        "finalStatsAvg": {
+          "health": 73.78,
+          "spirit": 35,
+          "comprehension": 45.685,
+          "mindset": 59.01
+        },
+        "statDeltaAvg": {
+          "health": 3.78,
+          "spirit": 0,
+          "comprehension": 0.685,
+          "mindset": 4.01
+        },
+        "finalStatTotalAvg": 213.475,
+        "statTotalDeltaAvg": 8.475,
+        "endingRankDistribution": {},
+        "endingScoreAvg": null,
+        "endingScoreRuns": 0
+      },
+      "witnesses": {
+        "deaths": []
+      }
+    },
+    {
+      "id": "risk-seeking",
+      "name": "积极承担风险、追逐收益",
+      "mode": "manual",
+      "description": "在可见标题/标签中优先连夜、自费、加班、接下、签下、投资、冒险和承担；接受高成本、高不确定性的行动。",
+      "runs": 200,
+      "turns": 7933,
+      "averageTurns": 39.665,
+      "endedRuns": 200,
+      "reachedTurnLimitRuns": 0,
+      "outcomeCounts": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 0,
+        "unexpected-death": 200
+      },
+      "outcomeRates": {
+        "target-achieved": 0,
+        "normal-exit": 0,
+        "still-playing": 0,
+        "unexpected-death": 1
+      },
+      "endingTypeDistribution": {
+        "陨落": 200
+      },
+      "career": {
+        "finalStageDistribution": {
+          "0 职场新人": 186,
+          "1 业务骨干": 13,
+          "2 部门主管": 1
+        },
+        "peakStageDistribution": {
+          "0 职场新人": 186,
+          "1 业务骨干": 13,
+          "2 部门主管": 1
+        },
+        "routeFlagRuns": {
+          "lead": 1,
+          "promoted": 14,
+          "proven-skill": 116
+        }
+      },
+      "careerOpportunities": {
+        "critical": {
+          "urban-review": {
+            "title": "晋升评审",
+            "once": true,
+            "eligibleTurns": 2226,
+            "eligibleRuns": 113,
+            "drawnTurns": 14,
+            "drawnRuns": 14,
+            "acceptedRuns": 14,
+            "declinedRuns": 0,
+            "neverSeenRuns": 186,
+            "eligibleButUnseenRuns": 99
+          },
+          "urban-lead": {
+            "title": "带队机会",
+            "once": true,
+            "eligibleTurns": 175,
+            "eligibleRuns": 13,
+            "drawnTurns": 1,
+            "drawnRuns": 1,
+            "acceptedRuns": 1,
+            "declinedRuns": 0,
+            "neverSeenRuns": 199,
+            "eligibleButUnseenRuns": 12
+          },
+          "urban-partner": {
+            "title": "合伙邀请",
+            "once": true,
+            "eligibleTurns": 1,
+            "eligibleRuns": 1,
+            "drawnTurns": 0,
+            "drawnRuns": 0,
+            "acceptedRuns": 0,
+            "declinedRuns": 0,
+            "neverSeenRuns": 200,
+            "eligibleButUnseenRuns": 1
+          }
+        },
+        "declineLockRuns": 0,
+        "declineWitnesses": [],
+        "eligibleButUnseenAnyRuns": 112,
+        "unseenWitnesses": [
+          {
+            "seed": 1,
+            "turn": 40,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 38
+              }
+            ]
+          },
+          {
+            "seed": 2,
+            "turn": 37,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 12
+              }
+            ]
+          },
+          {
+            "seed": 3,
+            "turn": 38,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 14
+              }
+            ]
+          },
+          {
+            "seed": 4,
+            "turn": 39,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 9
+              }
+            ]
+          },
+          {
+            "seed": 5,
+            "turn": 40,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 26
+              }
+            ]
+          },
+          {
+            "seed": 6,
+            "turn": 41,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 39
+              }
+            ]
+          },
+          {
+            "seed": 7,
+            "turn": 38,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 37
+              }
+            ]
+          },
+          {
+            "seed": 12,
+            "turn": 37,
+            "events": [
+              {
+                "eventId": "urban-review",
+                "eligibleTurns": 31
+              }
+            ]
+          }
+        ],
+        "neverSeenAnyRuns": 200
+      },
+      "repetition": {
+        "turns": 7933,
+        "eventIdRepeats": 25,
+        "eventIdRepeatRate": 0.003151,
+        "mechanismRepeats": 7215,
+        "mechanismRepeatRate": 0.909492,
+        "distinctEventIdsObserved": 156,
+        "distinctMechanismsObserved": 8,
+        "storyTurns": 7685,
+        "staticTurns": 248,
+        "interludeTurns": 0,
+        "topEventIds": [
+          {
+            "key": "urban-overtime",
+            "count": 132
+          },
+          {
+            "key": "story-urban-88",
+            "count": 110
+          },
+          {
+            "key": "story-urban-133",
+            "count": 105
+          },
+          {
+            "key": "story-urban-72",
+            "count": 102
+          },
+          {
+            "key": "story-urban-11",
+            "count": 101
+          },
+          {
+            "key": "story-urban-125",
+            "count": 101
+          },
+          {
+            "key": "story-urban-17",
+            "count": 101
+          },
+          {
+            "key": "story-urban-80",
+            "count": 100
+          },
+          {
+            "key": "urban-dinner",
+            "count": 100
+          },
+          {
+            "key": "story-urban-02",
+            "count": 99
+          },
+          {
+            "key": "story-urban-13",
+            "count": 99
+          },
+          {
+            "key": "story-urban-71",
+            "count": 98
+          }
+        ],
+        "topMechanisms": [
+          {
+            "key": "stats:comprehension+1,health-2;flags:1",
+            "count": 5753
+          },
+          {
+            "key": "stats:health-1,spirit+2",
+            "count": 1823
+          },
+          {
+            "key": "stats:comprehension+5,health-4,mindset-1;flags:1;npc:1",
+            "count": 132
+          },
+          {
+            "key": "empty",
+            "count": 109
+          },
+          {
+            "key": "stats:health-2,spirit+5;flags:1",
+            "count": 100
+          },
+          {
+            "key": "stats:comprehension+3,health-2;stage:1;flags:1",
+            "count": 14
+          },
+          {
+            "key": "flags:2;memory:1",
+            "count": 1
+          },
+          {
+            "key": "stats:comprehension+2,health-3,spirit+4;stage:2;flags:1",
+            "count": 1
+          }
+        ]
+      },
+      "actualGains": {
+        "initialStatsAvg": {
+          "health": 70,
+          "spirit": 35,
+          "comprehension": 45,
+          "mindset": 55
+        },
+        "finalStatsAvg": {
+          "health": 0,
+          "spirit": 55.75,
+          "comprehension": 77.285,
+          "mindset": 54.34
+        },
+        "statDeltaAvg": {
+          "health": -70,
+          "spirit": 20.75,
+          "comprehension": 32.285,
+          "mindset": -0.66
+        },
+        "finalStatTotalAvg": 187.375,
+        "statTotalDeltaAvg": -17.625,
+        "endingRankDistribution": {
+          "B": 1,
+          "C": 13,
+          "D": 186
+        },
+        "endingScoreAvg": 213.91,
+        "endingScoreRuns": 200
+      },
+      "witnesses": {
+        "deaths": [
+          {
+            "seed": 1,
+            "turn": 40,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 5 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 2,
+            "turn": 37,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 2 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 3,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 4,
+            "turn": 39,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 4 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 5,
+            "turn": 40,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 5 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 6,
+            "turn": 41,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 6 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 7,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "seed": 8,
+            "turn": 39,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 4 月，林舟 气血耗尽，旅途终止。"
+          }
+        ]
+      }
+    }
+  ],
+  "strategyComparison": {
+    "pairedSeeds": {
+      "from": 1,
+      "to": 200,
+      "count": 200
+    },
+    "metrics": {
+      "targetAchievedRate": {
+        "random-seas": 0,
+        "active-promotion": 0,
+        "conservative": 0,
+        "risk-seeking": 0
+      },
+      "normalExitRate": {
+        "random-seas": 0,
+        "active-promotion": 0,
+        "conservative": 0,
+        "risk-seeking": 0
+      },
+      "stillPlayingRate": {
+        "random-seas": 1,
+        "active-promotion": 0,
+        "conservative": 1,
+        "risk-seeking": 0
+      },
+      "unexpectedDeathRate": {
+        "random-seas": 0,
+        "active-promotion": 1,
+        "conservative": 0,
+        "risk-seeking": 1
+      },
+      "averageTurns": {
+        "random-seas": 50,
+        "active-promotion": 41.015,
+        "conservative": 50,
+        "risk-seeking": 39.665
+      },
+      "finalStatTotalAvg": {
+        "random-seas": 193.965,
+        "active-promotion": 187.25,
+        "conservative": 213.475,
+        "risk-seeking": 187.375
+      },
+      "statTotalDeltaAvg": {
+        "random-seas": -11.035,
+        "active-promotion": -17.75,
+        "conservative": 8.475,
+        "risk-seeking": -17.625
+      },
+      "finalStatsAvg": {
+        "random-seas": {
+          "health": 25.02,
+          "spirit": 45.875,
+          "comprehension": 67.155,
+          "mindset": 55.915
+        },
+        "active-promotion": {
+          "health": 0,
+          "spirit": 55.495,
+          "comprehension": 77.44,
+          "mindset": 54.315
+        },
+        "conservative": {
+          "health": 73.78,
+          "spirit": 35,
+          "comprehension": 45.685,
+          "mindset": 59.01
+        },
+        "risk-seeking": {
+          "health": 0,
+          "spirit": 55.75,
+          "comprehension": 77.285,
+          "mindset": 54.34
+        }
+      },
+      "statDeltaAvg": {
+        "random-seas": {
+          "health": -44.98,
+          "spirit": 10.875,
+          "comprehension": 22.155,
+          "mindset": 0.915
+        },
+        "active-promotion": {
+          "health": -70,
+          "spirit": 20.495,
+          "comprehension": 32.44,
+          "mindset": -0.685
+        },
+        "conservative": {
+          "health": 3.78,
+          "spirit": 0,
+          "comprehension": 0.685,
+          "mindset": 4.01
+        },
+        "risk-seeking": {
+          "health": -70,
+          "spirit": 20.75,
+          "comprehension": 32.285,
+          "mindset": -0.66
+        }
+      }
+    }
+  },
+  "staticAudit": {
+    "storyPair": {
+      "dynamicStoryEvents": 280,
+      "mainEvents": 140,
+      "returnEvents": 140,
+      "allMainHaveTwoChoices": true,
+      "allReturnHaveTwoChoices": true,
+      "mainTakeEffectSignatures": {
+        "stats:comprehension+1,health-2;flags:1": 140
+      },
+      "mainPassEffectSignatures": {
+        "empty": 140
+      },
+      "returnFollowEffectSignatures": {
+        "stats:health-1,spirit+2": 140
+      },
+      "returnDeclineEffectSignatures": {
+        "empty": 140
+      },
+      "standardPairSkeleton": {
+        "mainTake": "{health:-2, one stat +1, one event-specific flag}",
+        "mainPass": "{}",
+        "returnFollow": "{health:-1, spirit:+2}",
+        "returnDecline": "{}"
+      }
+    },
+    "criticalCareerEvents": {
+      "urban-review": {
+        "title": "晋升评审",
+        "once": true,
+        "requirement": {
+          "stats": {
+            "comprehension": 50
+          },
+          "requiredFlags": [
+            "proven-skill"
+          ]
+        },
+        "acceptLabel": "认真准备述职",
+        "acceptEffect": {
+          "stats": {
+            "health": -2,
+            "comprehension": 3
+          },
+          "setFlag": "promoted",
+          "setStage": 1
+        },
+        "declineLabel": "主动把机会让给别人",
+        "declineEffect": {
+          "stats": {
+            "mindset": 1
+          }
+        },
+        "source": "src/scenarios/urban.ts:105-110"
+      },
+      "urban-lead": {
+        "title": "带队机会",
+        "once": true,
+        "requirement": {
+          "minRealm": 1,
+          "requiredFlags": [
+            "promoted"
+          ]
+        },
+        "acceptLabel": "接下项目负责人",
+        "acceptEffect": {
+          "stats": {
+            "health": -3,
+            "spirit": 4,
+            "comprehension": 2
+          },
+          "setFlag": "lead",
+          "setStage": 2
+        },
+        "declineLabel": "继续专注本职工作",
+        "declineEffect": {
+          "stats": {
+            "health": 1,
+            "comprehension": 2
+          }
+        },
+        "source": "src/scenarios/urban.ts:114-119"
+      },
+      "urban-partner": {
+        "title": "合伙邀请",
+        "once": true,
+        "requirement": {
+          "minRealm": 2,
+          "stats": {
+            "spirit": 45,
+            "comprehension": 60
+          },
+          "requiredFlags": [
+            "lead"
+          ]
+        },
+        "acceptLabel": "签下合伙协议",
+        "acceptEffect": {
+          "stats": {
+            "mindset": 3
+          },
+          "setFlags": [
+            "partner"
+          ],
+          "setStage": 3
+        },
+        "declineLabel": "暂时留在原公司",
+        "declineEffect": {
+          "stats": {
+            "health": 2
+          }
+        },
+        "source": "src/scenarios/urban.ts:123-128"
+      }
+    },
+    "rentalLeakEvents": {
+      "main": {
+        "id": "story-urban-33",
+        "title": "合租屋的漏水",
+        "passChoice": {
+          "id": "pass",
+          "label": "拿盆接着，等房东处理",
+          "outcomeText": "第三天房东才来，地板已经泡得起皮。押金扣了一半，理由是「未能及时止损」。",
+          "effect": {},
+          "mechanism": "empty"
+        }
+      },
+      "return": {
+        "id": "story-urban-33-return",
+        "title": "房东的托付",
+        "followChoice": {
+          "id": "follow",
+          "label": "接下小修小补并记好每次工时",
+          "outcomeText": "你每月去两趟，把常见毛病都备了件。年底房东主动降了续租价，还把另一套房子也介绍给你照看。",
+          "effect": {
+            "stats": {
+              "health": -1,
+              "spirit": 2
+            }
+          },
+          "mechanism": "stats:health-1,spirit+2"
+        }
+      }
+    }
+  },
+  "knownIssues": [
+    {
+      "id": "once-promotion-lock",
+      "title": "晋升评审/带队/合伙为 once，暂缓或拒绝会永久阻断职业链",
+      "source": [
+        "src/scenarios/urban.ts:105-128",
+        "src/core/local-driver.ts:40 (once 不再次进入时间线)"
+      ],
+      "evidence": {
+        "events": {
+          "urban-review": {
+            "title": "晋升评审",
+            "once": true,
+            "requirement": {
+              "stats": {
+                "comprehension": 50
+              },
+              "requiredFlags": [
+                "proven-skill"
+              ]
+            },
+            "acceptLabel": "认真准备述职",
+            "acceptEffect": {
+              "stats": {
+                "health": -2,
+                "comprehension": 3
+              },
+              "setFlag": "promoted",
+              "setStage": 1
+            },
+            "declineLabel": "主动把机会让给别人",
+            "declineEffect": {
+              "stats": {
+                "mindset": 1
+              }
+            },
+            "source": "src/scenarios/urban.ts:105-110"
+          },
+          "urban-lead": {
+            "title": "带队机会",
+            "once": true,
+            "requirement": {
+              "minRealm": 1,
+              "requiredFlags": [
+                "promoted"
+              ]
+            },
+            "acceptLabel": "接下项目负责人",
+            "acceptEffect": {
+              "stats": {
+                "health": -3,
+                "spirit": 4,
+                "comprehension": 2
+              },
+              "setFlag": "lead",
+              "setStage": 2
+            },
+            "declineLabel": "继续专注本职工作",
+            "declineEffect": {
+              "stats": {
+                "health": 1,
+                "comprehension": 2
+              }
+            },
+            "source": "src/scenarios/urban.ts:114-119"
+          },
+          "urban-partner": {
+            "title": "合伙邀请",
+            "once": true,
+            "requirement": {
+              "minRealm": 2,
+              "stats": {
+                "spirit": 45,
+                "comprehension": 60
+              },
+              "requiredFlags": [
+                "lead"
+              ]
+            },
+            "acceptLabel": "签下合伙协议",
+            "acceptEffect": {
+              "stats": {
+                "mindset": 3
+              },
+              "setFlags": [
+                "partner"
+              ],
+              "setStage": 3
+            },
+            "declineLabel": "暂时留在原公司",
+            "declineEffect": {
+              "stats": {
+                "health": 2
+              }
+            },
+            "source": "src/scenarios/urban.ts:123-128"
+          }
+        },
+        "observedDeclineLocks": {
+          "random-seas": {
+            "lockRuns": 5,
+            "declinedByEvent": {
+              "urban-review": 5,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "acceptedByEvent": {
+              "urban-review": 4,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "witnesses": [
+              {
+                "seed": 34,
+                "eventId": "urban-review",
+                "title": "晋升评审",
+                "choiceLabel": "主动把机会让给别人",
+                "turn": 8
+              },
+              {
+                "seed": 61,
+                "eventId": "urban-review",
+                "title": "晋升评审",
+                "choiceLabel": "主动把机会让给别人",
+                "turn": 25
+              },
+              {
+                "seed": 80,
+                "eventId": "urban-review",
+                "title": "晋升评审",
+                "choiceLabel": "主动把机会让给别人",
+                "turn": 28
+              },
+              {
+                "seed": 146,
+                "eventId": "urban-review",
+                "title": "晋升评审",
+                "choiceLabel": "主动把机会让给别人",
+                "turn": 17
+              },
+              {
+                "seed": 165,
+                "eventId": "urban-review",
+                "title": "晋升评审",
+                "choiceLabel": "主动把机会让给别人",
+                "turn": 31
+              }
+            ]
+          },
+          "active-promotion": {
+            "lockRuns": 0,
+            "declinedByEvent": {
+              "urban-review": 0,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "acceptedByEvent": {
+              "urban-review": 17,
+              "urban-lead": 2,
+              "urban-partner": 0
+            },
+            "witnesses": []
+          },
+          "conservative": {
+            "lockRuns": 0,
+            "declinedByEvent": {
+              "urban-review": 0,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "acceptedByEvent": {
+              "urban-review": 0,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "witnesses": []
+          },
+          "risk-seeking": {
+            "lockRuns": 0,
+            "declinedByEvent": {
+              "urban-review": 0,
+              "urban-lead": 0,
+              "urban-partner": 0
+            },
+            "acceptedByEvent": {
+              "urban-review": 14,
+              "urban-lead": 1,
+              "urban-partner": 0
+            },
+            "witnesses": []
+          }
+        },
+        "note": "三事件均 once:true；拒绝选项不写 promoted/lead/partner 旗标，下一段晋升的前置条件因此无法满足。"
+      }
+    },
+    {
+      "id": "career-opportunity-pool-competition",
+      "title": "普通故事与重要职业机会在同一候选池竞争",
+      "source": [
+        "src/core/local-driver.ts:77-100"
+      ],
+      "evidence": {
+        "poolComposition": {
+          "staticEventPool": 8,
+          "dynamicStoryEvents": 280,
+          "activeCriticalEvents": 3
+        },
+        "byPolicy": {
+          "random-seas": {
+            "turns": 10000,
+            "storyTurns": 9693,
+            "staticTurns": 307,
+            "interludeTurns": 0,
+            "critical": {
+              "urban-review": {
+                "title": "晋升评审",
+                "once": true,
+                "eligibleTurns": 1455,
+                "eligibleRuns": 63,
+                "drawnTurns": 9,
+                "drawnRuns": 9,
+                "acceptedRuns": 4,
+                "declinedRuns": 5,
+                "neverSeenRuns": 191,
+                "eligibleButUnseenRuns": 54
+              },
+              "urban-lead": {
+                "title": "带队机会",
+                "once": true,
+                "eligibleTurns": 60,
+                "eligibleRuns": 4,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 4
+              },
+              "urban-partner": {
+                "title": "合伙邀请",
+                "once": true,
+                "eligibleTurns": 0,
+                "eligibleRuns": 0,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 0
+              }
+            }
+          },
+          "active-promotion": {
+            "turns": 8203,
+            "storyTurns": 7945,
+            "staticTurns": 258,
+            "interludeTurns": 0,
+            "critical": {
+              "urban-review": {
+                "title": "晋升评审",
+                "once": true,
+                "eligibleTurns": 2359,
+                "eligibleRuns": 118,
+                "drawnTurns": 17,
+                "drawnRuns": 17,
+                "acceptedRuns": 17,
+                "declinedRuns": 0,
+                "neverSeenRuns": 183,
+                "eligibleButUnseenRuns": 101
+              },
+              "urban-lead": {
+                "title": "带队机会",
+                "once": true,
+                "eligibleTurns": 218,
+                "eligibleRuns": 16,
+                "drawnTurns": 2,
+                "drawnRuns": 2,
+                "acceptedRuns": 2,
+                "declinedRuns": 0,
+                "neverSeenRuns": 198,
+                "eligibleButUnseenRuns": 14
+              },
+              "urban-partner": {
+                "title": "合伙邀请",
+                "once": true,
+                "eligibleTurns": 1,
+                "eligibleRuns": 1,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 1
+              }
+            }
+          },
+          "conservative": {
+            "turns": 10000,
+            "storyTurns": 9599,
+            "staticTurns": 401,
+            "interludeTurns": 0,
+            "critical": {
+              "urban-review": {
+                "title": "晋升评审",
+                "once": true,
+                "eligibleTurns": 0,
+                "eligibleRuns": 0,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 0
+              },
+              "urban-lead": {
+                "title": "带队机会",
+                "once": true,
+                "eligibleTurns": 0,
+                "eligibleRuns": 0,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 0
+              },
+              "urban-partner": {
+                "title": "合伙邀请",
+                "once": true,
+                "eligibleTurns": 0,
+                "eligibleRuns": 0,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 0
+              }
+            }
+          },
+          "risk-seeking": {
+            "turns": 7933,
+            "storyTurns": 7685,
+            "staticTurns": 248,
+            "interludeTurns": 0,
+            "critical": {
+              "urban-review": {
+                "title": "晋升评审",
+                "once": true,
+                "eligibleTurns": 2226,
+                "eligibleRuns": 113,
+                "drawnTurns": 14,
+                "drawnRuns": 14,
+                "acceptedRuns": 14,
+                "declinedRuns": 0,
+                "neverSeenRuns": 186,
+                "eligibleButUnseenRuns": 99
+              },
+              "urban-lead": {
+                "title": "带队机会",
+                "once": true,
+                "eligibleTurns": 175,
+                "eligibleRuns": 13,
+                "drawnTurns": 1,
+                "drawnRuns": 1,
+                "acceptedRuns": 1,
+                "declinedRuns": 0,
+                "neverSeenRuns": 199,
+                "eligibleButUnseenRuns": 12
+              },
+              "urban-partner": {
+                "title": "合伙邀请",
+                "once": true,
+                "eligibleTurns": 1,
+                "eligibleRuns": 1,
+                "drawnTurns": 0,
+                "drawnRuns": 0,
+                "acceptedRuns": 0,
+                "declinedRuns": 0,
+                "neverSeenRuns": 200,
+                "eligibleButUnseenRuns": 1
+              }
+            }
+          }
+        },
+        "observedEligibleButUnseen": {
+          "random-seas": {
+            "anyRuns": 58,
+            "witnesses": [
+              {
+                "seed": 4,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 17
+                  }
+                ]
+              },
+              {
+                "seed": 7,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 49
+                  }
+                ]
+              },
+              {
+                "seed": 10,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 10
+                  }
+                ]
+              },
+              {
+                "seed": 19,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-lead",
+                    "eligibleTurns": 16
+                  }
+                ]
+              },
+              {
+                "seed": 22,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 37
+                  }
+                ]
+              },
+              {
+                "seed": 23,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 19
+                  }
+                ]
+              },
+              {
+                "seed": 28,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 7
+                  }
+                ]
+              },
+              {
+                "seed": 37,
+                "turn": 50,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 7
+                  }
+                ]
+              }
+            ]
+          },
+          "active-promotion": {
+            "anyRuns": 116,
+            "witnesses": [
+              {
+                "seed": 1,
+                "turn": 41,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 39
+                  }
+                ]
+              },
+              {
+                "seed": 2,
+                "turn": 38,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 13
+                  }
+                ]
+              },
+              {
+                "seed": 3,
+                "turn": 38,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 14
+                  }
+                ]
+              },
+              {
+                "seed": 4,
+                "turn": 43,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 13
+                  }
+                ]
+              },
+              {
+                "seed": 5,
+                "turn": 43,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 29
+                  }
+                ]
+              },
+              {
+                "seed": 6,
+                "turn": 39,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 37
+                  }
+                ]
+              },
+              {
+                "seed": 7,
+                "turn": 40,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 39
+                  }
+                ]
+              },
+              {
+                "seed": 12,
+                "turn": 39,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 33
+                  }
+                ]
+              }
+            ]
+          },
+          "conservative": {
+            "anyRuns": 0,
+            "witnesses": []
+          },
+          "risk-seeking": {
+            "anyRuns": 112,
+            "witnesses": [
+              {
+                "seed": 1,
+                "turn": 40,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 38
+                  }
+                ]
+              },
+              {
+                "seed": 2,
+                "turn": 37,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 12
+                  }
+                ]
+              },
+              {
+                "seed": 3,
+                "turn": 38,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 14
+                  }
+                ]
+              },
+              {
+                "seed": 4,
+                "turn": 39,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 9
+                  }
+                ]
+              },
+              {
+                "seed": 5,
+                "turn": 40,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 26
+                  }
+                ]
+              },
+              {
+                "seed": 6,
+                "turn": 41,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 39
+                  }
+                ]
+              },
+              {
+                "seed": 7,
+                "turn": 38,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 37
+                  }
+                ]
+              },
+              {
+                "seed": 12,
+                "turn": 37,
+                "events": [
+                  {
+                    "eventId": "urban-review",
+                    "eligibleTurns": 31
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "note": "关键职业事件在多次成为合法候选时仍未被抽中；同池动态故事为每世界数百个权重 3/4 事件。"
+      }
+    },
+    {
+      "id": "story-pair-identical-effects",
+      "title": "storyPair 大量事件共享同一选择效果模板",
+      "source": [
+        "src/scenarios/story-events.ts:129-157"
+      ],
+      "evidence": {
+        "dynamicStoryEvents": 280,
+        "mainEvents": 140,
+        "returnEvents": 140,
+        "allMainHaveTwoChoices": true,
+        "allReturnHaveTwoChoices": true,
+        "mainTakeEffectSignatures": {
+          "stats:comprehension+1,health-2;flags:1": 140
+        },
+        "mainPassEffectSignatures": {
+          "empty": 140
+        },
+        "returnFollowEffectSignatures": {
+          "stats:health-1,spirit+2": 140
+        },
+        "returnDeclineEffectSignatures": {
+          "empty": 140
+        },
+        "standardPairSkeleton": {
+          "mainTake": "{health:-2, one stat +1, one event-specific flag}",
+          "mainPass": "{}",
+          "returnFollow": "{health:-1, spirit:+2}",
+          "returnDecline": "{}"
+        }
+      }
+    },
+    {
+      "id": "energy-depletion-generic-death",
+      "title": "都市精力耗尽仍触发通用“气血耗尽/陨落”结局",
+      "source": [
+        "src/core/engine.ts:866-867",
+        "src/scenarios/urban.ts:53 (health 属性名为精力)"
+      ],
+      "evidence": {
+        "healthAttributeLabel": "精力",
+        "totalUnexpectedDeathsAcrossPolicies": 400,
+        "deathsByPolicy": {
+          "random-seas": 0,
+          "active-promotion": 200,
+          "conservative": 0,
+          "risk-seeking": 200
+        },
+        "witnessSamples": [
+          {
+            "policy": "active-promotion",
+            "seed": 1,
+            "turn": 41,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 6 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 2,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 3,
+            "turn": 38,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 3 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 4,
+            "turn": 43,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 8 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 5,
+            "turn": 43,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 8 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 6,
+            "turn": 39,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 4 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 7,
+            "turn": 40,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 5 月，林舟 气血耗尽，旅途终止。"
+          },
+          {
+            "policy": "active-promotion",
+            "seed": 8,
+            "turn": 42,
+            "finalHealth": 0,
+            "ending": "【陨落】第 4 年 7 月，林舟 气血耗尽，旅途终止。"
+          }
+        ],
+        "genericEndingTemplate": "【陨落】<日期>，<玩家> 气血耗尽，旅途终止。",
+        "note": "都市是健康属性而非修仙气血；M3 目标要求非预期提前死亡率不高于 30%。"
+      }
+    },
+    {
+      "id": "rental-transaction-facts-missing",
+      "title": "合租屋漏水的押金扣除/减租只写在结果文案，状态无对应资源事实",
+      "source": [
+        "src/scenarios/story-text.ts:1043-1054 (urbanWave3 story-urban-33/33-return 文案)",
+        "src/core/types.ts:170-182 (ChoiceEffect 无资金/押金/租金字段)"
+      ],
+      "evidence": {
+        "mainEvent": {
+          "id": "story-urban-33",
+          "title": "合租屋的漏水",
+          "passChoice": {
+            "id": "pass",
+            "label": "拿盆接着，等房东处理",
+            "outcomeText": "第三天房东才来，地板已经泡得起皮。押金扣了一半，理由是「未能及时止损」。",
+            "effect": {},
+            "mechanism": "empty"
+          }
+        },
+        "returnEvent": {
+          "id": "story-urban-33-return",
+          "title": "房东的托付",
+          "followChoice": {
+            "id": "follow",
+            "label": "接下小修小补并记好每次工时",
+            "outcomeText": "你每月去两趟，把常见毛病都备了件。年底房东主动降了续租价，还把另一套房子也介绍给你照看。",
+            "effect": {
+              "stats": {
+                "health": -1,
+                "spirit": 2
+              }
+            },
+            "mechanism": "stats:health-1,spirit+2"
+          }
+        },
+        "stateResourceFieldMatches": [],
+        "choiceEffectResourceFieldMatches": [],
+        "note": "“押金扣了一半”的 pass 选项效果为 {}；“减租/降续租价”的 follow 选项只结算 health -1、spirit +2，没有押金或租金状态。"
+      }
+    }
+  ],
+  "totals": {
+    "policies": 4,
+    "runs": 800,
+    "turns": 36136,
+    "unexpectedDeaths": 400
+  }
+}
