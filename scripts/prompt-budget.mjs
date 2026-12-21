@@ -38,7 +38,7 @@ for (const profile of ['start', 'turn5', 'long']) {
         bytes += Buffer.byteLength(content);
         const reply = {
           title: '路口', narration: '你停住脚步。', actionType: 'rest', outcome: '稍歇', effect: {},
-          choices: ['走', '停'].map(label => ({ label, outcomeText: '稍歇', effect: {} })),
+          choices: ['走', '停'].map(label => ({ label, outcomeText: label === '走' ? '继续赶路' : '稍歇', effect: {} })),
         };
         return Response.json({ choices: [{ message: { content: JSON.stringify(reply) } }] });
       },
