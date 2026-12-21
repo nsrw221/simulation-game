@@ -1,0 +1,45 @@
+// 从待测工作树运行（先 npm run build）。模拟请求，不发网络流量，不打印正文。
+// 仅统计 messages.content，字符和 UTF-8 字节不能直接换算模型计费 token。
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = name => import(pathToFileURL(resolve('dist', name + '.js')));
+const { ApiDriver } = await load('core/api-driver');
+const { createGame } = await load('core/engine');
+const { BUILTIN_WORLDS } = await load('scenarios/registry');
+
+for (const profile of ['start', 'long']) {
+  let chars = 0;
+  let bytes = 0;
+  for (const { scenario } of BUILTIN_WORLDS) {
+    const state = createGame(scenario, 'api', 1);
+    if (profile === 'long') {
+      state.log = Array.from({ length: 5 }, (_, i) => ({ text: i + '旧记录。'.repeat(125) }));
+    }
+    const lengths = [];
+    const driver = new ApiDriver({
+      baseUrl: 'https://example.invalid/v1', apiKey: 'mock', model: scenario.id,
+      fallbackToLocal: false,
+      fetchImpl: async (_, options) => {
+        const content = JSON.parse(options.body).messages.map(m => m.content).join('');
+        lengths.push(content.length);
+        chars += content.length;
+        bytes += Buffer.byteLength(content);
+        const reply = {
+          title: '路口', narration: '你停住脚步。', actionType: 'rest', outcome: '稍歇', effect: {},
+          choices: ['走', '停'].map(label => ({ label, outcomeText: '稍歇', effect: {} })),
+        };
+        return Response.json({ choices: [{ message: { content: JSON.stringify(reply) } }] });
+      },
+    });
+    await driver.presentTurn(state, scenario);
+    await driver.presentAutoTurn(state, scenario);
+    await driver.interpretAction(state, scenario, '休息');
+    await driver.enhanceNarration({ title: '路口', narration: '你停住脚步。' });
+    assert.equal(lengths.length, 4, scenario.id);
+    const [turn, auto, intent, narration] = lengths;
+    console.log(profile, scenario.id, { turn, auto, intent, narration });
+  }
+  console.log(profile, 'total', { chars, bytes });
+}
