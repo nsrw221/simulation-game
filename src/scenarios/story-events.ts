@@ -1,5 +1,5 @@
 import type { Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
-import { fantasyStories, urbanStories, type StoryBlock } from './story-text.js';
+import { fantasyStories, fantasyWave2, urbanStories, urbanWave2, type StoryBlock, type StorySpec2 } from './story-text.js';
 
 /** 代码侧新局涌现事件标记；不进入世界卡、世界快照或任何卡 JSON。 */
 export const STORY_EVENTS_FLAG = 'story-events-live';
@@ -16,25 +16,39 @@ const FANTASY_GAIN_STATS: readonly StatKey[] = [
   'spirit', 'comprehension', 'comprehension', 'comprehension',
 ];
 
+// 西幻二波 A 行动获益：7 组战技、9 组洞察，按数组顺序对应。
+const FANTASY_GAIN_STATS_W2: readonly StatKey[] = [
+  'comprehension', 'spirit', 'comprehension', 'comprehension',
+  'comprehension', 'spirit', 'spirit', 'comprehension',
+  'comprehension', 'comprehension', 'spirit', 'spirit',
+  'spirit', 'comprehension', 'comprehension', 'spirit',
+];
+
 interface StoryWorldSpec {
   scenarioId: string;
   idPrefix: string;
   stories: readonly StoryBlock[];
+  wave2: readonly StorySpec2[];
   gainStat(index: number): StatKey;
+  gainStat2(index: number): StatKey;
 }
 
 const URBAN_SPEC: StoryWorldSpec = {
   scenarioId: 'urban-life',
   idPrefix: 'story-urban',
   stories: urbanStories,
+  wave2: urbanWave2,
   gainStat: () => 'comprehension',
+  gainStat2: () => 'comprehension',
 };
 
 const FANTASY_SPEC: StoryWorldSpec = {
   scenarioId: 'fantasy-adventure',
   idPrefix: 'story-fantasy',
   stories: fantasyStories,
+  wave2: fantasyWave2,
   gainStat: (index) => FANTASY_GAIN_STATS[index],
+  gainStat2: (index) => FANTASY_GAIN_STATS_W2[index],
 };
 
 const SPECS: readonly StoryWorldSpec[] = [URBAN_SPEC, FANTASY_SPEC];
@@ -45,21 +59,24 @@ export function storyAcceptedFlag(eventId: string): string {
 }
 
 /** 由 12 元组文本生成主事件与回访事件；均为一次性，纯数据、无情境模块。 */
-export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
-  const events: ScenarioEvent[] = [];
-  spec.stories.forEach((block, index) => {
-    const id = `${spec.idPrefix}-${String(index + 1).padStart(2, '0')}`;
-    events.push({
-      id, title: block[0], narration: block[1], weight: 3, once: true,
+function storyPair(
+  id: string,
+  block: StoryBlock,
+  gain: StatKey,
+  requirement?: ScenarioEvent['requirement'],
+): [ScenarioEvent, ScenarioEvent] {
+  return [
+    {
+      id, title: block[0], narration: block[1], weight: 3, once: true, ...(requirement ? { requirement } : {}),
       choices: [
         {
           id: 'take', label: block[2], outcomeText: block[3],
-          effect: { stats: { health: -2, [spec.gainStat(index)]: 1 }, setFlags: [storyAcceptedFlag(id)] },
+          effect: { stats: { health: -2, [gain]: 1 }, setFlags: [storyAcceptedFlag(id)] },
         },
         { id: 'pass', label: block[4], outcomeText: block[5], effect: {} },
       ],
-    });
-    events.push({
+    },
+    {
       id: `${id}${STORY_RETURN_SUFFIX}`, title: block[6], narration: block[7], weight: 4, once: true,
       requirement: { requiredFlags: [storyAcceptedFlag(id)] },
       choices: [
@@ -69,7 +86,26 @@ export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
         },
         { id: 'decline', label: block[10], outcomeText: block[11], effect: {} },
       ],
-    });
+    },
+  ];
+}
+
+/** 一波 16 组无门槛；二波 16 组带职级门槛或链接一波主事件的因果链。 */
+export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
+  const events: ScenarioEvent[] = [];
+  spec.stories.forEach((block, index) => {
+    const id = `${spec.idPrefix}-${String(index + 1).padStart(2, '0')}`;
+    events.push(...storyPair(id, block, spec.gainStat(index)));
+  });
+  spec.wave2.forEach((entry, index) => {
+    const id = `${spec.idPrefix}-${String(spec.stories.length + index + 1).padStart(2, '0')}`;
+    const requiredFlags = entry.after !== undefined
+      ? [storyAcceptedFlag(`${spec.idPrefix}-${String(entry.after).padStart(2, '0')}`)]
+      : undefined;
+    const requirement = requiredFlags || entry.minRealm !== undefined
+      ? { ...(requiredFlags ? { requiredFlags } : {}), ...(entry.minRealm !== undefined ? { minRealm: entry.minRealm } : {}) }
+      : undefined;
+    events.push(...storyPair(id, entry.block, spec.gainStat2(index), requirement));
   });
   return events;
 }
