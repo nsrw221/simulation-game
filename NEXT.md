@@ -1,5 +1,11 @@
 # simulation-game 开发续接
 
+## 2026-12-22 r30 M1 定向核查恢复点（tlauah，未过闸）
+
+- 2026-12-21 21:52 UTC，Cinnamon（Codex 会话用量回执）5 小时余 4%，23:42:20 UTC 重置，周余 53%，12-26 22:30:39 UTC 重置。限流与按量读数未知，其他端沿用 r28/r29，未调用付费 API。按 ≤10% 停止开发及派工，Mace 确认后接任协调及整合，不能代改 M1 接口。
+- 已核对 origin/phase1/integration = efd270c。/root/workspace/simulation-m1 的 phase1/m1-contract 从该点建立，仅 Cinnamon 写本次交接。未改玩法，无其他在途写入。
+- 定向阅读发现 core/save.ts 的 decodeState 仅识别 1/2/4，4 专属修仙。decodeChoice 经 sanitizeEffect 白名单，保存时另比较 pending 原值。恢复用快照重建场景，story-events-live 引入的动态库还依赖代码。新事实若只加类型会在解码时丢失，动态规则也需显式冻结。
+- Codex 恢复先确认指挥权及原任务归属，再按 a081eb8 M1 从五项契约设计继续。docs/PHASE1_CONTRACT.md、共享接口、兼容实现、契约测试、全测构建和独验均未完成。沿用 r29 基准，不重审全仓，不派 M2，不合主线或发布。
 ## 2026-12-22 r29 M0 独验通过（te5k2c → tivh67）
 
 - Cinnamon 指挥并整合，Pepper（DSH 自报 deepseek-flash）在 phase1/m0-baseline 从 1127935 提交 ebc3001。phase1/integration 从 a21b5fd 合入[脚本](scripts/phase1-baseline.mjs)、[方法](docs/phase1/m0-method.md)和[结果](docs/phase1/m0-baseline.json)。正式玩法未改。
