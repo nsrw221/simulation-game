@@ -115,7 +115,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 - `WorldModule` 使用 `schemaVersion`（协议结构）和 `contentVersion`（内容修订）两个版本字段；当前 `schemaVersion` 为 2。旧版 `version: 1` 世界卡与 SillyTavern 角色卡/世界书通过兼容适配器升级为同一规范化结构。
 - 世界卡是纯 JSON 数据包：`world-schema` 校验大小、必填字段、枚举、数值范围、重复 ID、引用完整性（属性、成长阶段、标签、NPC、条件/效果字段）、依赖列表与未知字段；依赖 ID 在自定义世界存储注册时对照内置/已注册世界检查。拒绝未知 `schemaVersion`。不执行脚本、HTML 或任意正则运行时。
-- 内置注册表 `src/scenarios/registry.ts` 包含 `cultivation`、`urban-life`（都市浮沉）与 `fantasy-adventure`（边陲佣兵）；后两者完全由世界卡编译，不依赖修仙突破流程。`Scenario.attributes` 与 `lifespanLabel` 驱动界面/判定标签，`setStage` 效果负责条件成长阶段推进。
+- 内置注册表 `src/scenarios/registry.ts` 包含 `cultivation`、`urban-life`（都市浮沉）与 `fantasy-adventure`（边陲佣兵）；后两者以世界卡为基础，叠加代码侧故事事件，不依赖修仙突破流程。`Scenario.attributes` 与 `lifespanLabel` 驱动界面/判定标签，`setStage` 效果负责条件成长阶段推进。
 - 自定义世界由 `world-store` 使用 `VersionedStorage` 持久化；旧版裸数组兼容读取，坏条目按条隔离并返回错误列表，整体损坏时报告 `corrupted` 而不崩溃。世界编辑器支持导入预览、校验错误提示、复制、编辑、导出、删除与损坏存储重置。
 - 新局由 `createGame()` 将规范化世界卡或内置世界的白名单纯数据内容写入 `WorldState.worldSnapshot`；读档优先由快照重新编译或恢复世界，编辑自定义世界或更新内置事件不会改变进行中的对局。内置快照只冻结标题、描述、成长阶段、事件、世界规则、隐藏分支、评级风格与自动突破开关，继续复用当前注册表的内置函数，不执行存档代码。旧存档缺少快照时按 `scenarioId` 解析当前世界并在内存中补齐，不报错清档；旧版 builtin 标记缺少内容时也按当前注册表兼容恢复。
 
@@ -123,7 +123,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 - 仅可信调用方可给世界卡校验、导入、编译与快照解码传入 `allowInternalEventSchema`。默认 schema 2 仍拒绝扩展字段。内部样例通过 `InternalEventMemoryStorage` 复用存读档及备份恢复，不落盘。卡片或快照自带的标记不能授权普通存储。
 - `world-schema.ts` 校验引用、依赖和插槽结构。每个事件最多 6 槽，每槽最多 8 个变体。条件根为第 1 层，深度最多 6，单树最多 64 节点，每事件最多 256 节点，组合组含 1–12 个子节点。
-- `evaluateCondition` 只读求值，返回 matched、unmatched 或含路径的 invalid。非法子树使整个条件无效。人物参与按在册且存活判断，不推断空间位置。历史证据限现存时间线。卡片属性阈值为 0–100，运行时按世界最高容量检查合法性，再用当前属性比较。尚未接入 Scenario 自定义容量钩子。
+- `evaluateCondition` 只读求值，返回 matched、unmatched 或含路径的 invalid。非法子树使整个条件无效。人物参与按在册且存活判断，不推断空间位置。历史证据限现存时间线。卡片属性阈值为 0–100，运行时按世界最高容量检查合法性，再用当前属性比较。传入 Scenario 时使用其自定义容量钩子。
 
 ### C 阶段内部组装与裁决
 
@@ -155,7 +155,7 @@ API 设置窗的“拉取模型列表”会调用 OpenAI 兼容的 `GET /models`
 
 ### 当前实现与目标差距
 
-| 能力 | 当前实现（v0.9.0） | 目标方向（规划，未实现） |
+| 能力 | 当前实现（v0.10.0） | 目标方向（规划，未实现） |
 |---|---|---|
 | 世界模拟 | `engine`、`world-rules`、`society`、时间推进和 `evolveYear`；NPC 以有限年度规则演化 | 世界、时间、人物、目标、资源、关系、规则与历史因果持续运行；不依赖 AI 实时可用 |
 | 事件调度 | `LocalDriver` 过滤 `eventPool` 并按权重抽取；`ApiDriver` 可生成或完整匹配本地事件；隐藏分支由规则触发 | 独立判断事件条件、历史后续、人物行动、失效/错过/被完成状态，以及玩家参与或自动处理；优先复用既有 flags/requirements/NPC/时间机制 |

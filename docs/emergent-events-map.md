@@ -52,7 +52,7 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 
 仅 `studyCauseTrial()` 启用，内置修仙不含这条链。已有合作历史（study-cross、study-split、study-returned 任一），苏晚晴在年度结算前后存活、目标为修炼且境界提升，才写入 `study-cause-ready`。人物仍在场时，`study-cause-visit` 可参与抽取。选项随合作历史变化，可以印证或退出。完成或退出后不再出现。
 
-### 3. 涌现事件库 story-*（本分支新增，默认关闭）
+### 3. 涌现事件库 story-*（网页本地新局默认开启）
 
 开关：`createGame` 选项 `storyEvents:true` → flags 写入 `story-events-live`（仅新局显式开启；旧档与未开启局事件池完全不变）。
 
@@ -76,7 +76,7 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 - 24 组独立 + 12 组因果链；ID 续号 `story-urban-65..100` / `story-fantasy-65..100`，回访同挂 `-return`；
 - 链式 after 共 12 条/世界，引用既有主事件 1–64；四波每世界 minRealm 0/1/2/3 = 24/6/4/2（独立事件 minRealm 0，链式 1–3）；
 - 全池累计 100 主 + 100 回访/世界（200 个 story-* 事件）；该职级分布是为在 100 回合测试内把都市/西幻 ID 重复率压到 <15% 的取舍。
-- 当前 storyEvents 仍默认关闭，UI 新局入口未接；可经 createGame 选项、覆盖率脚本或测试开启；四波普通故事本身不含条件模块。五波的 API 分流见下节。
+- 四波普通故事本身不含条件模块。五波的 API 分流见下节。
 
 **五波（已接入，每世界再 +24 主 +24 回访 = 48 个，含随机组合因果链）**
 - 12 组独立事件 + 12 组随机组合链；ID 续号 `story-urban-101..124` / `story-fantasy-101..124`，回访同挂 `-return`；
@@ -86,7 +86,7 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 
 ## 二、事件选择路径（每回合）
 
-五波开启后，都市和西幻的动态池始终包含带条件的事件。手动和看海的 API 事件请求都由 `ApiDriver.useLocalEventPool` 在准入筛选前交给本地驱动，即使当前没有解锁任何组合链，也不会请求模型。普通界面新局未传入 `storyEvents`，都市项目勾选框只控制项目线。下图展示本地抽取流程。
+五波开启后，都市和西幻的动态池始终包含带条件的事件。手动和看海的 API 事件请求都由 `ApiDriver.useLocalEventPool` 在准入筛选前交给本地驱动，即使当前没有解锁任何组合链，也不会请求模型。v0.10.0 网页只对都市与西幻本地新局和本地看海默认传入 `storyEvents:true`，可取消勾选。API 新局不启用故事库。都市项目勾选框只控制项目线。下图展示本地抽取流程。
 
 ```
 createGame(scenario, mode, seed, options)

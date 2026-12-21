@@ -1,6 +1,6 @@
 # Simulation Game：通用无限流模拟器开发规划
 
-> v1.8 是规划修订号。产品为 v0.9.0，发布规则见 [VERSIONING.md](./VERSIONING.md)。当前任务与验收入口见 [NEXT.md](../NEXT.md)。
+> v1.8 是规划修订号。产品为 v0.10.0，发布规则见 [VERSIONING.md](./VERSIONING.md)。当前任务与验收入口见 [NEXT.md](../NEXT.md)。
 
 规划文档初版：v1.0 提案 | 2026-12-17 | 基线：main tree `1d0aa734a6f68de623dff77aa5d656267a46b791`
 规划文档修订：v1.8（2026-12-18） | 仓库基线：`84a13f8`
