@@ -1,6 +1,6 @@
 import { evaluateCondition } from './event-condition.js';
 import type {
-  Choice, EventPredicate, EventSlot, EventVariant, ScenarioEvent, WorldState,
+  Choice, EventPredicate, EventSlot, EventVariant, Scenario, ScenarioEvent, WorldState,
 } from './types.js';
 
 /** 情境事实只读值：由具体世界代码整理，通用组合函数不解释其含义。 */
@@ -145,6 +145,7 @@ function validateHideChoiceIds(event: ScenarioEvent, declared: Set<string>): voi
 function selectVariants(
   event: ScenarioEvent,
   state: Readonly<WorldState>,
+  scenario?: Scenario,
 ): SelectedVariant[] | null {
   const selected: SelectedVariant[] = [];
   for (const orderedSlot of orderedSlots(event.slots ?? [])) {
@@ -153,7 +154,7 @@ function selectVariants(
     for (const entry of variants) {
       if (entry.variant.fallback === true) continue;
       const condition = entry.variant.condition;
-      const status = condition === undefined ? 'matched' : evaluateCondition(condition, state).status;
+      const status = condition === undefined ? 'matched' : evaluateCondition(condition, state, scenario).status;
       if (status === 'invalid') return null;
       if (status === 'matched' && (!orderedSlot.slot.exclusive || matched.length === 0)) matched.push(entry);
     }
@@ -172,11 +173,15 @@ function selectVariants(
 }
 
 // 仅采纳命中分支中的正向人物证据，不从否定、未命中分支或效果目标猜姓名。
-function participants(condition: EventPredicate | undefined, state: Readonly<WorldState>): string[] {
-  if (!condition || evaluateCondition(condition, state).status !== 'matched') return [];
+function participants(
+  condition: EventPredicate | undefined,
+  state: Readonly<WorldState>,
+  scenario?: Scenario,
+): string[] {
+  if (!condition || evaluateCondition(condition, state, scenario).status !== 'matched') return [];
   switch (condition.op) {
     case 'all':
-    case 'any': return condition.nodes.flatMap(node => participants(node, state));
+    case 'any': return condition.nodes.flatMap(node => participants(node, state, scenario));
     case 'npcPresent':
     case 'npcAffinityGte':
     case 'npcAffinityLte': return [condition.npcId];
@@ -185,7 +190,8 @@ function participants(condition: EventPredicate | undefined, state: Readonly<Wor
 }
 
 function composeNarration(
-  event: ScenarioEvent, selected: readonly SelectedVariant[], state: Readonly<WorldState>, diagnostics: string[],
+  event: ScenarioEvent, selected: readonly SelectedVariant[], state: Readonly<WorldState>,
+  diagnostics: string[], scenario?: Scenario,
 ): string | null {
   const overrides = selected.filter(e => e.variant.bodyOverride !== undefined);
   const winner = overrides[0]?.variant;
@@ -202,8 +208,8 @@ function composeNarration(
       lines.push(text);
       continue;
     }
-    const local = participants(condition, state);
-    const ids = new Set(local.length ? local : participants(event.condition, state));
+    const local = participants(condition, state, scenario);
+    const ids = new Set(local.length ? local : participants(event.condition, state, scenario));
     const name = ids.size === 1 ? state.characters[[...ids][0]]?.name : undefined;
     if (!name?.trim()) {
       diagnostics.push('正文中的【姓名】缺少唯一可参与人物');
@@ -244,21 +250,26 @@ function compositionSources(
 export function resolveModularEvent(
   event: ScenarioEvent,
   state: Readonly<WorldState>,
+  scenario?: Scenario,
 ): ScenarioEvent | null {
-  return inspectModularEvent(event, state).event;
+  return inspectModularEvent(event, state, scenario).event;
 }
 
 /** 作者预览可读取冲突位置。诊断只属于本次解析，不进入事件、存档或运行日志。 */
-export function inspectModularEvent(event: ScenarioEvent, state: Readonly<WorldState>) {
+export function inspectModularEvent(
+  event: ScenarioEvent,
+  state: Readonly<WorldState>,
+  scenario?: Scenario,
+) {
   const diagnostics: string[] = [];
-  return { event: assembleEvent(event, state, diagnostics), diagnostics };
+  return { event: assembleEvent(event, state, diagnostics, scenario), diagnostics };
 }
 
 function assembleEvent(
-  event: ScenarioEvent, state: Readonly<WorldState>, diagnostics: string[],
+  event: ScenarioEvent, state: Readonly<WorldState>, diagnostics: string[], scenario?: Scenario,
 ): ScenarioEvent | null {
   if (event.condition !== undefined
-    && evaluateCondition(event.condition, state).status !== 'matched') {
+    && evaluateCondition(event.condition, state, scenario).status !== 'matched') {
     return null;
   }
 
@@ -269,9 +280,9 @@ function assembleEvent(
     : event.choices.find((choice) => choice.id === event.exitChoiceId);
   if (event.exitChoiceId !== undefined && !exitChoice) return null;
 
-  const selected = selectVariants(event, state);
+  const selected = selectVariants(event, state, scenario);
   if (!selected) return null;
-  const narration = composeNarration(event, selected, state, diagnostics);
+  const narration = composeNarration(event, selected, state, diagnostics, scenario);
   if (narration === null || narration.length > MAX_EVENT_NARRATION) return null;
 
   const hidden = new Set<string>();
