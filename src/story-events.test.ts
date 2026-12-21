@@ -1,0 +1,181 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyChoice, createGame, loadGameResult, saveGame } from './core/engine.js';
+import { isEventEligible, LocalDriver } from './core/local-driver.js';
+import { compileWorldModule } from './core/world-module.js';
+import type { Choice, Scenario, WorldState } from './core/types.js';
+import type { KeyValueStorage } from './core/storage.js';
+import { getBuiltinScenario, withBuiltinScenarioExtensions } from './scenarios/registry.js';
+import { fantasyWorld } from './scenarios/fantasy.js';
+import { urbanWorld } from './scenarios/urban.js';
+import {
+  STORY_EVENTS_FLAG,
+  STORY_RETURN_SUFFIX,
+  storyAcceptedFlag,
+  storyEventsFor,
+  withStoryEvents,
+} from './scenarios/story-events.js';
+import { fantasyStories, urbanStories } from './scenarios/story-text.js';
+
+const driver = new LocalDriver();
+const urban = getBuiltinScenario('urban-life');
+const fantasy = getBuiltinScenario('fantasy-adventure');
+assert.ok(urban && fantasy);
+
+function memoryStorage(): KeyValueStorage {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+    removeItem: (key) => { values.delete(key); },
+  };
+}
+
+function storyPool(state: WorldState, scenario: Scenario) {
+  return (scenario.buildDynamicEvents?.(state) ?? []).filter((event) => event.id.startsWith('story-'));
+}
+
+test('涌现事件构建：都市/西幻各 16 主 16 回访，ID 与效果符合机制约定', () => {
+  const urbanEvents = storyEventsFor({ scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories, gainStat: () => 'comprehension' });
+  assert.equal(urbanEvents.length, 32);
+  const main = urbanEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
+  const returns = urbanEvents.filter((event) => event.id.endsWith(STORY_RETURN_SUFFIX));
+  assert.equal(main.length, 16);
+  assert.equal(returns.length, 16);
+  assert.equal(main[0].id, 'story-urban-01');
+  assert.equal(returns[0].id, 'story-urban-01-return');
+  for (const event of urbanEvents) {
+    assert.equal(event.once, true);
+    assert.ok(event.choices.length >= 2);
+    for (const choice of event.choices) {
+      assert.ok(!choice.label.includes('（'), `选项 ${event.id}/${choice.id} 仍带注释`);
+    }
+  }
+  // 主事件：A 付 2 精力换 1 专业并立接手标记；B 无数值
+  const take = main[0].choices[0];
+  assert.deepEqual(take.effect.stats, { health: -2, comprehension: 1 });
+  assert.deepEqual(take.effect.setFlags, [storyAcceptedFlag('story-urban-01')]);
+  assert.deepEqual(main[0].choices[1].effect, {});
+  // 回访：接手付 1 精力换 2 人脉；拒绝无数值；须持接手标记
+  assert.deepEqual(returns[0].requirement, { requiredFlags: [storyAcceptedFlag('story-urban-01')] });
+  assert.deepEqual(returns[0].choices[0].effect.stats, { health: -1, spirit: 2 });
+  assert.deepEqual(returns[0].choices[1].effect, {});
+});
+
+test('涌现事件构建：西幻 A 行动按组映射战技或洞察', () => {
+  const fantasyEvents = storyEventsFor({ scenarioId: 'fantasy-adventure', idPrefix: 'story-fantasy', stories: fantasyStories, gainStat: (i) => (['spirit', 'comprehension', 'spirit', 'comprehension', 'spirit', 'spirit', 'comprehension', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'spirit', 'comprehension', 'comprehension', 'comprehension'] as const)[i] });
+  const main = fantasyEvents.filter((event) => !event.id.endsWith(STORY_RETURN_SUFFIX));
+  assert.equal(main.length, 16);
+  assert.deepEqual(main[0].choices[0].effect.stats, { health: -2, spirit: 1 });
+  assert.deepEqual(main[1].choices[0].effect.stats, { health: -2, comprehension: 1 });
+  assert.deepEqual(main[5].choices[0].effect.stats, { health: -2, spirit: 1 });
+  const spiritCount = main.filter((event) => event.choices[0].effect.stats?.spirit === 1).length;
+  assert.equal(spiritCount, 6);
+});
+
+test('未显式开启时新局与旧局都没有涌现事件', async () => {
+  for (const scenario of [urban, fantasy]) {
+    const state = createGame(scenario, 'local', 7, { growthRules: 'v2' });
+    assert.ok(!state.flags.includes(STORY_EVENTS_FLAG));
+    assert.equal(storyPool(state, scenario).length, 0);
+    let current = state;
+    for (let turn = 0; turn < 30 && current.status === 'playing'; turn++) {
+      const { presentation, nextRngState } = await driver.presentTurn(current, scenario);
+      assert.ok(!presentation.eventId?.startsWith('story-'));
+      const choice = presentation.choices[0];
+      current = applyChoice({ ...current, pending: presentation, rngState: nextRngState }, choice, nextRngState, scenario);
+    }
+  }
+});
+
+test('开启后涌现事件可抽取，A 行动结算数值并立标记', async () => {
+  const state = createGame(urban, 'local', 11, { growthRules: 'v2', storyEvents: true });
+  assert.ok(state.flags.includes(STORY_EVENTS_FLAG));
+  assert.equal(storyPool(state, urban).length, 32);
+  const before = state.characters[state.playerId].stats;
+  const main = storyPool(state, urban).find((event) => event.id === 'story-urban-01');
+  assert.ok(main);
+  const take = main.choices[0];
+  const next = applyChoice(state, { ...take, eventId: main.id }, state.rngState, urban);
+  const after = next.characters[next.playerId].stats;
+  assert.equal(after.health, before.health - 2);
+  assert.equal(after.comprehension, before.comprehension + 1);
+  assert.ok(next.flags.includes(storyAcceptedFlag('story-urban-01')));
+});
+
+test('回访仅在 A 行动接手后准入，且主事件与回访均一次性', async () => {
+  const state = createGame(fantasy, 'local', 3, { growthRules: 'v2', storyEvents: true });
+  const main = storyPool(state, fantasy).find((event) => event.id === 'story-fantasy-01');
+  const follow = storyPool(state, fantasy).find((event) => event.id === 'story-fantasy-01-return');
+  assert.ok(main && follow);
+  assert.equal(isEventEligible(state, fantasy, follow), false);
+  assert.equal(isEventEligible(state, fantasy, main), true);
+  const accepted = applyChoice(state, { ...main.choices[0], eventId: main.id }, state.rngState, fantasy);
+  assert.equal(isEventEligible(accepted, fantasy, follow), true);
+  assert.equal(isEventEligible(accepted, fantasy, main), false, '主事件结算后不得再次准入');
+  const declined = applyChoice(state, { ...main.choices[1], eventId: main.id }, state.rngState, fantasy);
+  assert.equal(isEventEligible(declined, fantasy, follow), false, 'B 行动不产生回访');
+  const done = applyChoice(accepted, { ...follow.choices[0], eventId: follow.id }, accepted.rngState, fantasy);
+  assert.equal(isEventEligible(done, fantasy, follow), false, '回访结算后不得再次准入');
+});
+
+test('涌现事件在多种子下真实出现且不同局重复为 0', async () => {
+  for (const [scenario, seeds] of [[urban, [1, 2, 3]], [fantasy, [4, 5, 6]]] as const) {
+    for (const seed of seeds) {
+      let state = createGame(scenario, 'local', seed, { growthRules: 'v2', storyEvents: true });
+      const seen = new Set<string>();
+      for (let turn = 0; turn < 40 && state.status === 'playing'; turn++) {
+        const { presentation, nextRngState } = await driver.presentTurn(state, scenario);
+        const eventId = presentation.eventId ?? '';
+        if (eventId.startsWith('story-')) {
+          assert.ok(!seen.has(eventId), `种子 ${seed} 涌现事件 ${eventId} 重复出现`);
+          seen.add(eventId);
+        }
+        const choice: Choice = presentation.choices[0];
+        state = applyChoice({ ...state, pending: presentation, rngState: nextRngState }, choice, nextRngState, scenario);
+      }
+      assert.ok(seen.size > 0, `种子 ${seed} 40 回合内未出现涌现事件`);
+    }
+  }
+});
+
+test('涌现待选经普通存储存读一致，读档场景恢复涌现钩子', async () => {
+  const state = createGame(urban, 'local', 5, { growthRules: 'v2', storyEvents: true });
+  const main = storyPool(state, urban).find((event) => event.id === 'story-urban-02');
+  assert.ok(main);
+  const pendingState = {
+    ...state,
+    pending: {
+      eventId: main.id, title: main.title, narration: main.narration,
+      choices: main.choices.map((choice) => ({ ...choice, eventId: main.id })),
+      source: 'local' as const,
+    },
+  };
+  const storage = memoryStorage();
+  const saved = saveGame(storage, 'story-slot', pendingState);
+  assert.equal(saved.ok, true);
+  const loaded = loadGameResult(storage, 'story-slot');
+  assert.equal(loaded.status, 'ok');
+  assert.deepEqual(loaded.value, pendingState);
+  const restored = withBuiltinScenarioExtensions(compileWorldModule(urbanWorld));
+  const pool = storyPool(loaded.value!, restored);
+  assert.equal(pool.length, 32);
+});
+
+test('API 原创效果不得伪造涌现标记', () => {
+  const state = createGame(urban, 'local', 9, { growthRules: 'v2', storyEvents: true });
+  assert.equal(urban.canAcceptApiEffect?.(state, { setFlag: storyAcceptedFlag('story-urban-01') }), false);
+  assert.equal(urban.canAcceptApiEffect?.(state, { setFlags: ['story-events-live'] }), false);
+  assert.equal(urban.canAcceptApiEffect?.(state, { setFlag: 'proven-skill' }), true);
+  assert.equal(fantasy.canAcceptApiEffect?.(state, { setFlags: ['story-fantasy-03-accepted'] }), false);
+});
+
+test('包装幂等且非目标世界原样返回', () => {
+  const base = compileWorldModule(fantasyWorld);
+  const once = withStoryEvents(base);
+  const twice = withStoryEvents(once);
+  assert.equal(twice, once);
+  const cultivation = getBuiltinScenario('cultivation');
+  assert.ok(cultivation);
+  assert.equal(withStoryEvents(cultivation), cultivation);
+});

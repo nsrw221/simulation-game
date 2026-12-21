@@ -3,6 +3,7 @@ import { compileWorldModule } from '../core/world-module.js';
 import { cultivationScenario } from './cultivation.js';
 import { fantasyWorld } from './fantasy.js';
 import { urbanWorld } from './urban.js';
+import { withStoryEvents } from './story-events.js';
 import { withUrbanProjectLive } from './urban-project-live.js';
 
 export interface BuiltinWorldEntry {
@@ -12,8 +13,8 @@ export interface BuiltinWorldEntry {
   builtin: true;
 }
 
-const urbanScenario = withUrbanProjectLive(compileWorldModule(urbanWorld));
-const fantasyScenario = compileWorldModule(fantasyWorld);
+const urbanScenario = withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld)));
+const fantasyScenario = withStoryEvents(compileWorldModule(fantasyWorld));
 
 /** 内置内容注册表：修仙为既有引擎适配基线，另外两个世界完全由世界卡编译接入。 */
 export const BUILTIN_WORLDS: readonly BuiltinWorldEntry[] = [
@@ -32,8 +33,10 @@ export function getBuiltinScenario(worldId: string): Scenario | undefined {
 
 /**
  * 存档里解析出的内置世界场景也要恢复代码侧钩子。
- * 目前只有都市局的代码侧开关；非内置/非都市场景原样返回。
+ * 都市局恢复项目调整与涌现事件开关，西幻局恢复涌现事件开关；其余场景原样返回。
  */
 export function withBuiltinScenarioExtensions(scenario: Scenario): Scenario {
-  return scenario.id === 'urban-life' ? withUrbanProjectLive(scenario) : scenario;
+  if (scenario.id === 'urban-life') return withUrbanProjectLive(withStoryEvents(scenario));
+  if (scenario.id === 'fantasy-adventure') return withStoryEvents(scenario);
+  return scenario;
 }

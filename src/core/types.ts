@@ -368,6 +368,12 @@ export interface Scenario {
    * 返回的新状态只通过既有 flags 数组携带启用标记。
    */
   enableUrbanProjectLive?(state: WorldState): WorldState;
+  /**
+   * 代码侧新局涌现事件开关（不进入世界卡、世界快照或存档结构）。
+   * 仅新开内置都市/西幻局且调用方显式传 createGame options.storyEvents 时启用；
+   * 返回的新状态只通过既有 flags 数组携带启用标记。
+   */
+  enableStoryEvents?(state: WorldState): WorldState;
   eventPool: ScenarioEvent[];
   /** 只在已复制的工作状态上执行，不向其他剧本隐式添加角色或规则。 */
   evolveYear?(state: WorldState, effect: ChoiceEffect, scenario?: Scenario): string[];

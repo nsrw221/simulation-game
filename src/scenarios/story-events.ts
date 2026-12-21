@@ -1,0 +1,122 @@
+import type { Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
+import { fantasyStories, urbanStories, type StoryBlock } from './story-text.js';
+
+/** 代码侧新局涌现事件标记；不进入世界卡、世界快照或任何卡 JSON。 */
+export const STORY_EVENTS_FLAG = 'story-events-live';
+
+/** 涌现事件标题前缀与回访后缀，覆盖率脚本按此前缀统计。 */
+export const STORY_EVENT_PREFIX = 'story-';
+export const STORY_RETURN_SUFFIX = '-return';
+
+// 西幻 A 行动的获益属性：战技（spirit）或洞察（comprehension），与 story-text 原始机制约定一致。
+const FANTASY_GAIN_STATS: readonly StatKey[] = [
+  'spirit', 'comprehension', 'spirit', 'comprehension',
+  'spirit', 'spirit', 'comprehension', 'comprehension',
+  'comprehension', 'spirit', 'comprehension', 'comprehension',
+  'spirit', 'comprehension', 'comprehension', 'comprehension',
+];
+
+interface StoryWorldSpec {
+  scenarioId: string;
+  idPrefix: string;
+  stories: readonly StoryBlock[];
+  gainStat(index: number): StatKey;
+}
+
+const URBAN_SPEC: StoryWorldSpec = {
+  scenarioId: 'urban-life',
+  idPrefix: 'story-urban',
+  stories: urbanStories,
+  gainStat: () => 'comprehension',
+};
+
+const FANTASY_SPEC: StoryWorldSpec = {
+  scenarioId: 'fantasy-adventure',
+  idPrefix: 'story-fantasy',
+  stories: fantasyStories,
+  gainStat: (index) => FANTASY_GAIN_STATS[index],
+};
+
+const SPECS: readonly StoryWorldSpec[] = [URBAN_SPEC, FANTASY_SPEC];
+
+/** A 行动接手的标记：回访事件仅在该标记存在时进入候选池。 */
+export function storyAcceptedFlag(eventId: string): string {
+  return `${eventId}-accepted`;
+}
+
+/** 由 12 元组文本生成主事件与回访事件；均为一次性，纯数据、无情境模块。 */
+export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
+  const events: ScenarioEvent[] = [];
+  spec.stories.forEach((block, index) => {
+    const id = `${spec.idPrefix}-${String(index + 1).padStart(2, '0')}`;
+    events.push({
+      id, title: block[0], narration: block[1], weight: 3, once: true,
+      choices: [
+        {
+          id: 'take', label: block[2], outcomeText: block[3],
+          effect: { stats: { health: -2, [spec.gainStat(index)]: 1 }, setFlags: [storyAcceptedFlag(id)] },
+        },
+        { id: 'pass', label: block[4], outcomeText: block[5], effect: {} },
+      ],
+    });
+    events.push({
+      id: `${id}${STORY_RETURN_SUFFIX}`, title: block[6], narration: block[7], weight: 4, once: true,
+      requirement: { requiredFlags: [storyAcceptedFlag(id)] },
+      choices: [
+        {
+          id: 'follow', label: block[8], outcomeText: block[9],
+          effect: { stats: { health: -1, spirit: 2 } },
+        },
+        { id: 'decline', label: block[10], outcomeText: block[11], effect: {} },
+      ],
+    });
+  });
+  return events;
+}
+
+function isStoryFlag(flag: string): boolean {
+  return flag === STORY_EVENTS_FLAG || flag.startsWith(STORY_EVENT_PREFIX);
+}
+
+const storyScenarios = new WeakSet<Scenario>();
+const storyHooks = new WeakSet<Function>();
+
+/**
+ * 给内置都市/西幻场景叠加涌现事件库的代码侧行为：
+ * - 仅当状态带有显式新局标记时，才把 story-* 主事件与 story-*-return 回访加入候选池；
+ * - 回访仅在对应 A 行动接手标记存在时准入，均为一次性事件；
+ * - 事件池、世界卡和快照保持原样，存档不写入任何模块定义；
+ * - 未启用标记的旧局与未显式开启的新局保持原事件池不变。
+ */
+export function withStoryEvents(scenario: Scenario): Scenario {
+  const spec = SPECS.find((entry) => entry.scenarioId === scenario.id);
+  if (!spec || storyScenarios.has(scenario)
+    || (scenario.buildDynamicEvents !== undefined && storyHooks.has(scenario.buildDynamicEvents))) {
+    return scenario;
+  }
+  const events = storyEventsFor(spec);
+  const previousBuild = scenario.buildDynamicEvents;
+  const previousEnable = scenario.enableStoryEvents;
+  const wrapped: Scenario = {
+    ...scenario,
+    canAcceptApiEffect(state, effect) {
+      if ((effect.setFlag && isStoryFlag(effect.setFlag))
+        || effect.setFlags?.some(isStoryFlag)) return false;
+      return scenario.canAcceptApiEffect?.(state, effect) ?? true;
+    },
+    buildDynamicEvents(state) {
+      const dynamic = previousBuild ? previousBuild.call(scenario, state) : [];
+      if (!state.flags.includes(STORY_EVENTS_FLAG)) return dynamic;
+      const present = new Set(dynamic.map((event) => event.id));
+      return [...dynamic, ...events.filter((event) => !present.has(event.id))];
+    },
+    enableStoryEvents(state: WorldState) {
+      const next = previousEnable ? previousEnable.call(scenario, state) : state;
+      if (next.flags.includes(STORY_EVENTS_FLAG)) return next;
+      return { ...next, flags: [...next.flags, STORY_EVENTS_FLAG] };
+    },
+  };
+  storyHooks.add(wrapped.buildDynamicEvents!);
+  storyScenarios.add(wrapped);
+  return wrapped;
+}

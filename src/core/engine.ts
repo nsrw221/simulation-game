@@ -34,6 +34,8 @@ export interface CreateGameOptions {
   growthRules?: WorldState['growthRules'];
   /** 仅新开内置都市局时显式启用都市项目调整样例；不写入世界卡或存档协议。 */
   urbanProjectLive?: boolean;
+  /** 仅新开内置都市/西幻局时显式启用涌现事件库；不写入世界卡或存档协议，旧局忽略。 */
+  storyEvents?: boolean;
 }
 
 export function createGame(
@@ -48,9 +50,12 @@ export function createGame(
     ? scenario.createGrowthInitialState(mode, seed)
     : undefined;
   const initialState = growthState ?? scenario.createInitialState(mode, seed);
-  const state = options?.urbanProjectLive === true && scenario.enableUrbanProjectLive
+  const liveState = options?.urbanProjectLive === true && scenario.enableUrbanProjectLive
     ? scenario.enableUrbanProjectLive(initialState)
     : initialState;
+  const state = options?.storyEvents === true && scenario.enableStoryEvents
+    ? scenario.enableStoryEvents(liveState)
+    : liveState;
   return {
     ...state,
     runId: state.runId ?? createRandomId('run'),
