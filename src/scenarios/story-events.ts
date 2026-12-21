@@ -1,5 +1,5 @@
 import type { Scenario, ScenarioEvent, StatKey, WorldState } from '../core/types.js';
-import { fantasyStories, fantasyWave2, urbanStories, urbanWave2, type StoryBlock, type StorySpec2 } from './story-text.js';
+import { fantasyStories, fantasyWave2, fantasyWave3, urbanStories, urbanWave2, urbanWave3, type StoryBlock, type StorySpec2 } from './story-text.js';
 
 /** 代码侧新局涌现事件标记；不进入世界卡、世界快照或任何卡 JSON。 */
 export const STORY_EVENTS_FLAG = 'story-events-live';
@@ -24,13 +24,27 @@ const FANTASY_GAIN_STATS_W2: readonly StatKey[] = [
   'spirit', 'comprehension', 'comprehension', 'spirit',
 ];
 
+// 西幻三波 A 行动获益：13 组战技、19 组洞察，按数组顺序对应。
+const FANTASY_GAIN_STATS_W3: readonly StatKey[] = [
+  'comprehension', 'spirit', 'comprehension', 'spirit',
+  'comprehension', 'comprehension', 'comprehension', 'comprehension',
+  'spirit', 'comprehension', 'comprehension', 'spirit',
+  'comprehension', 'comprehension', 'spirit', 'comprehension',
+  'spirit', 'spirit', 'spirit', 'comprehension',
+  'comprehension', 'comprehension', 'comprehension', 'spirit',
+  'spirit', 'comprehension', 'spirit', 'comprehension',
+  'comprehension', 'spirit', 'comprehension', 'spirit',
+];
+
 interface StoryWorldSpec {
   scenarioId: string;
   idPrefix: string;
   stories: readonly StoryBlock[];
   wave2: readonly StorySpec2[];
+  wave3: readonly StorySpec2[];
   gainStat(index: number): StatKey;
   gainStat2(index: number): StatKey;
+  gainStat3(index: number): StatKey;
 }
 
 const URBAN_SPEC: StoryWorldSpec = {
@@ -38,8 +52,10 @@ const URBAN_SPEC: StoryWorldSpec = {
   idPrefix: 'story-urban',
   stories: urbanStories,
   wave2: urbanWave2,
+  wave3: urbanWave3,
   gainStat: () => 'comprehension',
   gainStat2: () => 'comprehension',
+  gainStat3: () => 'comprehension',
 };
 
 const FANTASY_SPEC: StoryWorldSpec = {
@@ -47,8 +63,10 @@ const FANTASY_SPEC: StoryWorldSpec = {
   idPrefix: 'story-fantasy',
   stories: fantasyStories,
   wave2: fantasyWave2,
+  wave3: fantasyWave3,
   gainStat: (index) => FANTASY_GAIN_STATS[index],
   gainStat2: (index) => FANTASY_GAIN_STATS_W2[index],
+  gainStat3: (index) => FANTASY_GAIN_STATS_W3[index],
 };
 
 const SPECS: readonly StoryWorldSpec[] = [URBAN_SPEC, FANTASY_SPEC];
@@ -90,23 +108,26 @@ function storyPair(
   ];
 }
 
-/** 一波 16 组无门槛；二波 16 组带职级门槛或链接一波主事件的因果链。 */
+/** 一波 16 组无门槛；二/三波带职级门槛或链接既有主事件的因果链（after 可挂任意前序序号）。 */
 export function storyEventsFor(spec: StoryWorldSpec): ScenarioEvent[] {
   const events: ScenarioEvent[] = [];
   spec.stories.forEach((block, index) => {
     const id = `${spec.idPrefix}-${String(index + 1).padStart(2, '0')}`;
     events.push(...storyPair(id, block, spec.gainStat(index)));
   });
-  spec.wave2.forEach((entry, index) => {
-    const id = `${spec.idPrefix}-${String(spec.stories.length + index + 1).padStart(2, '0')}`;
-    const requiredFlags = entry.after !== undefined
-      ? [storyAcceptedFlag(`${spec.idPrefix}-${String(entry.after).padStart(2, '0')}`)]
-      : undefined;
-    const requirement = requiredFlags || entry.minRealm !== undefined
-      ? { ...(requiredFlags ? { requiredFlags } : {}), ...(entry.minRealm !== undefined ? { minRealm: entry.minRealm } : {}) }
-      : undefined;
-    events.push(...storyPair(id, entry.block, spec.gainStat2(index), requirement));
-  });
+  for (const [waveIndex, wave] of [spec.wave2, spec.wave3].entries()) {
+    const gain = waveIndex === 0 ? spec.gainStat2 : spec.gainStat3;
+    wave.forEach((entry, index) => {
+      const id = `${spec.idPrefix}-${String(spec.stories.length + waveIndex * 16 + index + 1).padStart(2, '0')}`;
+      const requiredFlags = entry.after !== undefined
+        ? [storyAcceptedFlag(`${spec.idPrefix}-${String(entry.after).padStart(2, '0')}`)]
+        : undefined;
+      const requirement = requiredFlags || entry.minRealm !== undefined
+        ? { ...(requiredFlags ? { requiredFlags } : {}), ...(entry.minRealm !== undefined ? { minRealm: entry.minRealm } : {}) }
+        : undefined;
+      events.push(...storyPair(id, entry.block, gain(index), requirement));
+    });
+  }
   return events;
 }
 

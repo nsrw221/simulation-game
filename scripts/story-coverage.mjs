@@ -3,8 +3,9 @@
  * 故事覆盖离线功能回归。
  *
  * 先在待测工作树执行 npm run build，再从其根目录运行：
- *   node scripts/story-coverage.mjs [--stories]
+ *   node scripts/story-coverage.mjs [--stories] [--turns=N]
  *
+ * --turns=N 设置每局最大回合数（正整数，默认 30，保持旧基线口径）；100 用于长局复测。
  * --stories 只给新局传入 createGame options.storyEvents=true；没有该选项的旧构建会忽略它。
  * story-* 主事件与 story-*-return 回访事件都按 STORY_PREFIX 计入独立覆盖与次数。
  *
@@ -26,7 +27,12 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 const SEEDS = 200;
-const MAX_TURNS = 30;
+const turnsArg = process.argv.find((arg) => arg.startsWith('--turns='));
+const MAX_TURNS = turnsArg ? Number(turnsArg.split('=')[1]) : 30;
+if (!Number.isInteger(MAX_TURNS) || MAX_TURNS < 1) {
+  console.error(`--turns 须为正整数，收到 ${turnsArg}`);
+  process.exit(1);
+}
 const STORY_PREFIX = 'story-';
 const STORIES = process.argv.includes('--stories');
 const storyOptions = STORIES ? { storyEvents: true } : {};
