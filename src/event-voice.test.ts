@@ -106,3 +106,39 @@ test('长结算同时保留选择和余波，不能把相同后果但不同费�
   assert.doesNotMatch(fact, /[\uD800-\uDFFF]/u);
   assert.ok(fact.length <= entry.title.length + 123);
 });
+
+test('事件只发一份属性与记忆，重复结算仍可识别，危急状态保留', async () => {
+  const state = createGame(city, 'api', 1);
+  const player = state.characters[state.playerId];
+  player.memory.push('欠了小林一顿饭。', '欠了小林一顿饭。', entry.outcome);
+  player.stats.health = 12;
+  state.timeline = [entry, entry, entry];
+  const before = structuredClone(state);
+  const { api, calls } = mock(scene);
+  await api.presentTurn(state, city);
+  const info = JSON.parse(calls[0].data);
+  assert.deepEqual(info.attributes.health, ['精力', 12]);
+  assert.equal(info.player.stats, undefined);
+  assert.deepEqual(info.player.memory, ['欠了小林一顿饭。']);
+  assert.match(info.condition, /告急/);
+  assert.deepEqual(info.recent, ['退件 · ' + entry.outcome + ' ×3']);
+  assert.match(calls[0].system, /换.*切口/);
+  assert.deepEqual(state, before);
+});
+
+test('长记忆保留首尾，手动事件和润色都要求口语与具体动作', async () => {
+  const state = createGame(city, 'api', 1);
+  state.characters[state.playerId].memory = ['欠条' + '📎'.repeat(300) + '今天还清'];
+  const { api, calls } = mock(scene);
+  await api.presentTurn(state, city);
+  await api.enhanceNarration({ title: scene.title, narration: scene.narration });
+  const [memory] = JSON.parse(calls[0].data).player.memory;
+  assert.match(memory, /^欠条.*….*今天还清$/);
+  assert.ok(memory.length <= 80);
+  assert.doesNotMatch(memory, /[\uD800-\uDFFF]/u);
+  for (const { system } of calls) {
+    assert.match(system, /动作/);
+    assert.match(system, /口语/);
+    assert.match(system, /升华/);
+  }
+});
