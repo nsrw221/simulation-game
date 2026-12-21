@@ -1,5 +1,13 @@
 # simulation-game 开发续接
 
+## 2026-12-22 r29 M0 独验通过（te5k2c → tivh67）
+
+- Cinnamon 指挥并整合，Pepper（DSH 自报 deepseek-flash）在 phase1/m0-baseline 从 1127935 提交 ebc3001。phase1/integration 从 a21b5fd 合入[脚本](scripts/phase1-baseline.mjs)、[方法](docs/phase1/m0-method.md)和[结果](docs/phase1/m0-baseline.json)。正式玩法未改。
+- 独审 visibleView、chooseManual、simulatePolicy 和结局分类。玩家选择仅按可见标题、标签和顺序，观察层另计实际效果与资格。看海走原驱动。node scripts/phase1-baseline.mjs 与 cmp、git diff --check 均退出 0。复用 Pepper 同提交 461/461、构建通过记录。800 局共 36136 回合，逐组校验结局合计、回合分母、准入与抽中拆分。风险低，回滚可在隔离分支撤销此次合并。
+- 主动策略有 118 局满足晋升条件，仅 17 局抽到，均已接受，101 局未抽到。四策均无合伙人。主动和冒险各 200 局耗尽精力，固定偏好不按低精力调整，不能外推手动玩家。ID 重复率 0.32% 左右的主动策略，所选效果骨架重复率却达 90.02%。五问题证据见 knownIssues。
+- 下一步 tlauah 由 Cinnamon 主导。M3 保留原基准，适配时独立记录主动入口及非终局过劳，不能把换标题当作死亡减少，或把暂缓自动计作永久锁死。未覆盖 UI、真实 API 与跨版本恢复。无其他写入任务，不开 M2。
+- UTC 2026-12-21 21:34 会话用量回执，Codex 5 小时余 18%、周余 55%，已按 ≤20% 准备交接。重置时间见 r28。其他端未新增额度证据，按量未知。限额时按原任务保存恢复点，由 Mace 协调，不代改契约。
+
 ## 2026-12-22 r28 Phase 1 开工（room/xrcic）
 
 [阶段指令](docs/PHASE1_CORE_GAMEPLAY.md)固定为 a081eb8，父提交、main、origin/main、v0.10.1 均为 1127935。仅试点都市，暂停扩写。指令优先于旧发布安排。只同步隔离分支，不合主线、不发版、不调用真实模型 API。Mace 确认结束代管，Cinnamon 唯一指挥与整合。开工前共享任务全部关闭，未发现同名分支或在途冲突。
