@@ -79,3 +79,41 @@ test('都市项目开关默认关闭；仅勾选后新开局才写入代码侧�
     onDom.dom.window.close();
   }
 });
+
+for (const [world, action, enabled] of [
+  ['urban-life', 'start-local', true],
+  ['fantasy-adventure', 'start-auto-local', true],
+  ['urban-life', 'start-api', false],
+  ['fantasy-adventure', 'start-auto-api', false],
+  ['cultivation', 'start-local', false],
+] as const) {
+  test(`涌现故事入口与新局隔离 ${world} ${action}`, async () => {
+    const { dom, win, root } = setupDom(world);
+    try {
+      mountApp(root);
+      const toggle = root.querySelector<HTMLInputElement>('[data-action="toggle-local-stories"]');
+      assert.equal(toggle?.checked, world === 'cultivation' ? undefined : true);
+      root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+      await waitFor(() => readSaved(win).status === 'ok');
+      assert.equal(readSaved(win).value?.flags.includes('story-events-live'), enabled);
+    } finally {
+      dom.window.close();
+    }
+  });
+}
+
+test('都市项目可独立开启，关闭故事后新局不带故事标记', async () => {
+  const { dom, win, root } = setupDom('urban-life');
+  try {
+    mountApp(root);
+    for (const action of ['toggle-local-stories', 'toggle-urban-project-live', 'start-local']) {
+      root.querySelector<HTMLElement>(`[data-action="${action}"]`)!.click();
+    }
+    await waitFor(() => readSaved(win).status === 'ok');
+    const flags = readSaved(win).value!.flags;
+    assert.ok(flags.includes(URBAN_PROJECT_LIVE_FLAG));
+    assert.ok(!flags.includes('story-events-live'));
+  } finally {
+    dom.window.close();
+  }
+});

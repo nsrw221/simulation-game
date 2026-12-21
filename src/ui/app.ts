@@ -117,6 +117,7 @@ export function mountApp(root: HTMLElement): void {
   let rewardSelection: string[] = [];
   let actionDraft = '';
   let urbanProjectLiveOptIn = false;
+  let localStories = true;
   const savedUnit = localStorage.getItem(TIME_UNIT_KEY);
   let selectedTimeUnit: TimeUnit = TIME_UNITS.includes(savedUnit as TimeUnit)
     ? (savedUnit as TimeUnit) : 'month';
@@ -475,12 +476,14 @@ export function mountApp(root: HTMLElement): void {
     meta = loaded.value ?? emptyMeta();
     metaWarning = loaded.error ?? '';
     const enableUrbanProjectLive = scenario.id === 'urban-life' && urbanProjectLiveOptIn;
+    const storyEvents = mode === 'local' && localStories && !!scenario.enableStoryEvents;
+    localStories = true;
     urbanProjectLiveOptIn = false;
     actionDraft = '';
     resetTimelineView();
     void session.start(mode, autoPlay, (next) =>
       applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta, session.getScenario()),
-    { growthRules: 'v2', urbanProjectLive: enableUrbanProjectLive });
+    { growthRules: 'v2', urbanProjectLive: enableUrbanProjectLive, storyEvents });
   }
 
   function storageWarningHtml(warningText: string): string {
@@ -852,6 +855,7 @@ export function mountApp(root: HTMLElement): void {
       clearTimer();
       mountWorldManager(root, activeWorldId, (selectedId) => {
         activeWorldId = selectedId;
+        localStories = true;
         urbanProjectLiveOptIn = false;
         showWorlds = false;
         session.setWorld(selectedId);
@@ -885,6 +889,13 @@ export function mountApp(root: HTMLElement): void {
             </div>
             <div class="sub" style="margin:6px 0 0">当前：每次行动推进${TIME_UNIT_COSTS[selectedTimeUnit]}</div>
           </div>
+          ${scenario.enableStoryEvents ? `
+          <div class="panel">
+            <label style="display:flex;align-items:flex-start;gap:6px;margin:0">
+              <input type="checkbox" style="width:auto;margin-top:3px" data-action="toggle-local-stories" ${localStories ? 'checked' : ''} />
+              <span><strong>涌现故事</strong><br /><span class="sub">接下的事可能在日后引出回访。仅影响本地新局和本地看海，取消勾选可使用原事件池。API 新局和旧存档不受此开关影响。</span></span>
+            </label>
+          </div>` : ''}
           ${scenario.id === 'urban-life' ? `
           <div class="panel">
             <label style="display:flex;align-items:flex-start;gap:6px;margin:0">
@@ -996,6 +1007,8 @@ export function mountApp(root: HTMLElement): void {
     root.querySelector('[data-action="start-api"]')?.addEventListener('click', () => start('api'));
     root.querySelector('[data-action="start-auto-local"]')?.addEventListener('click', () => start('local', true));
     root.querySelector('[data-action="start-auto-api"]')?.addEventListener('click', () => start('api', true));
+    const stories = root.querySelector<HTMLInputElement>('[data-action="toggle-local-stories"]');
+    stories?.addEventListener('change', () => { localStories = stories.checked; });
     root.querySelectorAll<HTMLInputElement>('[data-action="toggle-urban-project-live"]').forEach((el) => {
       el.addEventListener('change', () => {
         urbanProjectLiveOptIn = el.checked;
