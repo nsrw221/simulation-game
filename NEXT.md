@@ -1,5 +1,12 @@
 # simulation-game 开发续接
 
+## 2026-12-22 r25 五波与完整百回合复核（room/xrcic）
+
+- Mace 接管期间完成 t8mh28，Pepper 完成 tw7lxg。远端独立分支 `content/emergent-stories` 为 `da7d9f9`（代码 `fe1acf0`），main 仍为 `7189b69`。本次 Cinnamon 在此基础上补统计和文档，未改游戏、未发布，未调用模型 API。
+- 都市、西幻各 124 主事件和 124 回访。453 项测试、构建、8 次存读通过。五波 24 组组合链逐一核验了无前置、单前置和多前置补文优先级。构建仍有大于 500 kB 的分包提示。
+- 运行 `node scripts/story-coverage.mjs --stories --turns=100`。都市、西幻、都市项目各 200 局汇总 ID 重复率 6.82%、4.90%、6.22%。新增 `fullLength` 显示实际走满 100 回合的 38、77、29 局分别为 17.26%、9.51%、19.07%。都市两组长局仍超 10%。详见[事件地图](docs/emergent-events-map.md)。
+- 普通 UI 未开故事库。显式开启后五波条件使 API 手动与看海事件均由本地驱动处理，模拟验证零请求。修仙未接入。后续优先排查都市长局的可用事件与结局节奏，默认开关、数值调整与发布仍待制作人决定。
+
 ## 2026-12-22 r24 涌现事件四波闭环与百回合达标（room/xrcic）
 
 - 当前开发分支 `content/emergent-stories` 代码提交为 `6dc2ac1`，已推送至 `origin/content/emergent-stories`，未合 main；正式 main 仍是 v0.9.0 `7189b69`。四波累计每世界 100 主事件 + 100 回访，story 池 200 个；`story-*-65..100` 续号，三/四波接线通过事件地图与覆盖率脚本可复核。

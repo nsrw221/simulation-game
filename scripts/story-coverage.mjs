@@ -9,7 +9,7 @@
  * --stories 只给新局传入 createGame options.storyEvents=true；没有该选项的旧构建会忽略它。
  * story-* 主事件与 story-*-return 回访事件都按 STORY_PREFIX 计入独立覆盖与次数。
  *
- * 固定三内置世界 + urban-project（显式 urbanProjectLive），各 200 种子、每局最多 30 回合，
+ * 固定三内置世界 + urban-project（显式 urbanProjectLive），各 200 种子、每局默认最多 30 回合，
  * 走真实 LocalDriver 手动 + 看海路径；从当前目录 dist 读取，不访问网络或付费 API。
  *
  * 指标（每配置汇总 200 局）：
@@ -18,6 +18,7 @@
  * - bodyRepeatRate：同局重复正文（narration）的次数 / events。
  * - near3RepeatRate：同局重复 eventId 且上次同 ID 距本次 <=3 回合的次数 / events。
  * - interludeRate：interludes / turns；endingRate：status=ended 局数 / runs。
+ * - fullLength：实际走满指定回合的局（含末回合结局），分母仍排除间奏。
  * - storyEvents：静态 eventPool 中 story- 新事件注册数、实际观测独立 ID 数、总次数与分 ID 次数。
  * - 另对每配置抽查种子 1 与 200 的手动待选，使用普通内存存储 saveGame/loadGameResult
  *   校验状态、待选、随机状态及首个选项结算一致。
@@ -92,9 +93,11 @@ for (const config of configs) {
   let bodyRepeats = 0;
   let near3Repeats = 0;
   let endedRuns = 0;
+  const full = { runs: 0, events: 0, idRepeats: 0, bodyRepeats: 0 };
 
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state = createGame(config.scenario, 'local', seed, config.options);
+    const eventsBefore = events;
     const seenIds = new Map();
     const seenBodies = new Set();
 
@@ -139,6 +142,13 @@ for (const config of configs) {
       state = applyAutoTurn(state, result, nextRngState, config.scenario);
     }
     if (state.status === 'ended') endedRuns++;
+    if (state.turn === MAX_TURNS) {
+      const count = events - eventsBefore;
+      full.runs++;
+      full.events += count;
+      full.idRepeats += count - seenIds.size;
+      full.bodyRepeats += count - seenBodies.size;
+    }
   }
 
   worlds.push({
@@ -156,6 +166,11 @@ for (const config of configs) {
     near3RepeatRate: rate(near3Repeats, events),
     interludeRate: rate(interludes, turns),
     endingRate: rate(endedRuns, SEEDS),
+    fullLength: {
+      ...full,
+      idRepeatRate: rate(full.idRepeats, full.events),
+      bodyRepeatRate: rate(full.bodyRepeats, full.events),
+    },
     storyEvents: {
       registeredStatic,
       observedUnique: [...storyCounts.values()].filter((count) => count > 0).length,

@@ -1,4 +1,4 @@
-# 事件分类与触发路径（content/emergent-stories，2026-12-22，代码提交 6dc2ac1）
+# 事件分类与触发路径（content/emergent-stories，2026-12-22，代码提交 fe1acf0）
 
 本文盘点当前全部事件来源、触发条件与选择路径，供制作人审阅与后续填充参考。
 
@@ -48,8 +48,9 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 - urban-overtime 增挂 independent-completion/solo 槽位、urban-lead 增挂 project-lead 槽位（情境模块，仅标记存在时）；
 - 7 个专属标记受 canAcceptApiEffect 保护，API 原创不得伪造。
 
-**D1 同道印证回访 study-cause（修仙）**
-- 由结构化年度境界变化产生一次性回访：同道自主破境成功 → `study-cause-ready` → 下回合注入 study-cause-visit（合作/私藏/退出三分支）→ completed/exited 终结；区分 study-cross/study-split/study-returned 合作历史。
+**D1 同道印证回访 study-cause（独立修仙样例）**
+
+仅 `studyCauseTrial()` 启用，内置修仙不含这条链。已有合作历史（study-cross、study-split、study-returned 任一），苏晚晴在年度结算前后存活、目标为修炼且境界提升，才写入 `study-cause-ready`。人物仍在场时，`study-cause-visit` 可参与抽取。选项随合作历史变化，可以印证或退出。完成或退出后不再出现。
 
 ### 3. 涌现事件库 story-*（本分支新增，默认关闭）
 
@@ -75,7 +76,7 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 - 24 组独立 + 12 组因果链；ID 续号 `story-urban-65..100` / `story-fantasy-65..100`，回访同挂 `-return`；
 - 链式 after 共 12 条/世界，引用既有主事件 1–64；四波每世界 minRealm 0/1/2/3 = 24/6/4/2（独立事件 minRealm 0，链式 1–3）；
 - 全池累计 100 主 + 100 回访/世界（200 个 story-* 事件）；该职级分布是为在 100 回合测试内把都市/西幻 ID 重复率压到 <15% 的取舍。
-- 当前 storyEvents 仍默认关闭，UI 新局入口未接；可经 createGame 选项、覆盖率脚本或测试开启；正常 API 成功路径不调用 buildDynamicEvents，动态故事事件只在本地或 API 回退路径出现。
+- 当前 storyEvents 仍默认关闭，UI 新局入口未接；可经 createGame 选项、覆盖率脚本或测试开启；四波普通故事本身不含条件模块。五波的 API 分流见下节。
 
 **五波（已接入，每世界再 +24 主 +24 回访 = 48 个，含随机组合因果链）**
 - 12 组独立事件 + 12 组随机组合链；ID 续号 `story-urban-101..124` / `story-fantasy-101..124`，回访同挂 `-return`；
@@ -85,6 +86,8 @@ herb-valley、sect-invite、inner-demon、ancient-cave、cave-return、inheritan
 
 ## 二、事件选择路径（每回合）
 
+五波开启后，都市和西幻的动态池始终包含带条件的事件。手动和看海的 API 事件请求都由 `ApiDriver.useLocalEventPool` 在准入筛选前交给本地驱动，即使当前没有解锁任何组合链，也不会请求模型。普通界面新局未传入 `storyEvents`，都市项目勾选框只控制项目线。下图展示本地抽取流程。
+
 ```
 createGame(scenario, mode, seed, options)
   ├─ options.growthRules='v2'        → 成长新规则初始状态（仅内置修仙）
@@ -93,21 +96,21 @@ createGame(scenario, mode, seed, options)
         │
 presentTurn(state, scenario)
   1. 候选池 = 静态 eventPool + buildDynamicEvents(state)
-     （urban-project 调整、study-cause 回访、story-* 库按 flags 注入）
+     （urban-project 调整、story-* 库按 flags 注入）
   2. 准入 eligibleInstance 逐项过滤：
      weight>0 · 有选项 · minRealm · requiredFlag/excludedFlag
      · once（时间线查重） · cooldownTurns · ChoiceRequirement · canPresentEvent
      · 带 condition/slots 的再过 resolveModularEvent 情境组合（失败关闭回兜底）
   3. dynamicEventWeight 动态权重：
      未出现 ×1.6；已出现 ÷(1+次数×0.6)；距上次 ≤3 回合 ×0.1，≤6 ×0.35，≤10 ×0.7
-  4. 近 3 回合回避：优先剔除近 1/2/3 回合同 ID 或同标题事件；全空才回 quiet-interlude
+  4. 近 3 回合回避：先排除近 3 回合同 ID 或同标题事件，若无候选则依次缩至 2、1 回合，仍为空才回 quiet-interlude
   5. pickWeighted 确定性抽取（局内种子）→ pending 冻结 → 存档可原样恢复
         │
 applyChoice / applyAutoTurn
   结算数值与标记 → 写时间线 → 解锁下游事件（回访/链式/静态 once 链）→ 回合推进
 ```
 
-要点：重复率由「一次性事件体量 + 动态权重 + 近距回避」共同决定；涌现库是全一次性的增量池，旧静态事件在故事池耗尽后才会复现，因此填充体量直接决定重复率下限。
+静态事件与已解锁的故事同池抽取。故事尚未耗尽时，静态事件也可能重复。职级和是否接手前置事件会改变每局可用的故事数量。
 
 ## 三、重复率基线（200 种子；scripts/story-coverage.mjs）
 
@@ -157,7 +160,20 @@ applyChoice / applyAutoTurn
 | urban-project | 6.2178% / 6.2178% | 3.5781% | 0% | 87.0% | 185 / 248 |
 | cultivation | 76.7287% / 74.9760% | 0% | 0% | 85.0% | 0（未接入） |
 
-- **制作人目标达成：三个含涌现配置的 100 回合 ID/正文重复率全部 <10%**（都市 10.67%→6.82%、西幻 6.61%→4.90%、都市项目 9.18%→6.22%）。近3 重复率均 ≤3.95%。
+- **计入提前结局的三组汇总 ID/正文重复率均低于 10%**（都市 10.67%→6.82%、西幻 6.61%→4.90%、都市项目 9.18%→6.22%）。近3 重复率均 ≤3.95%。
 - 随机组合链准入与情境补文经定向测试验证：任一前置解锁、按实际前置补文、多前置按优先级确定、旧档无标记零故事事件。
-- 结局率继续上升（都市 81.5%、西幻 61.5%、都市项目 87.0%），与 A 行动消耗及静态 once 链推进相关，验收时由制作人判断节奏是否合适；修仙未接入，100 回合重复率 76.7%，如需同标准需另立文本库。
+- 结局率继续上升（都市 81.5%、西幻 61.5%、都市项目 87.0%），本次统计未分离各因素的影响；修仙未接入，100 回合重复率 76.7%，如需同标准需另立文本库。
 - 验证：`npm test` 453/453、`npm run build` 通过、8/8 存读抽查通过；测试数 452→453 为五波随机组合链专项。
+
+### 五波实际玩满 100 回合的局
+
+运行 `npm test` 后执行 `node scripts/story-coverage.mjs --stories --turns=100`。每组使用种子 1–200，看海自动选择。上表统计所有局，下表的 `fullLength` 仅统计第 100 回合已结算的局，包括恰在这回合结束的局。逐局统计同一 ID 第二次及以后的出现次数，再跨局求和，除以这些局的非间奏事件总数。
+
+| 配置 | 满百局数 / 200 | 重复次数 / 非间奏事件 | ID 重复率 |
+|---|---:|---:|---:|
+| 都市 | 38 | 656 / 3800 | 17.26% |
+| 西幻 | 77 | 684 / 7193 | 9.51% |
+| 都市项目 | 29 | 553 / 2900 | 19.07% |
+| 修仙对照 | 31 | 2573 / 3100 | 83.00% |
+
+三组涌现配置中，仅西幻满百局的汇总值低于 10%。满百局受选择路线和结局条件影响，不代表手动玩家的分布。后续应同时对照满百局数、重复率和间奏率，避免因流程缩短或间奏变多而高估改善。
