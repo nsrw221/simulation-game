@@ -59,7 +59,7 @@ const FANTASY_GAIN_STATS_W5: readonly StatKey[] = [
   'spirit', 'comprehension', 'spirit', 'comprehension',
 ];
 
-// 西幻六波 A 行动获益：8 组战技、8 组洞察，按数组顺序对应。
+// 西幻六波 A 行动获益：9 组战技、7 组洞察，按数组顺序对应。
 const FANTASY_GAIN_STATS_W6: readonly StatKey[] = [
   'comprehension', 'spirit', 'spirit', 'spirit',
   'spirit', 'comprehension', 'comprehension', 'comprehension',
@@ -166,7 +166,8 @@ function storyPair5(idPrefix: string, idNum: number, entry: StorySpec5, gain: St
   }
   if (entry.afterAny && entry.afterAny.length > 0) {
     const flagFor = (n: number) => storyAcceptedFlag(`${idPrefix}-${String(n).padStart(2, '0')}`);
-    main.condition = { op: 'any', nodes: entry.afterAny.map((n): EventPredicate => ({ op: 'hasFlag', flag: flagFor(n) })) };
+    const accepted: EventPredicate = { op: 'any', nodes: entry.afterAny.map((n): EventPredicate => ({ op: 'hasFlag', flag: flagFor(n) })) };
+    main.condition = main.condition ? { op: 'all', nodes: [main.condition, accepted] } : accepted;
     const variants = entry.afterAny
       .filter((n) => entry.origins?.[n] !== undefined)
       .map((n, i) => ({

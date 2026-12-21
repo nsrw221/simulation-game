@@ -336,3 +336,19 @@ test('六波时间解锁：turnGte 事件按回合准入且不依赖职级', () 
   assert.ok(fTimed);
   assert.deepEqual(fTimed.condition, { op: 'turnGte', value: 70 });
 });
+
+test('组合链同时要求回合和前置时，两项须同时成立', () => {
+  const gain = () => 'comprehension' as const;
+  const events = storyEventsFor({
+    scenarioId: 'urban-life', idPrefix: 'story-urban', stories: urbanStories,
+    wave2: [], wave3: [], wave4: [], wave5: [],
+    wave6: [{ block: urbanWave6[12].block, minTurn: 40, afterAny: [1, 2] }],
+    gainStat: gain, gainStat2: gain, gainStat3: gain, gainStat4: gain, gainStat5: gain, gainStat6: gain,
+  });
+  const event = events[urbanStories.length * 2];
+  const state = createGame(urban, 'local', 3, { storyEvents: true });
+  const flags = [...state.flags, storyAcceptedFlag('story-urban-02')];
+  assert.equal(isEventEligible({ ...state, turn: 39, flags }, urban, event), false);
+  assert.equal(isEventEligible({ ...state, turn: 40 }, urban, event), false);
+  assert.equal(isEventEligible({ ...state, turn: 40, flags }, urban, event), true);
+});
