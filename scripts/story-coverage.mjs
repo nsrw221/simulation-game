@@ -3,7 +3,10 @@
  * 故事覆盖离线功能回归。
  *
  * 先在待测工作树执行 npm run build，再从其根目录运行：
- *   node scripts/story-coverage.mjs
+ *   node scripts/story-coverage.mjs [--stories]
+ *
+ * --stories 只给新局传入 createGame options.storyEvents=true；没有该选项的旧构建会忽略它。
+ * story-* 主事件与 story-*-return 回访事件都按 STORY_PREFIX 计入独立覆盖与次数。
  *
  * 固定三内置世界 + urban-project（显式 urbanProjectLive），各 200 种子、每局最多 30 回合，
  * 走真实 LocalDriver 手动 + 看海路径；从当前目录 dist 读取，不访问网络或付费 API。
@@ -25,6 +28,8 @@ import { resolve } from 'node:path';
 const SEEDS = 200;
 const MAX_TURNS = 30;
 const STORY_PREFIX = 'story-';
+const STORIES = process.argv.includes('--stories');
+const storyOptions = STORIES ? { storyEvents: true } : {};
 
 const load = (name) => import(pathToFileURL(resolve('dist', `${name}.js`)));
 const { applyChoice, applyAutoTurn, createGame, loadGameResult, saveGame } = await load('core/engine');
@@ -38,12 +43,12 @@ const configs = [
   ...BUILTIN_WORLDS.map(({ id, scenario }) => ({
     world: id,
     scenario,
-    options: { growthRules: 'v2' },
+    options: { growthRules: 'v2', ...storyOptions },
   })),
   {
     world: 'urban-project',
     scenario: urban.scenario,
-    options: { growthRules: 'v2', urbanProjectLive: true },
+    options: { growthRules: 'v2', urbanProjectLive: true, ...storyOptions },
   },
 ];
 
@@ -119,6 +124,7 @@ for (const config of configs) {
         if (seenBodies.has(presentation.narration)) bodyRepeats++;
         seenBodies.add(presentation.narration);
         seenIds.set(eventId, state.turn);
+        // story-* 主事件和 story-*-return 回访都按此前缀统计。
         if (eventId.startsWith(STORY_PREFIX)) {
           storyCounts.set(eventId, (storyCounts.get(eventId) ?? 0) + 1);
         }
