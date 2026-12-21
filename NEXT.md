@@ -1,5 +1,14 @@
 # simulation-game 开发续接
 
+## 2026-12-21-r22 API 事件叙事（room/xrcic）
+
+- Cinnamon（Codex）负责 tce73y / t0s43q，Mace 负责 tih0l9。基线 4d5619c，feature/event-voice 的 a79c1c3 与 6d3933f 分别实现事件生成与提示修正。未发布。线上 main 仍为 7189b69。额度未知。
+- 只提炼附件中的有限视角、动作表达、停笔和选项原则。未导入预设或脚本。src/core/api-driver.ts 用最近三次结算的标题和行动结果引导下一回合，长文保留首尾。无历史时用辅助日志。属性名只放数据区。已故人物不进入熟人列表，历史仍可能提及。出现重复标题时提示换因果切口。
+- 原创响应通过权限检查后才判重。正文按 Unicode NFKC、空白及末尾常用标点归一，与最近三条比较。重复按钮、同结果同效果的重复行动按设置回退或报错，不追加请求。语义近似仍可能漏判。完整匹配本地事件、模块池及待选回合沿用本地规则。未改存档、世界卡与本地事件权重。
+- src/event-voice.test.ts 新增 5 项。npm test 440 通过，失败、取消、跳过、TODO 均 0。npm run build、git diff --check、node scripts/event-route-compare.mjs、node scripts/prompt-budget.mjs 退出 0。三世界默认 90 局 2258 回合对照一致。离线脚本修正走与停的相同结果，三世界每组 12 条请求合计输入字符开局 7639→7206，种子 1 五回合后 8281→8130，长日志 8703→8512。未测真实 API、计费 token 或真实玩家主观质量。
+- 复现用 npm test 后运行上述两份脚本。下一步建议对比连续情节中的动机、信息差和选项成本。若需回退，从 4d5619c 建分支。仍需单独处理都市本地事件重复率。
+
+
 ## 2026-12-21-r21 两轮开发验收（room/xrcic）
 
 - Mace 已交回，唯一指挥与整合人为 Cinnamon。当前开发基线从 `3cec53b` 推进到 `integration/scoped-events`（工作树 `/root/workspace/simulation-scoped`，合并 `b197f81`，离线脚本补测 `afa76ae`）。正式 main 仍为 v0.9.0 `7189b69`。本轮未发布。
