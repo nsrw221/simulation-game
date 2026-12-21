@@ -58,6 +58,8 @@ test('换标题和标点复述最近正文，手动与看海各一次请求后�
   assert.deepEqual(await api.presentTurn(state, city), await local.presentTurn(state, city));
   assert.deepEqual(await api.presentAutoTurn(state, city), await local.presentAutoTurn(state, city));
   assert.equal(calls.length, 2);
+  assert.match(api.getLastNotice(), /正文.*重复/);
+  assert.doesNotMatch(api.getLastNotice(), /服务暂不可用/);
   assert.match(calls[1].system, /直接叙述一段经历和结果/);
   assert.doesNotMatch(calls[1].system, /决定前/);
 });
