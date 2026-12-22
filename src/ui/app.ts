@@ -108,6 +108,7 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'already-signed': '已签独家协议',
   'mutex-exclusive': '已签独家协议，不能留任',
   'already-kept': '已选择留任',
+  'opportunity-not-open': '评审机会尚未开放：达标后最迟三个可行动回合出现，拒绝后不再推送',
   'unknown-offer': '未识别的主动行动',
 };
 const LIFE_ITEM_LABELS: Record<string, string> = {

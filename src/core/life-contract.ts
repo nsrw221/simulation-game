@@ -469,7 +469,9 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     const key = `${eventId}:${choiceId}`;
     if (seenHistory.has(key)) return null;
     seenHistory.add(key);
-    history.push({ turn: entryTurn, eventId, choiceId });
+    // v1 旧档里程碑不带回合后缀,读取时归一化以兼容历史写入差异。
+    const normalizedChoiceId = raw.contract === 1 ? choiceId.replace(/-t\d+$/, '') : choiceId;
+    history.push({ turn: entryTurn, eventId, choiceId: normalizedChoiceId });
   }
   return {
     contract: raw.contract as 1 | 2,

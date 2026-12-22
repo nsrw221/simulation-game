@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ApiDriver } from './core/api-driver.js';
+import { createGame } from './core/engine.js';
+import { syncLifeOpportunities } from './core/life-opportunity.js';
 import { LocalDriver } from './core/local-driver.js';
 import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
@@ -7,7 +10,7 @@ import type { KeyValueStorage } from './core/storage.js';
 import type { WorldState } from './core/types.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
 import {
-  URBAN_REVIEW_PASS_SKILL, urbanLifePriority, urbanLifeRules,
+  URBAN_REVIEW_PASS_SKILL, urbanLifeOpportunitySpecs, urbanLifePriority, urbanLifeRules,
 } from './scenarios/urban-life-v1.js';
 
 function memoryStorage(): KeyValueStorage {
@@ -244,4 +247,106 @@ test('[M2-B] decodeLife 接入真实解码', () => {
   };
   assert.deepEqual(urbanLifeRules.decodeLife(JSON.parse(JSON.stringify(life)), 0), life);
   assert.equal(urbanLifeRules.decodeLife({ ...life, catalog: 'urban-v3' }, 0), null);
+});
+
+test('[M2.2-B] 拒绝与错失:declined 终止不再推送,missed 非主动,过期分清', async () => {
+  const session = await startUrban((state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.characters[state.playerId].stats.comprehension = 55;
+    state.flags.push('proven-skill');
+    return state;
+  });
+  let state = await waitForOffer(session, 'decline-review');
+  state = await chooseOk(session, 'life:decline-review');
+  const opp = state.life!.opportunities!.find((item) => item.id === 'opp-review')!;
+  assert.equal(opp.status, 'declined');
+  for (let step = 0; step < 4; step += 1) {
+    state = await chooseOk(session, 'life:socialize');
+  }
+  assert.equal(state.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'declined',
+    '拒绝后机会不得重演');
+  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-not-open');
+
+  // 非主动错失:窗口内未接受记 missed,期满可重申
+  const session2 = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    s.characters[s.playerId].stats.comprehension = 55;
+    s.flags.push('proven-skill');
+    return s;
+  });
+  let st2 = session2.getState()!;
+  for (let step = 0; step < 6; step += 1) {
+    st2 = await chooseOk(session2, 'life:socialize');
+    const current = st2.life!.opportunities!.find((item) => item.id === 'opp-review')!;
+    if (current.status === 'offered' && current.windowLeft === 1) break;
+  }
+  st2 = await chooseOk(session2, 'life:socialize');
+  assert.equal(st2.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'missed',
+    '窗口内未接受记错失(非主动)');
+
+  // 失去资格记 expired,与错失分清(单元级同步)
+  const unit = createGame(getBuiltinScenario('urban-life')!, 'local', 5, { phase1Rules: true });
+  unit.flags.push('proven-skill');
+  unit.characters[unit.playerId].stats.comprehension = 55;
+  for (let i = 0; i < 4; i += 1) {
+    unit.turn += 1;
+    syncLifeOpportunities(unit, urbanLifeOpportunitySpecs(unit));
+  }
+  assert.equal(unit.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'offered');
+  unit.characters[unit.playerId].stats.comprehension = 10;
+  unit.turn += 1;
+  syncLifeOpportunities(unit, urbanLifeOpportunitySpecs(unit));
+  assert.equal(unit.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'expired',
+    '失去资格记过期,与错失分清');
+});
+
+test('[M2.2-B] 窗口剩 1 申请:下回合仍可评审,不卡死;模拟 API 与看海同权', async () => {
+  for (const mode of ['local', 'api'] as const) {
+    const storage = memoryStorage();
+    const session = new GameSession(sessionDeps({ storage, createDriver: mode === 'api'
+      ? () => new ApiDriver({
+          baseUrl: 'http://127.0.0.1:9', apiKey: 't', model: 't',
+          fetchImpl: (() => Promise.reject(new Error('down'))) as typeof fetch,
+        })
+      : () => new LocalDriver() }));
+    await session.start(mode, false, (state) => {
+      state.characters[state.playerId].stats.health = 100;
+      state.characters[state.playerId].stats.comprehension = 55;
+      state.flags.push('proven-skill');
+      return state;
+    }, { phase1Rules: true, storyEvents: true });
+    let state = session.getState()!;
+    for (let step = 0; step < 8; step += 1) {
+      const opp = state.life!.opportunities!.find((item) => item.id === 'opp-review');
+      const visible = state.pending!.choices.some((choice) => choice.id === 'life:apply-review');
+      if (opp?.status === 'offered' && opp.windowLeft === 1 && visible) break;
+      state = await chooseOk(session, 'life:socialize');
+    }
+    const lastWindow = session.getState()!.life!.opportunities!.find((item) => item.id === 'opp-review')!;
+    assert.equal(lastWindow.status, 'offered');
+    assert.equal(lastWindow.windowLeft, 1, '应停在最后一个窗口回合');
+    state = await chooseOk(session, 'life:apply-review');
+    assert.equal(state.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'accepted');
+    assert.ok(state.pending!.choices.some((choice) => choice.id === 'life:accept-review'),
+      '申请后的下一可行动回合必须可评审');
+    const settled = await session.choose('life:accept-review');
+    assert.equal(settled.ok, true, `${mode} 评审应可结算:${settled.error ?? ''}`);
+    // 看海同权:同分支能完成评审
+    const session2 = new GameSession(sessionDeps({ storage: memoryStorage() }));
+    await session2.start('local', true, (s) => {
+      s.characters[s.playerId].stats.health = 100;
+      s.characters[s.playerId].stats.comprehension = 62;
+      s.flags.push('proven-skill');
+      return s;
+    }, { phase1Rules: true, storyEvents: true });
+    let auto = session2.getState()!;
+    for (let step = 0; step < 16 && auto.status === 'playing' && !auto.flags.includes('promoted'); step += 1) {
+      const stepped = await session2.stepAuto();
+      assert.equal(stepped.ok, true, `stepAuto: ${stepped.error ?? ''}`);
+      auto = session2.getState()!;
+    }
+    assert.ok(auto.flags.includes('promoted') || /合伙人之路|离开写字楼/.test(auto.ending ?? ''),
+      `看海应完成申请与评审或走完整事业线(结局:${auto.ending ?? '进行中'})`);
+    assert.ok(!auto.flags.includes('laid-off') || auto.status === 'ended', '离职只能是正常退场');
+  }
 });

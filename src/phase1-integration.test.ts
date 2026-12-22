@@ -180,7 +180,7 @@ test('已完成目标不重开，重复劳作只记首次经历，离职保留�
   for (const id of ['project-advance','project-work','project-work','project-return','project-return']) await choose(id);
   const state = session.getState()!;
   assert.equal(state.life!.history.filter(h => h.choiceId === 'project-work').length, 1);
-  assert.ok(!state.pending!.choices.some(c => ['life:project-advance','life:reapply-review'].includes(c.id)));
+  assert.ok(!state.pending!.choices.some(c => c.id === 'life:project-advance'), '已结清项目不得再预支');
   assert.doesNotMatch(urbanLifeRules.summary(state).join(''), /[a-z]+-[a-z]+/);
   const resigned = (await choose('resign')).life!.goals;
   assert.equal(resigned.find((g) => g.id === 'promotion')!.status, 'expired', '未达成的晋升随离职结束');

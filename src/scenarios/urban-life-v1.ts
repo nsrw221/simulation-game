@@ -28,7 +28,7 @@ export const URBAN_RETURN_CAP = 500;
 export const URBAN_REVIEW_COOLDOWN = 2;
 
 type OfferId =
-  | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review'
+  | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
   | 'take-lead' | 'join-partner'
   | 'project-return' | 'project-advance' | 'project-work'
   | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
@@ -82,11 +82,11 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
   // 世界机会门控:职业命令须经对应 offered 机会,可重复行动不受限。
   const OPPORTUNITY_OF: Partial<Record<OfferId, string>> = {
     'apply-review': 'opp-review', 'reapply-review': 'opp-review',
-    'accept-review': 'opp-review', 'defer-review': 'opp-review',
+    'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
     'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
   };
   const oppId = OPPORTUNITY_OF[id];
-  if (oppId && !opportunityOpen(state, oppId)) return 'opportunity-not-open';
+  if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)) return 'opportunity-not-open';
   switch (id) {
     case 'prepare-skill':
     case 'socialize':
@@ -116,6 +116,11 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
       if (promotion?.status !== 'pursuing') return 'not-available';
       if (!qualifiedForReview(state)) return 'lost-qualification';
       if (!reviewDue(promotion, state)) return 'review-not-due';
+      return undefined;
+    }
+    case 'decline-review': {
+      const target = opportunityOpen(state, 'opp-review');
+      if (!target || target.status !== 'offered') return 'not-available';
       return undefined;
     }
     case 'take-lead': {
@@ -178,6 +183,10 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       id, label: '暂缓评审', needs: ['已提交申请'],
       costs: [`${URBAN_REVIEW_COOLDOWN} 回合后再重申`], risks: ['晋升窗口后移'], goals: ['promotion'],
     },
+    'decline-review': {
+      id, label: '放弃本次评审机会', needs: ['评审机会开放中'],
+      costs: [], risks: ['该机会不再出现'], goals: ['promotion'],
+    },
     'take-lead': {
       id, label: '接下带队', needs: ['已通过评审', `专业 ${URBAN_LEAD_SKILL}`],
       costs: ['精力 4'], risks: ['带队占用精力'], goals: ['promotion'],
@@ -231,7 +240,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
 }
 
 const OFFER_ORDER: OfferId[] = [
-  'apply-review', 'reapply-review', 'accept-review', 'defer-review',
+  'apply-review', 'reapply-review', 'accept-review', 'defer-review', 'decline-review',
   'take-lead', 'join-partner',
   'prepare-skill', 'socialize',
   'project-return', 'project-advance', 'project-work',
@@ -262,6 +271,12 @@ export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOppo
     {
       id: 'opp-review', goalId: 'promotion', stage: 'review', windowTurns: 2, repeatable: true,
       when: (s) => qualifiedForReview(s) && promotion?.status !== 'achieved',
+      reentry: (s) => {
+        const current = goalOf(s.life!, 'promotion');
+        return current?.status === 'available' || current?.status === 'expired'
+          || (current?.status === 'cooldown' && current.due !== undefined && s.turn >= current.due)
+          || current?.status === 'pursuing';
+      },
     },
     {
       id: 'opp-lead', goalId: 'promotion', stage: 'lead', windowTurns: 2, repeatable: true,
@@ -305,6 +320,8 @@ export const urbanLifeRules: LifeRules = {
     // 可重复的活动只记首次经历，交易本身仍按每回合的条件结算。
     const history = life.history.some(entry => entry.eventId === 'life-entry' && entry.choiceId === id)
       ? [] : [{ eventId: 'life-entry', choiceId: id }];
+    // 里程碑 ID 带回合后缀,重复重申/重复干活不会撞 history 防重。
+    const milestone = `${id}-t${turn}`;
     let tx: ReturnType<typeof applyLifeTransaction> | null = null;
     switch (id) {
       case 'prepare-skill':
@@ -334,7 +351,13 @@ export const urbanLifeRules: LifeRules = {
             id: 'promotion', status: 'cooldown', since: turn,
             due: turn + URBAN_REVIEW_COOLDOWN,
           }],
-          history,
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
+        break;
+      case 'decline-review':
+        settleOpportunity(next, 'opp-review', 'declined');
+        tx = applyLifeTransaction(life, turn, {
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'accept-review': {
