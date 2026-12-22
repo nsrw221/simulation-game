@@ -4,6 +4,7 @@ import {
   failureRecoveryWeeks,
 } from './growth-rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
+import { decodeLife } from './life-contract.js';
 import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
@@ -120,12 +121,12 @@ function decodeGrowthState(raw: unknown, realmIndex: number): GrowthState | null
   };
 }
 
-/** 识别必须保留、禁止当前版本覆盖的存档结构版本。 */
+/** 识别必须保留、禁止当前版本覆盖的存档结构版本。v6 为当前 Phase 1 内部格式,予以支持。 */
 export function unsupportedWorldVersion(raw: unknown): number | undefined {
   if (!isRecord(raw)) return undefined;
   const version = raw.version;
   if (typeof version !== 'number' || !Number.isInteger(version)) return undefined;
-  return version === 3 || version > GROWTH_SAVE_VERSION ? version : undefined;
+  return version === 3 || version === 5 || version > 6 ? version : undefined;
 }
 
 function decodeChoice(raw: unknown, index: number, minStatDelta: number): Choice | null {
@@ -277,9 +278,14 @@ export function decodeWorldState(raw: unknown): WorldState | null {
 }
 
 function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldState | null {
-  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 4)) return null;
+  if (!isRecord(raw)) return null;
+  const phase1Version = raw.version === 6;
+  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 4 && !phase1Version) return null;
   const growthRules = raw.version === 4;
   if (growthRules && (raw.growthRules !== GROWTH_RULES_VERSION || raw.scenarioId !== 'cultivation')) return null;
+  if (phase1Version && (raw.scenarioId !== 'urban-life' || raw.growthRules !== undefined || raw.growth !== undefined)) {
+    return null;
+  }
   const scenarioId = text(raw.scenarioId, 100, false);
   const playerId = text(raw.playerId, 100, false);
   const mode = raw.mode === 'local' || raw.mode === 'api' ? raw.mode : null;
@@ -296,6 +302,7 @@ function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldStat
   }
   const explicitRunId = raw.runId === undefined ? undefined : text(raw.runId, 240, false);
   if (raw.runId !== undefined && !explicitRunId) return null;
+  if (phase1Version && explicitRunId === undefined) return null;
   const entries = Object.entries(raw.characters).slice(0, 200);
   const characters: Record<string, Character> = {};
   for (const [id, value] of entries) {
@@ -309,19 +316,28 @@ function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldStat
     if (!worldSnapshot || worldSnapshot.scenarioId !== scenarioId) return null;
   }
   if (growthRules && worldSnapshot?.source === 'card') return null;
+  if (phase1Version && (!worldSnapshot || worldSnapshot.source !== 'card' || worldSnapshot.module === undefined)) {
+    return null;
+  }
   const growth = growthRules
     ? decodeGrowthState(raw.growth, characters[playerId].realmIndex)
     : undefined;
   if (growthRules && !growth) return null;
   const pending = decodePending(raw.pending);
   const endingRank = decodeEndingRank(raw.endingRank);
+  // v6 必须有合法 life;其他版本携带 life 一律拒绝,防止旧规则局被静默切换。
+  const life = raw.life === undefined ? undefined : decodeLife(raw.life, turn);
+  if (raw.life !== undefined && !life) return null;
+  if (phase1Version && !life) return null;
+  if (!phase1Version && raw.life !== undefined) return null;
   const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];
   const timeline = Array.isArray(raw.timeline)
     ? raw.timeline.map(decodeTimeline).filter((t): t is TimelineEntry => t !== null).slice(-2000)
     : [];
   return {
-    version: growthRules ? GROWTH_SAVE_VERSION : 2,
+    version: growthRules ? GROWTH_SAVE_VERSION : phase1Version ? 6 : 2,
     ...(growthRules ? { growthRules: GROWTH_RULES_VERSION, growth: growth! } : {}),
+    ...(life ? { life } : {}),
     scenarioId,
     runId: explicitRunId ?? `${scenarioId}:${seed}:${turn}:${mode}`,
     mode,
@@ -373,6 +389,7 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
  * 时间线仍沿用既有“最多保留最近 2000 条”的截断策略，只校验会被保留的尾部。
  */
 function preservesSubmittedEventPayload(state: WorldState, decoded: WorldState): boolean {
+  if (!sameJsonValue(state.life ?? null, decoded.life ?? null)) return false;
   if (state.pending !== undefined) {
     if (!decoded.pending || !sameJsonValue(state.pending, decoded.pending)) return false;
   } else if (decoded.pending !== undefined) {
@@ -403,6 +420,16 @@ function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<Worl
 export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {
   const validated = storageDecoder(storage)(state);
   if (!validated) return { ok: false, error: '状态校验失败，已阻止覆盖现有存档。' };
+  if (state.version === 6 && state.pending) {
+    if (!state.pending.eventId) {
+      return { ok: false, error: 'Phase 1 待选缺少稳定事件 ID，已阻止覆盖现有存档。' };
+    }
+    const choiceIds = state.pending.choices.map((choice) => choice.id);
+    if (choiceIds.some((id) => typeof id !== 'string' || id.length === 0)
+      || new Set(choiceIds).size !== choiceIds.length) {
+      return { ok: false, error: 'Phase 1 待选选项 ID 缺失或重复，已阻止覆盖现有存档。' };
+    }
+  }
   if (!preservesSubmittedEventPayload(state, validated)) {
     return { ok: false, error: '状态校验失败：待选或历史记录无法无损保存，已阻止覆盖现有存档。' };
   }

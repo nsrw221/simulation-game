@@ -1,5 +1,6 @@
 import type { Scenario, WorldModule } from '../core/types.js';
 import { compileWorldModule } from '../core/world-module.js';
+import { createLifeState } from '../core/life-contract.js';
 import { cultivationScenario } from './cultivation.js';
 import { fantasyWorld } from './fantasy.js';
 import { urbanWorld } from './urban.js';
@@ -13,7 +14,11 @@ export interface BuiltinWorldEntry {
   builtin: true;
 }
 
-const urbanScenario = withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld)));
+// 仅注册表内置都市实例安装 createLifeState;同名世界卡编译产物与扩展恢复路径都不具备此能力。
+const urbanScenario: Scenario = {
+  ...withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld))),
+  createLifeState,
+};
 const fantasyScenario = withStoryEvents(compileWorldModule(fantasyWorld));
 
 /** 内置内容注册表：修仙为既有引擎适配基线，另外两个世界完全由世界卡编译接入。 */

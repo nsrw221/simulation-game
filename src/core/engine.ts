@@ -36,6 +36,12 @@ export interface CreateGameOptions {
   urbanProjectLive?: boolean;
   /** 仅新开内置都市/西幻局时显式启用涌现事件库；不写入世界卡或存档协议，旧局忽略。 */
   storyEvents?: boolean;
+  /**
+   * 仅新开内置都市局且场景提供 createLifeState 钩子时显式启用 Phase 1 人生规则；
+   * 创建 v6 内部存档（含 life 与 card 模块快照），不写入世界卡或存档协议。
+   * 禁止与 urbanProjectLive 混开。
+   */
+  phase1Rules?: boolean;
 }
 
 export function createGame(
@@ -44,6 +50,9 @@ export function createGame(
   seed = Date.now() >>> 0,
   options?: CreateGameOptions,
 ): WorldState {
+  if (options?.phase1Rules === true && options?.urbanProjectLive === true) {
+    throw new Error('Phase 1 都市规则禁止与 urbanProjectLive 混开。');
+  }
   const growthState = options?.growthRules === GROWTH_RULES_VERSION
     && scenario.createGrowthInitialState !== undefined
     && !scenario.worldCard
@@ -56,6 +65,20 @@ export function createGame(
   const state = options?.storyEvents === true && scenario.enableStoryEvents
     ? scenario.enableStoryEvents(liveState)
     : liveState;
+  // 仅注册表内置都市实例安装 createLifeState;同名世界卡编译产物无此钩子,无法开启 v6。
+  const phase1Eligible = options?.phase1Rules === true
+    && scenario.createLifeState !== undefined
+    && scenario.id === 'urban-life'
+    && scenario.worldCard !== undefined;
+  if (phase1Eligible) {
+    return {
+      ...state,
+      version: 6,
+      life: scenario.createLifeState!(options?.storyEvents === true),
+      runId: state.runId ?? createRandomId('run'),
+      worldSnapshot: state.worldSnapshot ?? snapshotForScenario(scenario),
+    };
+  }
   return {
     ...state,
     runId: state.runId ?? createRandomId('run'),
