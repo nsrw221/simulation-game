@@ -1,4 +1,13 @@
 # simulation-game 开发续接
+
+## 2026-12-22 r33 M2 A 引擎（room/tbd9q ti1q2i）
+
+- 茉莉统筹整合，荔枝主开发，薄荷负责界面和独审。b59393d → phase1/m2-engine tnk8sf 8935038，空库存可交易、看海种子 5 卡住，未放行。tpwxyj bd84c88、8b13238 加入库存拒绝、看海副本、共用结算、强制恢复与优先级。茉莉 phase1/m2-verify ed6e371 修手动 API、拒绝交易副本与时间线，37e5bb7 合并后验证手动与看海都能在下一回合休整。薄荷独审 ed6e371，荔枝交叉复验 37e5bb7（17/17），均通过。
+- 37e5bb7 实测 npm test 505/505（原 488 加 17），npm run build、git diff --check 通过。主包 637.75 kB 体积警告。30 对固定种子、内存测试目录，本地与模拟 API 看海的现金、事件与随机状态一致，手动写入失败不推进。未使用真实 API。未测真实都市目录及浏览器，尚未开启默认入口。
+- B t15rin 荔枝独占 phase1/m2-urban 的 src/scenarios/urban-life-v1.ts 和 src/phase1-urban.test.ts。导出 urbanLifeRules: LifeRules 和 urbanLifePriority: NonNullable<GameSessionDeps['lifePriority']>。offers、check 只读，拒绝项带 blocked 原因。保证符合条件后最迟第二个可行动回合出现机会，提供暂缓、重申和非晋升路线。目录 ID 禁用 rest，提交选择 ID 为 `life:<id>`，时间线事件 ID 为 `life-<id>`。过劳的 life:rest 由引擎处理。resolve 返回副本，不自行推回合；applyLifeTransaction 拒绝时不得发奖。真实三类交易、总结及重申须经真实 GameSession 测试。
+- C tsz0sc 薄荷独占 phase1/m2-ui 的 src/ui/{app.ts,style.css,timeline-view.ts} 和 src/phase1-ui.test.ts。mountApp(root, options?) 可选注入 lifeRules 和 lifePriority 到 GameSession，使用夹具独立编译，不直接引用尚未合入的 B。UI 只展示已知信息，禁用项从 offers 读取，已选行动只走 choose，待选不可重抽。保留旧入口。
+- B/C 后由茉莉统一接线，先固定 urban-v1 动态故事目录、隔离旧职业事件、核实存档恢复与静态卡边界，再开放新局。A 的排序回调不替代 B 的机会规则。B/C 未验收前不进 M3、不发布。回退从 b59393d 新建分支并保留存档。
+- UTC 15:13 Codex 会话五小时余 74%、周余 43%。荔枝默认 K2.8，薄荷自报 deepseek-flash，未独立核实，余额和重置未知，各端按量未知。荔枝未报限额，耗尽则全员保存暂停。
 ## 2026-12-22 r32 都市人生 M1（room/tbd9q，tckvpl）
 
 - 制作人恢复至 M1，荔枝主开发，茉莉指挥、审核及唯一整合。荔枝若额度耗尽即保存并暂停到晚间谷期，不切换付费渠道。主线仍为 v0.10.1 1127935。M0 沿用 efd270c，未修改四策略、种子和结果。
