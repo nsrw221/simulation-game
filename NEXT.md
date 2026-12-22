@@ -1,4 +1,12 @@
 # simulation-game 开发续接
+## 2026-12-23 r40 M2.2-C1 三路线结构化结果与真实结局(荔枝,phase1/m2-routes)
+
+- 基线 486a56e → 511b210(中间 7249559、8ce5bbb、509a5d9)。Codex 独审通过:阶段 81/81、v1 110+70 步、6 组零注资本地与模拟 API 逐回合刷新同结果零联网、Chromium 390×844/1280×800 三路线末步前后刷新一致无横溢;示例 13/13/35 回合为可达性示例,非平衡结论。旧基础评级 S/A/A;结构化评价、代价与奖励桥接归 C2;NPC/竞争、真机、M3 未做;M0 未动。
+- 内容:三路线主动闭环——事业保留机会链(写 out-career);安稳需累计履职×3+无债务+精力60+现金500+好感60,终局【安稳人生】;独立需准备×3+专业55+人脉45+现金800,窗口 resolved,终局【独立之路】;终局经统一引擎结算(月历/时间线/rank),回合只增一次;v1 旧档选项集与行为原样;门控给具体拒绝原因。
+- 验证(荔枝本端):npm test 542/542(0 失败/取消/跳过/TODO)、npm run build、tsc、git diff --check;end/routes/c/cv1/history/legacy/bcheck/b/miss 九探针全过,工作区干净。
+- 风险:三结局为目录终局文本,endingRank 为基础评级(S/A/A),rewardTier/结构化评价待 C2;竞争失败补救待 M2.3;未做真机。
+- 下一步:C2 evaluateLifeRoutes + rewardTier 桥接 + 幂等,等 Codex 执行消息。DSH 停派。
+
 ## 2026-12-23 r39 M2.2-B 机会分流(荔枝,phase1/m2-opportunity)
 
 - 基线 5dd7da4 → fc8ac00(含 e4dc506 收尾)。Codex 独审通过:阶段 76/76、tsc --noEmit、git diff --check、v1 真实 70 步与重复暂缓/后缀原样、6 组每回合重载一致、错失第 11 回合须重新申请、12 组主备保护;Chromium 390/1280 窗口剩 1 申请后刷新可评审。
