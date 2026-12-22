@@ -421,3 +421,236 @@ test('[M2 UI] 过劳展示、强制休整使自由行动禁用，休整后恢复
     dom.window.close();
   }
 });
+
+const B_BLOCKED_REASON_LABELS: Record<string, string> = {
+  'no-life': '尚未开启人生规则',
+  resigned: '已离职',
+  'not-available': '当前不可申请',
+  'need-proven-skill': '需要专业证明或备好工具',
+  'need-skill-50': '专业能力不足（需 50）',
+  'cooldown-not-due': '暂缓期尚未结束',
+  'already-advanced': '已预支项目经费',
+  'no-debt': '没有项目债务',
+  'insufficient-balance': '余额不足',
+  'no-tool': '没有可用的专业工具',
+  'mutex-stay': '已选择留任，不能独家签约',
+  'already-signed': '已签独家协议',
+  'mutex-exclusive': '已签独家协议，不能留任',
+  'already-kept': '已选择留任',
+  'unknown-offer': '未识别的主动行动',
+};
+
+function codedBlockedOffers(): LifeOffer[] {
+  return [
+    ...Object.keys(B_BLOCKED_REASON_LABELS).map((code) => ({
+      id: `blocked-${code}`,
+      label: '原因测试',
+      needs: code === 'need-proven-skill' ? ['proven-skill 或备好工具'] : [],
+      costs: [],
+      risks: [],
+      goals: [],
+      blocked: code,
+    })),
+    {
+      id: 'custom-blocked', label: '自定义阻塞', needs: [], costs: [], risks: [], goals: [],
+      blocked: '请先完成自定义事项',
+    },
+    {
+      id: 'unknown-blocked', label: '未知阻塞', needs: [], costs: [], risks: [], goals: [],
+      blocked: 'mystery-block',
+    },
+  ];
+}
+
+async function codedLifeState(): Promise<WorldState> {
+  const state = newLifeGame(7);
+  state.turn = 5;
+  state.life!.goals = [
+    { id: 'promotion', status: 'expired', since: 2, reason: 'lost-qualification' },
+    { id: 'project', status: 'expired', since: 2, reason: 'resigned' },
+    { id: 'side-quest', status: 'locked', since: 1, reason: 'mystery-reason' },
+  ];
+  state.life!.cash = 300;
+  state.life!.debt = 100;
+  state.life!.items = { workstation: 1, laptop: 1 };
+  state.life!.commitments = ['project-sponsor', 'tool-ready', 'exclusive-signed', 'stay-kept', 'repay-loan'];
+  const driver = new LocalDriver();
+  driver.setLifeRules(quietRules());
+  const turn = await driver.presentTurn(state, urban);
+  return { ...state, pending: turn.presentation, rngState: turn.nextRngState };
+}
+
+test('[M2 UI] B 内部码中文化：blocked/物品/承诺/goal.reason/proven-skill 与未知英文回退', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 1280, configurable: true });
+    const state = await codedLifeState();
+    assert.equal(saveGame(storage, SAVE_KEY, state).ok, true);
+    mountApp(root, {
+      lifeRules: { ...fixtureRules(), offers: () => codedBlockedOffers() },
+    });
+
+    const panel = root.querySelector<HTMLElement>('[data-life-panel]');
+    assert.ok(panel);
+    assert.match(panel.textContent ?? '', /专业工具 ×1/);
+    assert.match(panel.textContent ?? '', /laptop ×1（未识别物品）/);
+    assert.match(panel.textContent ?? '', /已预支项目经费/);
+    assert.match(panel.textContent ?? '', /专业工具已备好/);
+    assert.match(panel.textContent ?? '', /已签独家协议/);
+    assert.match(panel.textContent ?? '', /已选择留任/);
+    assert.match(panel.textContent ?? '', /repay-loan（未识别承诺）/);
+    assert.match(panel.textContent ?? '', /晋升/);
+    assert.match(panel.textContent ?? '', /原因：失去评审资格/);
+    assert.match(panel.textContent ?? '', /项目/);
+    assert.match(panel.textContent ?? '', /原因：已离职/);
+    assert.match(panel.textContent ?? '', /side-quest（未识别目标）/);
+    assert.match(panel.textContent ?? '', /原因：mystery-reason（未识别原因）/);
+
+    const unavailable = root.querySelector<HTMLDetailsElement>('details.life-unavailable');
+    assert.ok(unavailable, 'all blocked offers are grouped under the unavailable details toggle');
+    for (const [code, expected] of Object.entries(B_BLOCKED_REASON_LABELS)) {
+      const reason = root.querySelector<HTMLElement>(`.life-offer[data-offer-id="blocked-${code}"] .life-offer-blocked`);
+      assert.ok(reason?.textContent?.includes(expected), `${code} should be localized; got ${reason?.textContent ?? 'missing'}`);
+    }
+    const custom = root.querySelector<HTMLElement>('.life-offer[data-offer-id="custom-blocked"] .life-offer-blocked');
+    assert.match(custom?.textContent ?? '', /不可用：请先完成自定义事项/);
+    const unknown = root.querySelector<HTMLElement>('.life-offer[data-offer-id="unknown-blocked"] .life-offer-blocked');
+    assert.match(unknown?.textContent ?? '', /mystery-block（未识别原因）/);
+    const proven = root.querySelector<HTMLElement>('.life-offer[data-offer-id="blocked-need-proven-skill"] .life-offer-details');
+    assert.match(proven?.textContent ?? '', /专业能力证明 或备好工具/);
+    assert.doesNotMatch(proven?.textContent ?? '', /proven-skill/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('[M2 UI] 手机不可用行动按需折叠，保留禁用、原因与 aria-describedby', async () => {
+  for (const width of [390, 1280]) {
+    const { dom, win, root, storage } = setupDom();
+    try {
+      Object.defineProperty(win, 'innerWidth', { value: width, configurable: true });
+      const state = await pendingLifeState(0);
+      assert.equal(saveGame(storage, SAVE_KEY, state).ok, true);
+      const offers: LifeOffer[] = [
+        {
+          id: 'apply-review', label: '申请晋升评审', needs: ['proven-skill 或备好工具'],
+          costs: ['投入一回合准备'], risks: ['评审未过会转入暂缓'], goals: ['promotion'],
+        },
+        { id: 'reapply-review', label: '重申晋升评审', needs: [], costs: [], risks: [], goals: ['promotion'], blocked: 'not-available' },
+        { id: 'project-return', label: '项目回款', needs: [], costs: [], risks: [], goals: ['project'], blocked: 'no-debt' },
+        { id: 'project-advance', label: '预支项目经费', needs: [], costs: [], risks: [], goals: ['project'], blocked: 'already-advanced' },
+        { id: 'use-tool', label: '使用专业工具', needs: [], costs: [], risks: [], goals: [], blocked: 'no-tool' },
+        { id: 'buy-tool', label: '购买专业工具', needs: [], costs: ['现金 200'], risks: [], goals: [], blocked: 'insufficient-balance' },
+        { id: 'sign-exclusive', label: '独家签约', needs: [], costs: [], risks: [], goals: [], blocked: 'mutex-stay' },
+        { id: 'keep-job', label: '选择留任', needs: [], costs: [], risks: [], goals: [], blocked: 'mutex-exclusive' },
+        { id: 'resign', label: '主动离职', needs: [], costs: [], risks: [], goals: [], blocked: 'resigned' },
+      ];
+      mountApp(root, { lifeRules: { ...fixtureRules(), offers: () => offers } });
+
+      const unavailable = root.querySelector<HTMLDetailsElement>('details.life-unavailable');
+      assert.ok(unavailable, `${width}px should group unavailable offers in details`);
+      assert.equal(unavailable.open, false, `${width}px unavailable offers should start collapsed`);
+      assert.match(unavailable.querySelector('summary')?.textContent ?? '', /当前不可用（8 项）/);
+      assert.equal(unavailable.querySelectorAll('.life-offer').length, 8);
+      assert.equal(root.querySelector('.life-unavailable [data-offer-id="apply-review"]'), null);
+      assert.equal(root.querySelector('.life-offers-hint')?.textContent, '1 项可执行');
+      const applyButton = root.querySelector<HTMLButtonElement>('.life-offer[data-offer-id="apply-review"] button')!;
+      assert.equal(applyButton.disabled, false);
+      assert.equal(applyButton.dataset.choice, 'life:apply-review');
+
+      const blockedButton = root.querySelector<HTMLButtonElement>('.life-offer[data-offer-id="buy-tool"] button')!;
+      assert.equal(blockedButton.disabled, true);
+      const describedBy = blockedButton.getAttribute('aria-describedby');
+      assert.ok(describedBy, 'disabled offer should reference its reason for accessibility');
+      assert.match(root.querySelector(`#${describedBy}`)?.textContent ?? '', /不可用：余额不足/);
+
+      const summary = unavailable.querySelector('summary')!;
+      summary.click();
+      await waitFor(() => unavailable.open === true);
+      assert.equal(root.querySelector<HTMLButtonElement>('.life-offer[data-offer-id="buy-tool"] button')?.disabled, true);
+      assert.match(root.querySelector('#life-offer-reason-buy-tool')?.textContent ?? '', /余额不足/);
+    } finally {
+      dom.window.close();
+    }
+  }
+});
+
+test('[M2 UI] 结局事实总结的内部码转为中文，自定义中文事实保持原样', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 1280, configurable: true });
+    const state = newLifeGame(11);
+    state.turn = 5;
+    state.life!.goals = [
+      { id: 'promotion', status: 'expired', since: 1, reason: 'resigned' },
+      { id: 'project', status: 'expired', since: 1, reason: 'resigned' },
+    ];
+    state.life!.cash = 120;
+    state.life!.debt = 30;
+    state.life!.items = { workstation: 1, laptop: 2 };
+    state.life!.commitments = ['exclusive-signed', 'repay-loan'];
+    state.status = 'ended';
+    state.ending = '【合伙人之路】测试结局。';
+    state.endingRank = { rank: 'A', score: 88, title: '合伙人之路', reason: '测试评定' };
+    assert.equal(saveGame(storage, SAVE_KEY, state).ok, true);
+    const lines = [
+      '职级:职场新人',
+      'goal:promotion:expired(resigned)',
+      'goal:project:expired(resigned)',
+      'cash:120',
+      'debt:30',
+      'work:normal',
+      'items:workstationx1,laptopx2',
+      'commitments:exclusive-signed,repay-loan',
+      'milestones:2:apply-review>project-advance',
+      '自定义中文事实：保持原样',
+    ];
+    mountApp(root, { lifeRules: { ...fixtureRules(), summary: () => lines } });
+    const summary = root.querySelector<HTMLElement>('.ending-card [data-life-summary]');
+    assert.ok(summary);
+    assert.deepEqual([...summary.querySelectorAll('li')].map((item) => item.textContent), [
+      '职级：职场新人',
+      '目标：晋升 已过期（原因：已离职）',
+      '目标：项目 已过期（原因：已离职）',
+      '资金：120',
+      '债务：30',
+      '工作状态：正常',
+      '物品：专业工具 ×1、laptop ×2（未识别物品）',
+      '承诺：已签独家协议、repay-loan（未识别承诺）',
+      '重要经历：2 条（申请晋升评审、预支项目经费）',
+      '自定义中文事实：保持原样',
+    ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('[M2 UI] 过劳时突出休整，不可用行动默认收起', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 390, configurable: true });
+    const rules = fixtureRules();
+    const base = newLifeGame(9);
+    base.life!.work = 'overwork';
+    base.life!.until = base.turn + 1;
+    const driver = new LocalDriver();
+    driver.setLifeRules(rules);
+    const turn = await driver.presentTurn(base, urban);
+    const state: WorldState = { ...base, pending: turn.presentation, rngState: turn.nextRngState };
+    assert.equal(saveGame(storage, SAVE_KEY, state).ok, true);
+    mountApp(root, { lifeRules: rules });
+
+    const callout = root.querySelector<HTMLElement>('[data-life-rest-callout]');
+    assert.ok(callout);
+    assert.match(callout.textContent ?? '', /先完成休整/);
+    const rest = root.querySelector<HTMLButtonElement>('details.current-event .choice.rest-choice[data-rest-choice="true"]');
+    assert.ok(rest, 'forced rest choice should be highlighted');
+    assert.equal(rest.disabled, false);
+    const unavailable = root.querySelector<HTMLDetailsElement>('details.life-unavailable');
+    assert.ok(unavailable && unavailable.open === false);
+    assert.equal(root.querySelector('.life-offers-hint')?.textContent, '0 项可执行');
+    assert.equal(root.querySelector('.life-unavailable .life-offer[data-offer-id="apply-review"] button')?.hasAttribute('disabled'), true);
+  } finally {
+    dom.window.close();
+  }
+});
