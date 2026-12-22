@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ApiDriver } from './core/api-driver.js';
 import { createGame } from './core/engine.js';
 import { bridgeRewardTier, evaluateLifeRoutes, syncLifeOpportunities } from './core/life-opportunity.js';
+import { projectNpcVisibility } from './scenarios/urban-npc.js';
 import { LocalDriver } from './core/local-driver.js';
 import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
@@ -667,4 +668,61 @@ test('[M2.2-C2] 奖励桥接一局一次,结局落盘含评价,刷新保留,非�
   const resignAllD = bridgeRewardTier([], { rank: 'S', score: 585, title: '时代楷模', reason: '旧' });
   assert.equal(resignAllD?.rank, 'D');
   assert.match(resignAllD?.title ?? '', /未成形/);
+});
+
+test('[M2.3-A] 三名 NPC 无人推进可达归宿,读档不重放,因果与投影分级', async () => {
+  // 真实新局,玩家只社交,三 NPC 照常在 16 回合内走完计划。
+  const storage = memoryStorage();
+  const session = new GameSession(sessionDeps({ storage }));
+  await session.start('local', false, (s) => {
+    s.characters[s.playerId].stats.health = 100;
+    return s;
+  }, { phase1Rules: true, storyEvents: false });
+  assert.ok(session.getState()!.characters['npc-peer'], '同事入册');
+  let state = session.getState()!;
+  const seenStages = new Set<number>();
+  for (let step = 0; step < 22 && state.life!.npcPlans!.some((p) => p.outcome === undefined); step += 1) {
+    state = await chooseOk(session, 'life:socialize');
+    for (const plan of state.life!.npcPlans!) seenStages.add(plan.stage);
+  }
+  assert.ok(state.life!.npcPlans!.every((p) => p.outcome !== undefined), '无人推进也应到达各自归宿');
+  assert.ok([...seenStages].includes(3), '计划分阶段推进');
+  // 因果记录带可见性,老朋友是传闻级
+  const friendCauses = state.life!.causes!.filter((c) => c.actorId === 'npc-friend');
+  assert.ok(friendCauses.length > 0 && friendCauses.every((c) => c.visibility === 'rumor'));
+  const mentorCauses = state.life!.causes!.filter((c) => c.actorId === 'npc-mentor');
+  assert.ok(mentorCauses.every((c) => c.visibility === 'public'));
+  // 投影:public/rumor 都有,hidden 不外泄
+  const projection = projectNpcVisibility(state);
+  assert.ok(projection.some((line) => line.visibility === 'public'));
+  assert.ok(projection.every((line: { visibility: string }) => line.visibility === 'public' || line.visibility === 'rumor'), 'hidden 不外泄');
+  // 读档不重放:重载后计划 outcome 保持,进度不回退。
+  const reloaded = new GameSession(sessionDeps({ storage }));
+  const restored = reloaded.getState()!;
+  assert.deepEqual(restored.life!.npcPlans, state.life!.npcPlans);
+  // summary 含 NPC 近况/传闻
+  const text = urbanLifeRules.summary(restored).join('\n');
+  assert.match(text, /近况:周主管|传闻:听说老周/);
+});
+
+test('[M2.3-A] 玩家晋升改变周主管归宿;推进确定性不耗随机步', () => {
+  const run = (promote: boolean) => {
+    const state = createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true, storyEvents: false });
+    state.flags.push('proven-skill');
+    state.characters[state.playerId].stats.comprehension = 62;
+    const scenario = getBuiltinScenario('urban-life')!;
+    const { advanceUrbanNpcPlans } = { advanceUrbanNpcPlans: (s: WorldState) => scenario.advanceLifeNpcs!(s) };
+    let rng = state.rngState;
+    for (let turn = 0; turn < 20; turn += 1) {
+      if (promote && turn === 2) state.flags.push('promoted');
+      state.turn += 1;
+      advanceUrbanNpcPlans(state);
+    }
+    return { outcome: state.life!.npcPlans!.find((p) => p.npcId === 'npc-mentor')!.outcome, rng: state.rngState === rng };
+  };
+  const withPromote = run(true);
+  const without = run(false);
+  assert.equal(withPromote.outcome, 'achieved', '玩家晋升,周主管培养出人选');
+  assert.notEqual(without.outcome, 'achieved');
+  assert.equal(without.rng, true, 'NPC 推进不消耗随机步');
 });

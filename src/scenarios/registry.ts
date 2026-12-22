@@ -3,6 +3,7 @@ import type { Scenario, WorldModule } from '../core/types.js';
 import { compileWorldModule } from '../core/world-module.js';
 import { createLifeState } from '../core/life-contract.js';
 import { urbanLifeOpportunitySpecs } from './urban-life-v1.js';
+import { advanceUrbanNpcPlans, ensureUrbanNpcCast } from './urban-npc.js';
 import { cultivationScenario } from './cultivation.js';
 import { fantasyWorld } from './fantasy.js';
 import { urbanWorld } from './urban.js';
@@ -21,6 +22,10 @@ const urbanScenario: Scenario = {
   ...withUrbanCatalog(withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld)))),
   createLifeState,
   lifeOpportunitySpecs: urbanLifeOpportunitySpecs,
+  advanceLifeNpcs: (state) => {
+    ensureUrbanNpcCast(state);
+    advanceUrbanNpcPlans(state);
+  },
 };
 const fantasyScenario = withStoryEvents(compileWorldModule(fantasyWorld));
 

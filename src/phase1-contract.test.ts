@@ -61,10 +61,15 @@ test('[M1] 内置都市注册表安装 createLifeState,显式开关开 v6 新局
     outcomes: [],
     evaluations: [],
     causes: [],
-    npcPlans: [],
+    npcPlans: [
+      { npcId: 'npc-mentor', goalId: 'dept-performance', planId: 'mentor-trainee', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
+      { npcId: 'npc-peer', goalId: 'peer-promotion', planId: 'peer-project', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
+      { npcId: 'npc-friend', goalId: 'old-friendship', planId: 'friend-contact', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
+    ],
     work: 'normal',
     history: [],
   });
+  assert.ok(state.characters['npc-peer'] && state.characters['npc-friend'], '三 NPC 应入册');
   const snapshotBefore = clone(state.worldSnapshot);
   assert.deepEqual(JSON.parse(JSON.stringify(state.worldSnapshot)), snapshotBefore, '开局快照须无损');
 });

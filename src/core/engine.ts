@@ -86,6 +86,7 @@ export function createGame(
     if (scenario.lifeOpportunitySpecs) {
       syncLifeOpportunities(withLife, scenario.lifeOpportunitySpecs(withLife));
     }
+    scenario.advanceLifeNpcs?.(withLife);
     return withLife;
   }
   return {
@@ -850,6 +851,7 @@ function settleYear(
   if (state.life?.contract === 2 && scenario.lifeOpportunitySpecs
     && result.eventId !== REST_EVENT_ID) {
     syncLifeOpportunities(state, scenario.lifeOpportunitySpecs(state));
+      scenario.advanceLifeNpcs?.(state);
   }
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);

@@ -2,6 +2,7 @@ import { clampGrowthStat } from '../core/stat-capacity.js';
 import { decodeLife } from '../core/life-contract.js';
 import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
 import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
+import { projectNpcVisibility } from './urban-npc.js';
 import type { GameSessionDeps } from '../core/session.js';
 import type {
   LifeCommand, LifeOffer, LifeResult, LifeRules, LifeState, WorldState,
@@ -660,6 +661,9 @@ export const urbanLifeRules: LifeRules = {
     }
     if (life.debt > 0) lines.push(`影响:债务 ${life.debt} 未清,回款前影响项目目标`);
     const RESULT_LABEL: Record<string, string> = { achieved: '已达成', partial: '部分达成', failed: '未达成', abandoned: '已放弃' };
+    for (const line of projectNpcVisibility(state)) {
+      lines.push(`${line.visibility === 'rumor' ? '传闻' : '近况'}:${line.text}`);
+    }
     for (const outcome of life.outcomes ?? []) {
       lines.push(`路线:${outcome.routeId === 'career' ? '事业' : outcome.routeId === 'stable' ? '安稳' : '独立'}:${RESULT_LABEL[outcome.result] ?? outcome.result}`);
     }

@@ -529,6 +529,8 @@ export interface Scenario {
   worldCard?: WorldModule;
   /** 代码侧机会规格(不进入世界卡/快照):每回合结算后同步机会生命周期。 */
   lifeOpportunitySpecs?(state: Readonly<WorldState>): import('./life-opportunity.js').LifeOpportunitySpec[];
+  /** 代码侧 NPC 最小自主计划推进(不进入世界卡/快照):回合结算后按结构化计划确定性推进。 */
+  advanceLifeNpcs?(state: WorldState): void;
 }
 
 /** 自动演化一年的结果：无需玩家选择，直接结算效果 */
