@@ -113,6 +113,15 @@ type LifeEvaluation = {
 - **部分实现**：职业目标与优先出现、暂缓／重申、承诺互斥、非晋升命令、主动行动面板。它们不等于机会竞争、三主动路线或完整人生评价。
 - **待开发**：独立机会对象、竞争与失败补救、三路线闭环、结构化路线评价、三名 NPC 自主计划、完整因果记录、12 组事件深度改造及双口径验收。
 
+## M2.1 审计冻结(2026-12-23,详见 [PHASE1_M2_1_AUDIT.md](PHASE1_M2_1_AUDIT.md))
+
+- 确认已实现可复用:v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、交易原子结算、目标状态、过劳与强制休整、待选恢复、事实 summary、旧规则隔离。确认部分实现:优先出现、暂缓/重申、承诺互斥、非晋升命令——均不等于机会竞争或三路线。
+- 确认根因:13 回合速通源于 withLifeOffers 无条件常驻追加、确定性评审、无机会对象;修复走机会窗口与竞争,不提高门槛或加冷却。
+- 冻结分流原则:可重复行动常驻 LifeOffer;评审/带队/合伙等须经 LifeOpportunity 窗口;机会保底只保障 offered,最迟 3 个可行动回合。
+- 冻结版本方案(待 M2.2 实现):life.contract=2 增 opportunities/competitions/evaluations/npcPlans/causes 五数组(默认空),contract=1 读为空集合并升级写回;未知契约只读保护;v6 容器版本不变;外部卡不动。若只加单字段可退回 contract=1+可选字段,由 M2.2 开工前最终确认。
+- 冻结接口边界:LifeGoalStatus 不再扩展机会/竞争语义;summary 只展示;路线评价走结构化 LifeEvaluation;因果记录 LifeCauseRecord 带 visibility。
+- 文件归属:阶段负责人/唯一整合 Kimi;Codex 独立架构审查;urban-life-v1.ts 与 phase1-urban.test.ts 延续 B 区(荔枝);ui/* 延续 C 区(薄荷);新增 core/life-opportunity.ts 待 Codex 确认。
+
 ## 文件边界与验收
 
 M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实现 src/core/{save,life-contract,engine}.ts、src/scenarios/registry.ts 和 src/phase1-contract.test.ts。薄荷只读验收。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。以下为 M2 的文件归属预案，未派工。荔枝主开发，薄荷负责界面与独立验证，茉莉审核整合。任何人不得独自验收自己的实现。未列文件先协调。

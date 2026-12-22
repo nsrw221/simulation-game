@@ -1,4 +1,12 @@
 # simulation-game 开发续接
+## 2026-12-23 r36 M2.1 现状审计(Kimi,docs only)
+
+- 阶段负责人/唯一整合:Kimi(制作人 r35 指定,默认 K2.8,未独立核实);Codex 转独立架构审查与回归。基线 b4992b2,目标 SHA 以本提交回读为准。无在途代码,未改源码,528 项测试未重跑。
+- 文档同步:r35 的 8adaea6(docs:三路线/自主行为/双口径验收)远端缺失,已核对仅五个允许文件、可快进,推至 phase1/integration。
+- M2.1 交付:新增 docs/PHASE1_M2_1_AUDIT.md(冲突清单 C1–C9、复用清单、13 回合速通四根因、三路线差距、行动/机会分流、NPC 与因果接口、contract=2 方案、M2.2–2.4 顺序与测试映射、文件归属);CONTRACT 增 M2.1 冻结段;本段登记。M2.2 未开工。
+- 审计结论:速通根因是常驻主动命令+确定性评审+无机会对象;修复走机会窗口与竞争,不抬门槛。冲突与未实现项全部标注待开发,未回写为已完成。
+- 下一恢复点:M2.2 三路线与相对评价(contract=2、LifeOpportunity/Competition/Evaluation),开工前先由 Codex 确认新增 core/life-opportunity.ts 归属。
+
 
 ## 2026-12-23 r35 Phase 1 设计补充与文档同步（Kimi，docs only）
 
