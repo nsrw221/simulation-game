@@ -646,17 +646,25 @@ test('[M2.2-C2] 奖励桥接一局一次,结局落盘含评价,刷新保留,非�
     { routeId: 'independent', initiated: false, completion: 0, factIds: [], causeIds: [], rank: 'D', rewardTier: 'D' },
   ];
   const tiedRank = bridgeRewardTier(tied, { rank: 'A', score: 100, title: 't', reason: 'r' });
-  assert.equal(tiedRank?.rank, 'B', '平票取同档,不抬级');
-  const tieEvals: LifeEvaluation[] = [
-    { routeId: 'independent', initiated: true, completion: 90, factIds: ['out-independent'], causeIds: [], rank: 'S', rewardTier: 'S' },
-    { routeId: 'career', initiated: true, completion: 90, factIds: ['out-career'], causeIds: [], rank: 'S', rewardTier: 'S' },
+  assert.equal(tiedRank?.rank, 'B', '同档平票按路线顺序取 career,不抬级');
+  // 完成度优先于档位:career 100/B 压过 stable 95/S,发 B
+  const completionFirst: LifeEvaluation[] = [
+    { routeId: 'career', initiated: true, completion: 100, factIds: ['out-career'], causeIds: [], rank: 'B', rewardTier: 'B' },
+    { routeId: 'stable', initiated: true, completion: 95, factIds: ['out-stable'], causeIds: [], rank: 'S', rewardTier: 'S' },
   ];
-  assert.equal(bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' })?.rank, 'S');
+  const picked = bridgeRewardTier(completionFirst, { rank: 'A', score: 1, title: '旧称号', reason: 'r' });
+  assert.equal(picked?.rank, 'B', '完成度优先,不得仅因档位高选 S');
+  assert.match(picked?.title ?? '', /事业/, '标题用获选路线');
+  assert.match(picked?.reason ?? '', /完成度 100%/, '原因给结构化完成度');
   // 未启动全 D:开局离职不得冒领,发奖 D
   const allD = evaluateLifeRoutes(createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true }));
   assert.ok(allD.every((item) => item.rank === 'D'));
   assert.equal(bridgeRewardTier(allD, { rank: 'S', score: 9, title: 't', reason: 'r' })?.rank, 'D');
   // 确定性:同输入桥接结果一致(一局一次由 life-reward-bridged 标记保证)
-  const repeat = bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' });
-  assert.equal(bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' })?.rank, repeat?.rank);
+  const repeat = bridgeRewardTier(completionFirst, { rank: 'A', score: 1, title: 't', reason: 'r' });
+  assert.equal(bridgeRewardTier(completionFirst, { rank: 'A', score: 1, title: 't', reason: 'r' })?.rank, repeat?.rank);
+  // 结局标题统一:非目标退场不再显示旧高分称号
+  const resignAllD = bridgeRewardTier([], { rank: 'S', score: 585, title: '时代楷模', reason: '旧' });
+  assert.equal(resignAllD?.rank, 'D');
+  assert.match(resignAllD?.title ?? '', /未成形/);
 });
