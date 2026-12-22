@@ -297,12 +297,22 @@ export class GameSession {
     return this.execute('turn', (epoch, signal) => this.requestPresentation(epoch, signal));
   }
 
+  private verifyPending(state: WorldState): void {
+    if (!state.life || !state.pending) return;
+    const local = new LocalDriver();
+    local.setLifeRules(this.deps.lifeRules, this.deps.lifePriority);
+    if (!local.matchesPending(state, this.scenario)) {
+      throw new Error('待选内容与本局规则不符，已保留原存档。');
+    }
+  }
+
   async choose(choiceId: string): Promise<SessionResult> {
     return this.execute('turn', async (epoch, signal) => {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       const pending = state.pending;
       if (!pending) throw new Error('当前没有待抉择事件。');
+      this.verifyPending(state);
       const selected = pending.choices.find((choice) => choice.id === choiceId);
       if (!selected) throw new Error('该选项不属于当前回合。');
       if (state.life && isLifeChoiceId(selected.id)) {
@@ -508,6 +518,7 @@ export class GameSession {
         }
       }
       const driver = this.createDriver(state.mode);
+      this.verifyPending(state);
       if (state.life && !this.deps.lifeRules) throw new Error('人生规则未加载，无法自动推进。');
       if (state.life && this.deps.lifeRules) {
         // v6 看海与手动同走权威本地待选(含人生主动选项),避免 API 原创绕过;

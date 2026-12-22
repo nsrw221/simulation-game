@@ -1,3 +1,4 @@
+import { withUrbanCatalog } from './urban-catalog-v1.js';
 import type { Scenario, WorldModule } from '../core/types.js';
 import { compileWorldModule } from '../core/world-module.js';
 import { createLifeState } from '../core/life-contract.js';
@@ -16,7 +17,7 @@ export interface BuiltinWorldEntry {
 
 // 仅注册表内置都市实例安装 createLifeState;同名世界卡编译产物与扩展恢复路径都不具备此能力。
 const urbanScenario: Scenario = {
-  ...withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld))),
+  ...withUrbanCatalog(withUrbanProjectLive(withStoryEvents(compileWorldModule(urbanWorld)))),
   createLifeState,
 };
 const fantasyScenario = withStoryEvents(compileWorldModule(fantasyWorld));
@@ -41,7 +42,7 @@ export function getBuiltinScenario(worldId: string): Scenario | undefined {
  * 都市局恢复项目调整与涌现事件开关，西幻局恢复涌现事件开关；其余场景原样返回。
  */
 export function withBuiltinScenarioExtensions(scenario: Scenario): Scenario {
-  if (scenario.id === 'urban-life') return withUrbanProjectLive(withStoryEvents(scenario));
+  if (scenario.id === 'urban-life') return withUrbanCatalog(withUrbanProjectLive(withStoryEvents(scenario)));
   if (scenario.id === 'fantasy-adventure') return withStoryEvents(scenario);
   return scenario;
 }

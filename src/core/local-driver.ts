@@ -1,3 +1,4 @@
+import { sameJsonValue } from './save.js';
 import { EVENT_CONDITION_LIMITS } from './event-condition.js';
 import { resolveModularEvent } from './event-composition.js';
 import type { DriverOptions, ModeDriver } from './driver.js';
@@ -112,6 +113,18 @@ export class LocalDriver implements ModeDriver {
     return this.lifeRules ? withLifeOffers(presentation, state, this.lifeRules, this.lifePriority) : presentation;
   }
 
+  /** 只按已保存的事件恢复选项。这里不调用抽取逻辑，也不推进随机状态。 */
+  matchesPending(state: WorldState, scenario: Scenario): boolean {
+    const pending = state.pending;
+    if (!state.life || !pending) return true;
+    const forced = forcedRestPresentation(state);
+    if (forced) return sameJsonValue(forced, pending);
+    const event = eventPool(state, scenario).find(item => item.id === pending.eventId);
+    if (!event) return false;
+    const { pending: _pending, ...before } = state;
+    return sameJsonValue(pending, this.presentEvent(before, scenario, event, state.rngState).presentation);
+  }
+
   async presentTurn(state: WorldState, scenario: Scenario, _options?: DriverOptions) {
     if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
     if (this.lifeRules) {
@@ -121,6 +134,10 @@ export class LocalDriver implements ModeDriver {
     }
     const { value, nextState } = nextRandom(state.rngState);
     const event = pickWeighted(eventPool(state, scenario), value);
+    return this.presentEvent(state, scenario, event, nextState);
+  }
+
+  private presentEvent(state: WorldState, scenario: Scenario, event: ScenarioEvent, nextState: number) {
     const resolved = scenario.resolveDynamicEvent?.(state, event, nextState);
     if (resolved) return { presentation: this.augment(resolved.presentation, state), nextRngState: resolved.nextRngState };
     return {

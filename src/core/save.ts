@@ -409,7 +409,7 @@ function unsupportedWorldPayload(raw: unknown): boolean {
 }
 
 /** 仅用于提交给存储前的无损校验：对象键顺序无关，显式 undefined 视作缺省。 */
-function sameJsonValue(left: unknown, right: unknown): boolean {
+export function sameJsonValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (Array.isArray(left) || Array.isArray(right)) {
     if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;

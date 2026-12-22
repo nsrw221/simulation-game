@@ -1,3 +1,4 @@
+import { urbanLifeRules, urbanLifePriority } from '../scenarios/urban-life-v1.js';
 import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
@@ -146,7 +147,7 @@ function esc(value: unknown): string {
 }
 
 export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
-  const lifeRules = options?.lifeRules;
+  const lifeRules = options?.lifeRules ?? urbanLifeRules;
   const initialWorldId = localStorage.getItem('simulation-game:active-world') ?? 'cultivation';
   let session!: GameSession;
   let snapshot!: SessionSnapshot;
@@ -157,6 +158,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
   let showMeta = false;
   let rewardSelection: string[] = [];
   let actionDraft = '';
+  let urbanLifeOptIn = false;
   let urbanProjectLiveOptIn = false;
   let localStories = true;
   const savedUnit = localStorage.getItem(TIME_UNIT_KEY);
@@ -488,7 +490,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     initialWorldId,
     createDriver: getDriver,
     lifeRules,
-    lifePriority: options?.lifePriority,
+    lifePriority: options?.lifePriority ?? (options?.lifeRules ? undefined : urbanLifePriority),
     onBeforeEndingCommit: (ended) => prepareEndingReward(ended),
     onStateCommitted: (committed) => {
       if (committed?.status === 'ended' && metaStorageStatus !== 'corrupted') finalizeEndingReward(committed);
@@ -518,15 +520,17 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     }
     meta = loaded.value ?? emptyMeta();
     metaWarning = loaded.error ?? '';
-    const enableUrbanProjectLive = scenario.id === 'urban-life' && urbanProjectLiveOptIn;
+    const phase1Rules = urbanLifeOptIn && !!scenario.createLifeState;
+    const enableUrbanProjectLive = !phase1Rules && scenario.id === 'urban-life' && urbanProjectLiveOptIn;
     const storyEvents = mode === 'local' && localStories && !!scenario.enableStoryEvents;
+    urbanLifeOptIn = false;
     localStories = true;
     urbanProjectLiveOptIn = false;
     actionDraft = '';
     resetTimelineView();
     void session.start(mode, autoPlay, (next) =>
       applyLoadoutToState({ ...next, timeUnit: selectedTimeUnit, week: 1 }, meta, session.getScenario()),
-    { growthRules: 'v2', urbanProjectLive: enableUrbanProjectLive, storyEvents });
+    { growthRules: 'v2', phase1Rules, urbanProjectLive: enableUrbanProjectLive, storyEvents });
   }
 
   function storageWarningHtml(warningText: string): string {
@@ -1004,6 +1008,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       clearTimer();
       mountWorldManager(root, activeWorldId, (selectedId) => {
         activeWorldId = selectedId;
+        urbanLifeOptIn = false;
         localStories = true;
         urbanProjectLiveOptIn = false;
         showWorlds = false;
@@ -1038,6 +1043,13 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
             </div>
             <div class="sub" style="margin:6px 0 0">当前：每次行动推进${TIME_UNIT_COSTS[selectedTimeUnit]}</div>
           </div>
+          ${scenario.createLifeState ? `
+          <div class="panel">
+            <label style="display:flex;align-items:flex-start;gap:6px;margin:0">
+              <input type="checkbox" style="width:auto;margin-top:3px" data-action="toggle-urban-life" ${urbanLifeOptIn ? 'checked' : ''} />
+              <span><strong>都市人生（试玩）</strong><br /><span class="sub">主动争取晋升、承接项目或另谋出路。资金与债务会保留，精力耗尽须休整。仅新局生效，与项目调整互斥。API 模式的事件与结算也由本地规则决定。</span></span>
+            </label>
+          </div>` : ''}
           ${scenario.enableStoryEvents ? `
           <div class="panel">
             <label style="display:flex;align-items:flex-start;gap:6px;margin:0">
@@ -1158,9 +1170,22 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     root.querySelector('[data-action="start-auto-api"]')?.addEventListener('click', () => start('api', true));
     const stories = root.querySelector<HTMLInputElement>('[data-action="toggle-local-stories"]');
     stories?.addEventListener('change', () => { localStories = stories.checked; });
+    const lifeToggle = root.querySelector<HTMLInputElement>('[data-action="toggle-urban-life"]');
+    lifeToggle?.addEventListener('change', () => {
+      urbanLifeOptIn = lifeToggle.checked;
+      if (urbanLifeOptIn) {
+        urbanProjectLiveOptIn = false;
+        const project = root.querySelector<HTMLInputElement>('[data-action="toggle-urban-project-live"]');
+        if (project) project.checked = false;
+      }
+    });
     root.querySelectorAll<HTMLInputElement>('[data-action="toggle-urban-project-live"]').forEach((el) => {
       el.addEventListener('change', () => {
         urbanProjectLiveOptIn = el.checked;
+        if (el.checked && lifeToggle) {
+          urbanLifeOptIn = false;
+          lifeToggle.checked = false;
+        }
       });
     });
     root.querySelector('[data-action="reset-corrupted-save"]')?.addEventListener('click', () => {
@@ -1209,7 +1234,9 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       actionDraft = '';
       resetTimelineView();
       rewardSelection = [];
-      session.restart();
+      const restarted = session.restart();
+      // 恢复的静态快照没有开局钩子，新局重新从内置注册表取场景。
+      if (restarted.ok && activeWorldId === 'urban-life') session.setWorld(activeWorldId);
     });
     root.querySelector('[data-action="breakthrough"]')?.addEventListener('click', () => {
       session.breakthrough();
