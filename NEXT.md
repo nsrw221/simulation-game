@@ -1,4 +1,12 @@
 # simulation-game 开发续接
+## 2026-12-23 r39 M2.2-B 机会分流(荔枝,phase1/m2-opportunity)
+
+- 基线 5dd7da4 → fc8ac00(含 e4dc506 收尾)。Codex 独审通过:阶段 76/76、tsc --noEmit、git diff --check、v1 真实 70 步与重复暂缓/后缀原样、6 组每回合重载一致、错失第 11 回合须重新申请、12 组主备保护;Chromium 390/1280 窗口剩 1 申请后刷新可评审。
+- 内容:core/life-opportunity.ts 机会生命周期(qualifying≤3 可行动回合→offered,accepted 跳档保证次回合可评审,deferred 冷却到期重申,declined 终止,missed 非主动与 expired 分清,休整回合不计时);职业命令经机会门控,可重复行动常驻;快照恢复注入 specs;UI 阶段化门控中文与剩余窗口显示;v1 旧档行为原样(life-contract 与 5dd7da4 一致)。
+- 风险(明示):①6 组种子仍可 13 回合走到合伙,竞争与平衡属 M2.3/M2.4,未解决;②未发布的 5dd7da4 内部 v2 测试档若停在旧职业待选,会因选项变更被只读拒绝并保留原档(/tmp/tbd9q22bprev.mjs 验证)——这是跨开发版本的预期保护,不可削弱待选验证;正式发布前需处理跨开发版本兼容(提供对应版本恢复点或一次性迁移);③机会/竞争的业务写入(causes/competitions)仍属 M2.3。
+- 验证(荔枝本端):npm test 537/537(0 失败/取消/跳过/TODO)、npm run build、tsc、git diff --check;history/legacy/bcheck/b/miss 五探针通过,工作区干净。
+- 下一步:M2.2-C 三路线与评价奖励(evaluateLifeRoutes/bridgeRewardTier),等 Codex C 执行消息。DSH 停派。
+
 ## 2026-12-23 r38 M2.2-A contract=2/urban-v2 存读与隔离(荔枝,phase1/m2-contract2)
 
 - 阶段负责人/唯一整合:荔枝(默认 K2.8,余额未知,零付费,无限流)。基线 de15139 → 4c12313;Codex 独审通过(阶段 73/73、两批 17 非法输入、边界探针、b4992b2 真实旧档 70 步跨版对照、12 项混配/未来主备保护全过)。
