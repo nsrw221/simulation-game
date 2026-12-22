@@ -44,7 +44,10 @@ export function getBuiltinScenario(worldId: string): Scenario | undefined {
  * 都市局恢复项目调整与涌现事件开关，西幻局恢复涌现事件开关；其余场景原样返回。
  */
 export function withBuiltinScenarioExtensions(scenario: Scenario): Scenario {
-  if (scenario.id === 'urban-life') return withUrbanCatalog(withUrbanProjectLive(withStoryEvents(scenario)));
+  if (scenario.id === 'urban-life') {
+    // 快照恢复同样需要机会规格;createLifeState 仍仅限注册表实例。
+    return { ...withUrbanCatalog(withUrbanProjectLive(withStoryEvents(scenario))), lifeOpportunitySpecs: urbanLifeOpportunitySpecs };
+  }
   if (scenario.id === 'fantasy-adventure') return withStoryEvents(scenario);
   return scenario;
 }

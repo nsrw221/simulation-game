@@ -66,7 +66,7 @@ export function syncLifeOpportunities(state: WorldState, specs: LifeOpportunityS
     } else if (opp.status === 'accepted') {
       if (opp.seenTurn === opp.since && turn === opp.since + 1) {
         // 申请后的首个可行动回合保留窗口,保证本回合可评审;跳档后清除标记。
-        opp.seenTurn = undefined;
+        delete opp.seenTurn;
       } else if (turn > opp.since) {
         opp.windowLeft = Math.max(0, opp.windowLeft - 1);
         if (opp.windowLeft === 0) opp.status = 'missed';

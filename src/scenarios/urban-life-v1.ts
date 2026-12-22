@@ -296,7 +296,10 @@ export const urbanLifeRules: LifeRules = {
 
   offers(state) {
     if (!state.life) return [];
-    return OFFER_ORDER.map((id) => offerOf(state, id));
+    // v1 旧档不提供 contract=2 新增的拒绝选项,职业命令行为原样。
+    return OFFER_ORDER
+      .filter((id) => state.life!.contract === 2 || id !== 'decline-review')
+      .map((id) => offerOf(state, id));
   },
 
   check(state, cmd) {

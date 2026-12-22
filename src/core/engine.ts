@@ -1,7 +1,8 @@
 import {
   enterOverworkInsteadOfEnding, tickLifeWork,
 } from './life-runtime.js';
-import { isRestTurn, syncLifeOpportunities } from './life-opportunity.js';
+import { syncLifeOpportunities } from './life-opportunity.js';
+import { REST_EVENT_ID } from './life-runtime.js';
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { isCharacterDead } from './rules.js';
@@ -845,7 +846,9 @@ function settleYear(
   const social = applySocialImpact(state, scenario, result.effect.society);
   // 有 life 的局先推进过劳/休整的到期顺延,恢复只由强制休整待选完成。
   tickLifeWork(state);
-  if (state.life?.contract === 2 && scenario.lifeOpportunitySpecs && !isRestTurn(state)) {
+  // settleYear 已删除 pending,休整回合用结算事件 ID 判定并跳过生命周期同步。
+  if (state.life?.contract === 2 && scenario.lifeOpportunitySpecs
+    && result.eventId !== REST_EVENT_ID) {
     syncLifeOpportunities(state, scenario.lifeOpportunitySpecs(state));
   }
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
