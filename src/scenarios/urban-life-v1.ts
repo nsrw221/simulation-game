@@ -31,10 +31,14 @@ type OfferId =
   | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
   | 'take-lead' | 'join-partner'
   | 'steady-work' | 'maintain-health' | 'care-relation' | 'settle-down'
-  | 'indie-prep' | 'go-independent'
+  | 'indie-prep' | 'go-independent' | 'indie-freelance' | 'indie-establish'
   | 'project-return' | 'project-advance' | 'project-work'
   | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
   | 'sign-exclusive' | 'keep-job' | 'resign';
+
+function dateLabelOf(state: Readonly<WorldState>): string {
+  return `${state.year} 年${state.month ? ` ${state.month} 月` : ''}`;
+}
 
 function player(state: Readonly<WorldState>) {
   return state.characters[state.playerId];
@@ -87,11 +91,16 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
     'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
     'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
   };
+  if (life.work === 'suspended' && ['apply-review', 'reapply-review', 'accept-review', 'defer-review',
+    'decline-review', 'take-lead', 'join-partner', 'steady-work', 'resign'].includes(id)) {
+    return 'left-company';
+  }
   const oppId = OPPORTUNITY_OF[id];
   if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)
     && !(id === 'go-independent'
       && (!life.commitments.includes('indie-ready') || life.cash < 800
-        || life.commitments.includes('independent')))) {
+        || life.commitments.includes('independent')
+        || me.stats.comprehension < 55 || me.stats.spirit < 45))) {
     const opp = (life.opportunities ?? []).find((item) => item.id === oppId);
     if (opp?.status === 'declined') return 'opportunity-declined';
     if (oppId === 'opp-lead') return 'lead-not-open';
@@ -177,6 +186,8 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
       return undefined;
     case 'settle-down': {
       if (life.commitments.includes('settled')) return 'already-settled';
+      if (life.debt > 0) return 'debt-not-cleared';
+      if (!life.commitments.includes('duty-3')) return 'duty-not-enough';
       if (me.stats.health < 60) return 'need-health-60';
       if (life.cash < 500) return 'need-cash-500';
       const mentor = state.characters['npc-mentor'];
@@ -191,7 +202,16 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
     case 'go-independent': {
       if (life.commitments.includes('independent')) return 'already-independent';
       if (!life.commitments.includes('indie-ready')) return 'indie-not-ready';
+      if (me.stats.comprehension < 55) return 'need-comp-55';
+      if (me.stats.spirit < 45) return 'need-spirit-45';
       return life.cash < 800 ? 'insufficient-balance' : undefined;
+    }
+    case 'indie-freelance':
+      return life.work === 'suspended' ? undefined : 'not-independent';
+    case 'indie-establish': {
+      if (life.commitments.includes('indie-done')) return 'already-established';
+      if (life.work !== 'suspended') return 'not-independent';
+      return life.cash < 1000 ? 'need-cash-1000' : undefined;
     }
     default:
       return 'unknown-offer';
@@ -283,16 +303,24 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       costs: ['精力 2'], risks: [], goals: [],
     },
     'settle-down': {
-      id, label: '安顿下来', needs: ['精力 60', '现金 500', '周主管好感 60', '工作状态正常'],
-      costs: ['投入一回合'], risks: [], goals: [],
+      id, label: '安顿下来', needs: ['连续履职证明', '无未清债务', '精力 60', '现金 500', '周主管好感 60'],
+      costs: ['投入一回合'], risks: ['此后以生活为中心'], goals: [],
     },
     'indie-prep': {
       id, label: '独立项目准备', needs: [],
       costs: ['现金 200'], risks: ['占用积蓄'], goals: [],
     },
     'go-independent': {
-      id, label: '走独立', needs: ['完成三次独立准备', '现金 800'],
-      costs: ['投入启动资金 800'], risks: ['离开公司体系'], goals: [],
+      id, label: '走独立', needs: ['完成三次独立准备', '专业 55', '人脉 45', '现金 800'],
+      costs: ['投入启动资金 800'], risks: ['离开公司体系,原公司选项关闭'], goals: [],
+    },
+    'indie-freelance': {
+      id, label: '独立接单', needs: ['已离开公司'],
+      costs: ['精力 6'], risks: [], goals: [],
+    },
+    'indie-establish': {
+      id, label: '站稳脚跟', needs: ['独立经营', '现金 1000'],
+      costs: ['投入一回合'], risks: [], goals: [],
     },
   };
   return { ...base[id], blocked: blockedReason(state, id) };
@@ -305,7 +333,7 @@ const OFFER_ORDER: OfferId[] = [
   'project-return', 'project-advance', 'project-work',
   'use-tool', 'buy-tool', 'sign-exclusive', 'keep-job', 'resign',
   'steady-work', 'maintain-health', 'care-relation', 'settle-down',
-  'indie-prep', 'go-independent',
+  'indie-prep', 'go-independent', 'indie-freelance', 'indie-establish',
 ];
 
 function offerIdFrom(cmd: LifeCommand): OfferId | null {
@@ -392,6 +420,9 @@ export const urbanLifeRules: LifeRules = {
   resolve(state, cmd): LifeResult {
     const id = offerIdFrom(cmd);
     if (!id) return { ok: false, reason: '未知的人生选择。' };
+    const V2_RESOLVE: OfferId[] = ['decline-review', 'steady-work', 'maintain-health', 'care-relation',
+      'settle-down', 'indie-prep', 'go-independent', 'indie-freelance', 'indie-establish'];
+    if (state.life?.contract !== 2 && V2_RESOLVE.includes(id)) return { ok: false, reason: 'unknown-offer' };
     const blocked = blockedReason(state, id);
     if (blocked) return { ok: false, reason: blocked };
     const next: WorldState = structuredClone(state);
@@ -478,7 +509,7 @@ export const urbanLifeRules: LifeRules = {
         me.realmIndex = Math.max(me.realmIndex, 3);
         setFlag(next, 'partner');
         tx = applyLifeTransaction(life, turn, {
-          outcomes: [{ id: 'out-career', routeId: 'career', result: 'achieved', factIds: [] }],
+          ...(life.contract === 2 ? { outcomes: [{ id: 'out-career', routeId: 'career', result: 'achieved', factIds: [] }] } : {}),
           history,
         });
         break;
@@ -532,10 +563,16 @@ export const urbanLifeRules: LifeRules = {
           history,
         });
         break;
-      case 'steady-work':
+      case 'steady-work': {
         me.stats.health -= 2;
-        tx = applyLifeTransaction(life, turn, { cash: 100, history });
+        const duties = life.commitments.filter((item) => item.startsWith('duty-')).length;
+        tx = applyLifeTransaction(life, turn, {
+          cash: 100,
+          commitments: duties < 3 ? { add: [`duty-${duties + 1}`] } : {},
+          history,
+        });
         break;
+      }
       case 'maintain-health':
         me.stats.health = Math.min(100, me.stats.health + 8);
         tx = applyLifeTransaction(life, turn, { cash: -50, history });
@@ -548,12 +585,17 @@ export const urbanLifeRules: LifeRules = {
         break;
       }
       case 'settle-down':
+        settleOpportunity(next, 'opp-independent', 'declined');
         tx = applyLifeTransaction(life, turn, {
           cash: -100,
           commitments: { add: ['settled'] },
           outcomes: [{ id: 'out-stable', routeId: 'stable', result: 'achieved', factIds: [] }],
           history,
         });
+        if (tx) {
+          next.status = 'ended';
+          next.ending = `【安稳人生】${dateLabelOf(next)}:你在城里扎下根,有积蓄、有健康,也有还说得过去的人情往来。`;
+        }
         break;
       case 'indie-prep': {
         const steps = life.commitments.filter((item) => item.startsWith('indie-step')).length;
@@ -566,8 +608,8 @@ export const urbanLifeRules: LifeRules = {
         break;
       }
       case 'go-independent':
+        settleOpportunity(next, 'opp-independent', 'resolved');
         setFlag(next, 'independent');
-        me.realmIndex = Math.max(me.realmIndex, 1);
         tx = applyLifeTransaction(life, turn, {
           cash: -800,
           commitments: { add: ['independent'] },
@@ -578,6 +620,25 @@ export const urbanLifeRules: LifeRules = {
           outcomes: [{ id: 'out-independent', routeId: 'independent', result: 'achieved', factIds: [] }],
           history,
         });
+        if (tx) {
+          next.status = 'ended';
+          next.ending = `【独立之路】${dateLabelOf(next)}:自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。`;
+        }
+        break;
+      case 'indie-freelance':
+        me.stats.health -= 6;
+        tx = applyLifeTransaction(life, turn, { cash: 400, history });
+        break;
+      case 'indie-establish':
+        tx = applyLifeTransaction(life, turn, {
+          commitments: { add: ['indie-done'] },
+          outcomes: [{ id: 'out-indie-done', routeId: 'independent', result: 'achieved', factIds: ['out-independent'] }],
+          history,
+        });
+        if (tx) {
+          next.status = 'ended';
+          next.ending = `【独立之路】${dateLabelOf(next)}:自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。`;
+        }
         break;
       case 'resign':
         setFlag(next, 'laid-off');

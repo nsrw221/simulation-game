@@ -403,15 +403,23 @@ test('[M2.2-C1] 安稳路线真实闭环:取舍→安顿→结构化结果,刷�
     state.life!.cash = 400;
     return state;
   }, { phase1Rules: true, storyEvents: false });
-  // 取舍:履职攒钱、维护关系,互不免费。
-  await chooseOk(session, 'life:steady-work');
-  await chooseOk(session, 'life:steady-work');
+  // 真实取舍:零注资,履职攒现金与履职证明,维护关系,保持精力。
   let state = session.getState()!;
+  for (let step = 0; step < 12 && (!state.life!.commitments.includes('duty-3') || state.life!.cash < 500); step += 1) {
+    state = await chooseOk(session, 'life:steady-work');
+    if (state.characters[state.playerId].stats.health < 70) {
+      state = await chooseOk(session, 'life:maintain-health');
+    }
+  }
+  assert.ok(state.life!.commitments.includes('duty-3'), '需要持续履职证明');
+  assert.ok(state.life!.cash >= 500, `需要现金 500,当前 ${state.life!.cash}`);
   for (let step = 0; step < 6 && state.characters['npc-mentor'].affinity! < 60; step += 1) {
     state = await chooseOk(session, 'life:care-relation');
   }
   assert.ok(state.characters['npc-mentor'].affinity! >= 60, `关系需经营到 60,当前 ${state.characters['npc-mentor'].affinity}`);
   state = await chooseOk(session, 'life:settle-down');
+  assert.equal(state.status, 'ended', '安稳应有真实结局');
+  assert.match(state.ending ?? '', /安稳人生/);
   const outcome = state.life!.outcomes!.find((item) => item.id === 'out-stable');
   assert.ok(outcome, '安顿后应写安稳结构化结果');
   assert.equal(outcome!.routeId, 'stable');
@@ -420,14 +428,26 @@ test('[M2.2-C1] 安稳路线真实闭环:取舍→安顿→结构化结果,刷�
   // 刷新后结果保留。
   const restored = new GameSession(sessionDeps({ storage }));
   assert.equal(restored.getState()!.life!.outcomes!.find((item) => item.id === 'out-stable')!.result, 'achieved');
-  // 失败可补救:未达标给出具体原因。
+  // 失败可补救:举债零履职不能通关,未达标给出具体原因。
   const session2 = await startUrban();
-  assert.equal(blockedOf(session2.getState()!, 'settle-down'), 'need-cash-500');
+  assert.equal(blockedOf(session2.getState()!, 'settle-down'), 'duty-not-enough');
+  const session3 = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    return s;
+  });
+  await chooseOk(session3, 'life:project-advance');
+  let st3 = session3.getState()!;
+  for (let step = 0; step < 6 && st3.characters['npc-mentor'].affinity! < 60; step += 1) {
+    st3 = await chooseOk(session3, 'life:care-relation');
+  }
+  assert.equal(blockedOf(st3, 'settle-down'), 'debt-not-cleared', '有未清债务不得通关安稳');
 });
 
 test('[M2.2-C1] 独立路线真实闭环:准备→窗口→主动转型,不冒充离职,失败拒绝', async () => {
   const session = await startUrban((state) => {
     state.characters[state.playerId].stats.health = 100;
+    state.characters[state.playerId].stats.comprehension = 55;
+    state.characters[state.playerId].stats.spirit = 47;
     state.life!.cash = 1400;
     return state;
   });
@@ -447,13 +467,17 @@ test('[M2.2-C1] 独立路线真实闭环:准备→窗口→主动转型,不冒�
   const outcome = state.life!.outcomes!.find((item) => item.id === 'out-independent');
   assert.ok(outcome && outcome.routeId === 'independent' && outcome.result === 'achieved');
   assert.ok(!state.flags.includes('laid-off'), '独立转型不得冒充离职退场');
-  assert.equal(state.status, 'playing');
+  assert.equal(state.status, 'ended', '独立应有真实结局');
+  assert.match(state.ending ?? '', /独立之路/);
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.reason, 'independent');
-  assert.equal(blockedOf(state, 'go-independent'), 'already-independent');
+  assert.equal(state.life!.opportunities!.find((item) => item.id === 'opp-independent')!.status, 'resolved',
+    '成功窗口必须 resolved');
 
   // 失败路径:资金不足拒绝且不扣款。
   const session2 = await startUrban((s) => {
     s.characters[s.playerId].stats.health = 100;
+    s.characters[s.playerId].stats.comprehension = 55;
+    s.characters[s.playerId].stats.spirit = 47;
     s.life!.cash = 700;
     return s;
   });

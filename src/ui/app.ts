@@ -120,6 +120,14 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'indie-not-ready': '需要先完成三次独立项目准备',
   'indie-ready-done': '独立准备已完成',
   'already-independent': '已走独立',
+  'not-independent': '需要先走独立',
+  'need-cash-1000': '现金不足（需 1000）',
+  'debt-not-cleared': '有未清债务,安顿前需先回款',
+  'duty-not-enough': '需要持续履职证明（稳健履职三次）',
+  'left-company': '已离开公司体系,该选项关闭',
+  'duty-1': '履职证明 1/3', 'duty-2': '履职证明 2/3', 'duty-3': '履职证明 3/3',
+  'indie-step-1': '独立准备 1/3', 'indie-step-2': '独立准备 2/3', 'indie-step-3': '独立准备 3/3',
+  'indie-ready': '独立准备就绪', 'settled': '已安顿', 'independent': '独立经营中', 'indie-done': '独立站稳',
   'unknown-offer': '未识别的主动行动',
 };
 const LIFE_ITEM_LABELS: Record<string, string> = {

@@ -144,6 +144,13 @@ export function settleLifeCommand(
   if (!gate.ok) return { ok: false, reason: gate.reason };
   const result = rules.resolve(structuredClone(state), cmd);
   if (!result.ok) return result;
+  // 目录可经正常结算回调终局(三路线真实结局);终局不再走回合推进。
+  if (result.state.status === 'ended') {
+    const finished = structuredClone(result.state);
+    delete finished.pending;
+    finished.turn += 1;
+    return { ok: true, state: finished };
+  }
   // 引擎共用回合结算:月推/跨年/时间线/过劳到期/结局检查,不在运行时私自实现。
   const settled = applyAutoTurn({ ...result.state, pending: state.pending }, {
     // 时间线标记实际采取的行动，不能让未选中的一次性事件失效。
@@ -238,9 +245,11 @@ export function applyLifeTransaction(
     next.until = tx.until;
   }
   if (tx.outcomes) {
+    // 无 outcomes 数组(v1 旧档)不得写入,拒绝而非吞掉。
+    if (!Array.isArray(next.outcomes)) return null;
     for (const outcome of tx.outcomes) {
-      if ((next.outcomes ?? []).some((item) => item.id === outcome.id)) return null;
-      (next.outcomes ?? []).push({ ...outcome, causeIds: outcome.causeIds ?? [] });
+      if (next.outcomes.some((item) => item.id === outcome.id)) return null;
+      next.outcomes.push({ ...outcome, causeIds: outcome.causeIds ?? [] });
     }
   }
   if (tx.history) {
