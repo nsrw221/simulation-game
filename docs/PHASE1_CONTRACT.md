@@ -191,6 +191,24 @@ type LifeNpcPlan = {
 
 解码:缺字段、类型不符、越上限、未知枚举、父因/opportunity/goal 引用缺失、乱序一律整档拒绝(fail-closed);旧 contract=1 键集合与语义不变。
 
+### LifeStateV2 根键与创建默认值(新局显式构建,非派生)
+
+- 沿用 v1 全部键:contract=2、catalog='urban-v2'、stories(开局选择)、goals(初始 promotion/project 均 available since 0)、cash=0、debt=0、items={}、commitments=[]、work='normal'、history=[]。
+- 六数组新键,新局默认全空数组,逐键显式输入;M2.2 时空数组,M2.3 起新局按目录初始化 npcPlans:
+  - opportunities: LifeOpportunity[] = []   // 上限 16
+  - competitions: LifeCompetition[] = []    // 上限 16
+  - outcomes: LifeOutcome[] = []            // 上限 16
+  - evaluations: LifeEvaluation[] = []      // 上限 3,同分发奖稳定顺序 career→stable→independent
+  - causes: LifeCauseRecord[] = []          // 上限 128,按 turn 升序
+  - npcPlans: LifeNpcPlan[] = []           // 上限 3,固定三名;M2.2 空,M2.3 起初始化为三人计划
+- 字段纪律:其余字段必填显式输入;可选默认一律缺席(不写 undefined 键);数组越上限整档拒绝。
+
+### 机会状态补充
+
+- 新增等待态 qualifying:条件满足但出现窗口未开放(qualifiedWait 从 0 开始计数);seenTurn 在未展示前可缺席。
+- offered 窗口初始化:windowTurns 1–3、windowLeft=windowTurns;主动拒绝记 declined 并终止(不再推送);到期/条件消失记 expired,错失记 missed——三者不混用。
+- 容量过载处理(不死锁):causes 满 128 时,保留仍被引用与待触发链的记录,优先淘汰无引用且 visibility 非 hidden 的旧记录并写淘汰 cause;禁止运行时自写满载 cause 造成永久拒绝;opportunities/competitions/outcomes/evaluations/npcPlans 满时 createOpportunity 等返回 null 并写 cause,不卡局、不产生悬空引用。
+
 ### 三名固定 NPC(urban-v2 目录内置,行为不依赖玩家)
 
 - **直属领导(现 npc-mentor 周主管)**:目标稳住部门业绩;计划培养提拔对象;每 4 回合按固定种子 progress+25;归宿二选一:提拔玩家或培养出竞对同事(部门平庸为第三归宿);投影:公开 lastAction/好感与传闻。
