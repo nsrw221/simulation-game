@@ -9,6 +9,7 @@ import {
   isGrowthRulesState, isGrowthTrainingCommandText,
 } from './growth-rules.js';
 import { adjudicateAction } from './free-action.js';
+import { LocalDriver } from './local-driver.js';
 import {
   isLifeChoiceId, settleLifeCommand, withLifeOffers,
 } from './life-runtime.js';
@@ -303,12 +304,11 @@ export class GameSession {
       if (!pending) throw new Error('当前没有待抉择事件。');
       const selected = pending.choices.find((choice) => choice.id === choiceId);
       if (!selected) throw new Error('该选项不属于当前回合。');
-      if (isLifeChoiceId(selected.id)) {
-        if (!this.deps.lifeRules) throw new Error('人生规则未注入，已拒绝结算。');
+      if (state.life && this.deps.lifeRules && isLifeChoiceId(selected.id)) {
         const settled = settleLifeCommand(state, this.deps.lifeRules, {
           runId: state.runId ?? '', turn: state.turn,
           eventId: pending.eventId ?? '', choiceId: selected.id,
-        });
+        }, this.scenario);
         if (!settled.ok) throw new Error(settled.reason);
         const committed = this.commitState(settled.state);
         if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
@@ -505,32 +505,35 @@ export class GameSession {
         }
       }
       const driver = this.createDriver(state.mode);
-      if (driver.mode === 'local' && state.life && this.deps.lifeRules) {
-        // 看海与手动同权:同一待选(含人生主动选项)、同一随机消耗,跳过 check 不可执行项。
-        const { presentation, nextRngState } = await driver.presentTurn(state, this.scenario, { signal });
+      if (state.life && this.deps.lifeRules) {
+        // v6 看海与手动同走权威本地待选(含人生主动选项),避免 API 原创绕过;
+        // 在隔离副本上挂 presentation 校验,成功仅提交一次,拒绝不耗 RNG。
+        const local = new LocalDriver();
+        local.setLifeRules(this.deps.lifeRules);
+        const { presentation, nextRngState } = await local.presentTurn(state, this.scenario, { signal });
         if (epoch !== this.epoch) return;
-        this.noteDriver(driver);
+        const working: WorldState = { ...state, pending: presentation, rngState: nextRngState };
         const executable = presentation.choices.filter((choice) => {
           if (!isLifeChoiceId(choice.id)) return true;
-          return this.deps.lifeRules!.check(state, {
-            runId: state.runId ?? '', turn: state.turn,
+          return this.deps.lifeRules!.check(working, {
+            runId: working.runId ?? '', turn: working.turn,
             eventId: presentation.eventId ?? '', choiceId: choice.id,
           }).ok;
         });
-        const pool = executable.length > 0 ? executable : presentation.choices;
+        if (executable.length === 0) throw new Error('当前没有可执行的选项。');
         const { value, nextState } = nextRandom(nextRngState);
-        const choice = pool[Math.floor(value * pool.length)];
+        const choice = executable[Math.floor(value * executable.length)];
         if (isLifeChoiceId(choice.id)) {
-          const settled = settleLifeCommand(state, this.deps.lifeRules, {
-            runId: state.runId ?? '', turn: state.turn,
+          const settled = settleLifeCommand(working, this.deps.lifeRules, {
+            runId: working.runId ?? '', turn: working.turn,
             eventId: presentation.eventId ?? '', choiceId: choice.id,
-          });
+          }, this.scenario);
           if (!settled.ok) throw new Error(settled.reason);
-          const committed = this.commitState(settled.state);
+          const committed = this.commitState({ ...settled.state, rngState: nextState });
           if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
           return;
         }
-        const committed = this.commitState(applyAutoTurn(state, {
+        const committed = this.commitState(applyAutoTurn(working, {
           eventId: presentation.eventId,
           title: presentation.title,
           narration: presentation.narration,

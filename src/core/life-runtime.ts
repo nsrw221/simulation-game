@@ -1,7 +1,8 @@
+import { applyAutoTurn } from './engine.js';
 import { decodeLife } from './life-contract.js';
 import type {
   LifeCommand, LifeGoal, LifeGoalStatus, LifeResult, LifeRules, LifeState,
-  TurnPresentation, WorldState,
+  Scenario, TurnPresentation, WorldState,
 } from './types.js';
 
 type LifeWork = LifeState['work'];
@@ -72,12 +73,14 @@ export function lifeCommandFrom(state: Readonly<WorldState>, choiceId: string): 
 /**
  * 统一提交入口:校验局身份、回合、待选与选项,再交给 rules.check/resolve。
  * 全程不消耗 RNG、不扣资源;拒绝时返回原因,调用方保留原状态与原待选。
- * 成功后在 resolve 副本上推进回合(清待选、月推、日志、到期再评估)。
+ * 成功后在 resolve 副本上走引擎共用回合结算(时间/时间线/结局/到期评估),
+ * 原状态不变。
  */
 export function settleLifeCommand(
   state: Readonly<WorldState>,
   rules: LifeRules,
   cmd: LifeCommand,
+  scenario: Scenario,
 ): LifeResult {
   if (!state.life) return { ok: false, reason: '本局未启用人生规则。' };
   if (state.runId !== cmd.runId) return { ok: false, reason: '局身份不符,已拒绝结算。' };
@@ -91,28 +94,16 @@ export function settleLifeCommand(
   if (!gate.ok) return { ok: false, reason: gate.reason };
   const result = rules.resolve(state, cmd);
   if (!result.ok) return result;
-  return { ok: true, state: advanceLifeTurn(result.state, choice.label) };
-}
-
-/** 人生主动选项结算后的回合推进:清待选、月推进、写日志、work 到期再评估。 */
-export function advanceLifeTurn(state: WorldState, label: string): WorldState {
-  const next = state;
-  delete next.pending;
-  next.turn++;
-  let month = next.month ?? 1;
-  let year = next.year;
-  month += 1;
-  if (month > 12) {
-    month = 1;
-    year += 1;
-    next.characters[next.playerId].age += 1;
-  }
-  next.month = month;
-  next.year = year;
-  next.week = 1;
-  next.log.push({ turn: next.turn, year, month, text: `主动安排:${label}` });
-  tickLifeWork(next);
-  return next;
+  // 引擎共用回合结算:月推/跨年/时间线/过劳到期/结局检查,不在运行时私自实现。
+  const settled = applyAutoTurn({ ...result.state, pending: state.pending }, {
+    eventId: state.pending.eventId,
+    title: state.pending.title,
+    narration: state.pending.narration,
+    label: choice.label,
+    outcome: choice.outcomeText || choice.label,
+    effect: {},
+  }, state.rngState, scenario);
+  return { ok: true, state: settled };
 }
 
 /**
@@ -150,9 +141,11 @@ export function applyLifeTransaction(
   }
   if (tx.items) {
     for (const [id, delta] of Object.entries(tx.items)) {
-      if (!Number.isInteger(delta)) return null;
-      const count = (next.items[id] ?? 0) + delta;
-      if (count <= 0) delete next.items[id];
+      if (!Number.isInteger(delta) || delta === 0) return null;
+      const stock = next.items[id] ?? 0;
+      if (delta < 0 && stock + delta < 0) return null;
+      const count = stock + delta;
+      if (count === 0) delete next.items[id];
       else next.items[id] = count;
     }
   }
@@ -201,13 +194,16 @@ export function applyLifeTransaction(
   return decodeLife(next, Math.max(turn, next.history.reduce((max, item) => Math.max(max, item.turn), 0)));
 }
 
-/** 结算回合推进后调用:work 到期且精力为正则回到 normal,否则延长恢复期。 */
-export function tickLifeWork(state: WorldState): void {
+/**
+ * 结算回合推进后调用:只有付出休整回合(本回合效果恢复精力)才回到 normal;
+ * 精力仍耗尽则延长恢复期。普通选择不能把状态自动刷回 normal。
+ */
+export function tickLifeWork(state: WorldState, recoveredThisTurn: boolean): void {
   const life = state.life;
   if (!life || life.work === 'normal' || life.until === undefined) return;
   if (state.turn < life.until) return;
   const player = state.characters[state.playerId];
-  if (player.stats.health > 0) {
+  if (player.stats.health > 0 && recoveredThisTurn) {
     life.work = 'normal';
     delete life.until;
   } else {

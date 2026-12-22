@@ -181,15 +181,16 @@ test('[M2] 重复/过期待选拒绝:局身份、回合、事件不符都不结�
       source: 'local',
     },
   };
+  const scenario = urban();
   const good = lifeCommandFrom(pendingState, 'life:apply-review');
   assert.ok(good);
-  assert.equal(settleLifeCommand(pendingState, rules, good).ok, true);
-  assert.equal(settleLifeCommand(pendingState, rules, { ...good, runId: 'other' }).ok, false);
-  assert.equal(settleLifeCommand(pendingState, rules, { ...good, turn: good.turn + 1 }).ok, false);
-  assert.equal(settleLifeCommand(pendingState, rules, { ...good, eventId: 'other-event' }).ok, false);
+  assert.equal(settleLifeCommand(pendingState, rules, good, scenario).ok, true);
+  assert.equal(settleLifeCommand(pendingState, rules, { ...good, runId: 'other' }, scenario).ok, false);
+  assert.equal(settleLifeCommand(pendingState, rules, { ...good, turn: good.turn + 1 }, scenario).ok, false);
+  assert.equal(settleLifeCommand(pendingState, rules, { ...good, eventId: 'other-event' }, scenario).ok, false);
   const noPending = { ...pendingState };
   delete noPending.pending;
-  assert.equal(settleLifeCommand(noPending, rules, good).ok, false, '无待选必须拒绝');
+  assert.equal(settleLifeCommand(noPending, rules, good, scenario).ok, false, '无待选必须拒绝');
 });
 
 test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () => {
@@ -201,6 +202,11 @@ test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () =
   const broke = applyLifeTransaction(life, 1, { cash: -100, items: { laptop: 1 } });
   assert.equal(broke, null, '余额不足必须整体拒绝');
   assert.deepEqual(life.items, {}, '源状态不得被修改');
+
+  const noStock = applyLifeTransaction({ ...life, cash: 100 }, 1, { items: { tool: -1 } });
+  assert.equal(noStock, null, '空库存消耗必须整笔拒绝');
+  const zeroDelta = applyLifeTransaction({ ...life, cash: 100 }, 1, { items: { tool: 0 } });
+  assert.equal(zeroDelta, null, '零变更无意义,拒绝');
 
   const rich = applyLifeTransaction({ ...life, cash: 150 }, 1, {
     cash: -100, items: { laptop: 1 }, commitments: { add: ['supplier'] },
@@ -215,7 +221,7 @@ test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () =
   assert.equal(dup, null, '重复经历必须拒绝');
 });
 
-test('[M2] 精力耗尽进入过劳而非陨落,到期后恢复', () => {
+test('[M2] 精力耗尽进入过劳而非陨落;普通行动不能绕过,休整回合才恢复', () => {
   const scenario = urban();
   const state = newLifeGame(9);
   state.characters[state.playerId].stats.health = 1;
@@ -227,12 +233,20 @@ test('[M2] 精力耗尽进入过劳而非陨落,到期后恢复', () => {
   assert.equal(tired.life?.work, 'overwork');
   assert.equal(tired.life?.until, tired.turn + 1);
   assert.ok(tired.characters[tired.playerId].stats.health > 0);
-  const recovered = applyChoice({ ...tired, pending: undefined }, {
-    id: 'rest', label: '休整', outcomeText: '你休了一个月。',
+  // 到期但本回合没有休整(效果不加精力):不得自动回 normal,且恢复期顺延。
+  const plain = applyChoice({ ...tired, pending: undefined }, {
+    id: 'drift', label: '随便应付', outcomeText: '一天过去了。',
     effect: { stats: { health: 0 } }, eventId: 'custom',
   }, tired.rngState, scenario);
-  assert.equal(recovered.life?.work, 'normal', '到恢复回合且精力为正应回到 normal');
-  assert.equal(recovered.life?.until, undefined);
+  assert.equal(plain.life?.work, 'overwork', '普通选择不得绕过恢复期');
+  assert.equal(plain.life?.until, plain.turn + 1);
+  // 付出休整回合(效果恢复精力)且到期:回到 normal。
+  const rested = applyChoice({ ...tired, pending: undefined }, {
+    id: 'rest', label: '认真休整', outcomeText: '你好好歇了一个月。',
+    effect: { stats: { health: 6 } }, eventId: 'custom',
+  }, tired.rngState, scenario);
+  assert.equal(rested.life?.work, 'normal', '休整回合到期才恢复');
+  assert.equal(rested.life?.until, undefined);
 });
 
 test('[M2] 看海与手动同权:同种子同抽取,人生选项参与随机选取', async () => {
@@ -274,7 +288,7 @@ test('[M2] settleLifeCommand 不消耗 RNG,拒绝时原状态不变', () => {
   };
   const cmd = lifeCommandFrom(withPendingState, 'life:buy-tool');
   assert.ok(cmd);
-  const rejected = settleLifeCommand(withPendingState, rules, cmd);
+  const rejected = settleLifeCommand(withPendingState, rules, cmd, urban());
   assert.equal(rejected.ok, false);
   assert.equal(withPendingState.rngState, state.rngState, '拒绝不得消耗 RNG');
   assert.equal(withPendingState.life?.cash, 0, '拒绝不得扣款');
@@ -302,4 +316,128 @@ test('[M2] 资格满足时优先给机会:暂缓冷却后可重申由目录规�
   assert.equal(applyLifeTransaction(cooldown!, 5, {
     goals: [{ id: 'promotion', status: 'available', since: 5 }],
   })?.goals[0].status, 'available', '冷却到期可重申为 available');
+});
+
+test('[M2返修] 看海:多合法 offer 本地与模拟 API 同分支,隔离副本仅提交一次', async () => {
+  // 三个始终合法的 offer,保证多轮看海必然选中人生选项。
+  const richRules: LifeRules = {
+    ...testRules(),
+    offers: (state) => (state.life ? [
+      { id: 'apply-review', label: '申请晋升评审', needs: [], costs: [], risks: [], goals: ['promotion'] },
+      { id: 'side-job', label: '接私活', needs: [], costs: [], risks: [], goals: [] },
+      { id: 'networking', label: '约人喝茶', needs: [], costs: [], risks: [], goals: [] },
+    ] : []),
+    check: (state, cmd) => (state.life && cmd.choiceId.startsWith(LIFE_CHOICE_PREFIX)
+      ? { ok: true } : { ok: false, reason: '未知' }),
+    resolve: (state, cmd) => {
+      const next: WorldState = structuredClone(state);
+      if (!next.life) return { ok: false, reason: '缺少人生状态' };
+      const offerId = cmd.choiceId.slice(LIFE_CHOICE_PREFIX.length);
+      const settled = applyLifeTransaction(next.life, next.turn, {
+        cash: offerId === 'side-job' ? 50 : 0,
+        goals: offerId === 'apply-review'
+          ? [{ id: 'promotion', status: 'pursuing', due: next.turn + 2 }] : [],
+        ...(offerId === 'apply-review'
+          ? { history: [{ eventId: 'life-entry', choiceId: offerId }] } : {}),
+      });
+      if (!settled) return { ok: false, reason: '结算被拒绝' };
+      next.life = settled;
+      return { ok: true, state: next };
+    },
+  };
+  for (const mode of ['local', 'api'] as const) {
+    const storage = memoryStorage();
+    const session = new GameSession(sessionDeps({ storage, lifeRules: richRules }));
+    const started = await session.start(mode, true, undefined, { phase1Rules: true, storyEvents: true });
+    assert.equal(started.ok, true, `${mode} 开局失败:${started.error ?? ''}`);
+    let pickedLife = false;
+    for (let step = 0; step < 12; step += 1) {
+      const before = session.getState()!;
+      const stepped = await session.stepAuto();
+      assert.equal(stepped.ok, true, `${mode} 第 ${step} 步失败:${stepped.error ?? ''}`);
+      const after = session.getState()!;
+      assert.equal(after.turn, before.turn + 1, '每步恰好推进一回合');
+      assert.equal(after.pending, undefined, '看海不残留待选');
+      if (after.life?.goals.find((goal) => goal.id === 'promotion')?.status === 'pursuing') pickedLife = true;
+    }
+    assert.equal(pickedLife, true, `${mode} 看海 12 步内应选中人生选项`);
+    // 存档与会话一致(每步只提交一次)。
+    const loaded = loadGameResult(storage, 'm2');
+    assert.equal(loaded.status, 'ok');
+    assert.deepEqual(loaded.value, session.getState());
+  }
+});
+
+test('[M2返修] 旧局(v2)不按 life: 前缀劫持;v6 保存失败回滚保留原待选', async () => {
+  // v2 旧局:即使待选里出现 life: 前缀选项,也按普通选项结算。
+  const session = new GameSession(sessionDeps({ lifeRules: testRules() }));
+  await session.start('local', false, (base) => ({
+    ...base,
+    pending: {
+      eventId: 'urban-overtime', title: '加班夜', narration: 'n',
+      choices: [{ id: 'life:fake', label: '伪造', outcomeText: 'o', effect: { stats: { health: -1 } } }],
+      source: 'local',
+    },
+  }), { storyEvents: true });
+  const v2 = session.getState()!;
+  assert.equal(v2.version, 2);
+  const chosen = await session.choose('life:fake');
+  assert.equal(chosen.ok, true);
+  const after = session.getState()!;
+  assert.equal(after.life, undefined, 'v2 局不得写入 life');
+  assert.equal(after.turn, 1);
+
+  // 保存失败回滚:v6 选择人生选项时存储抛错,状态与原待选保留。
+  const failingStorage = memoryStorage();
+  const originalSetItem = failingStorage.setItem.bind(failingStorage);
+  let failWrites = false;
+  failingStorage.setItem = (key, value) => {
+    if (failWrites) throw new Error('磁盘满了');
+    originalSetItem(key, value);
+  };
+  const session2 = new GameSession(sessionDeps({ storage: failingStorage, lifeRules: testRules() }));
+  await session2.start('local', false, undefined, { phase1Rules: true, storyEvents: true });
+  failWrites = true;
+  const before2 = session2.getState()!;
+  const failed = await session2.choose('life:apply-review');
+  assert.equal(failed.ok, false);
+  assert.match(failed.error ?? '', /磁盘满了/);
+  assert.equal(session2.getState(), before2, '保存失败必须回滚,保留原状态与原待选');
+});
+
+test('[M2返修] 主动选项经引擎结算:生命耗尽同样进过劳,不写私自月推', async () => {
+  const rules: LifeRules = {
+    ...testRules(),
+    resolve: (state, cmd) => {
+      const next: WorldState = structuredClone(state);
+      if (!next.life) return { ok: false, reason: '缺少人生状态' };
+      const settled = applyLifeTransaction(next.life, next.turn, {
+        cash: 0, history: [{ eventId: 'life-entry', choiceId: 'burnout' }],
+      });
+      if (!settled) return { ok: false, reason: '结算被拒绝' };
+      next.life = settled;
+      next.characters[next.playerId].stats.health = -5;
+      return { ok: true, state: next };
+    },
+    check: () => ({ ok: true }),
+  };
+  const state = newLifeGame(7);
+  const withPendingState: WorldState = {
+    ...state,
+    pending: {
+      eventId: 'life-entry', title: '人生入口', narration: 'n',
+      choices: [{ id: 'life:burnout', label: '透支加班', outcomeText: '', effect: {} }],
+      source: 'local',
+    },
+  };
+  const cmd = lifeCommandFrom(withPendingState, 'life:burnout');
+  assert.ok(cmd);
+  const settled = settleLifeCommand(withPendingState, rules, cmd, urban());
+  assert.equal(settled.ok, true);
+  const next = (settled as { state: WorldState }).state;
+  assert.equal(next.status, 'playing', '主动选项生命耗尽同样由引擎转过劳');
+  assert.equal(next.life?.work, 'overwork');
+  assert.equal(next.turn, withPendingState.turn + 1);
+  assert.equal(next.timeline.length, withPendingState.timeline.length + 1, '时间线必须经引擎写一条');
+  assert.equal(next.pending, undefined);
 });

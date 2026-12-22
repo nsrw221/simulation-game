@@ -838,8 +838,8 @@ function settleYear(
   }
   applyEffects(state, result.effect, scenario);
   const social = applySocialImpact(state, scenario, result.effect.society);
-  // 有 life 的局先推进过劳/休整的到期再评估,再检查致命后果。
-  tickLifeWork(state);
+  // 有 life 的局先推进过劳/休整的到期再评估(只有休整回合可恢复),再检查致命后果。
+  tickLifeWork(state, (result.effect.stats?.health ?? 0) > 0);
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);
   let news: string[] = [];
