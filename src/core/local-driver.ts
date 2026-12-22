@@ -2,11 +2,11 @@ import { EVENT_CONDITION_LIMITS } from './event-condition.js';
 import { resolveModularEvent } from './event-composition.js';
 import type { DriverOptions, ModeDriver } from './driver.js';
 import { localActionNarration, parseLocalAction } from './free-action.js';
-import { withLifeOffers } from './life-runtime.js';
+import { withLifeOffers, forcedRestPresentation } from './life-runtime.js';
 import { nextRandom, pickWeighted } from './rng.js';
 import { checkRequirement } from './world-rules.js';
 import type {
-  ActionIntent, ActionResolution, LifeRules, Scenario, ScenarioEvent, TurnPresentation, WorldState,
+  ActionIntent, ActionResolution, LifeOffer, LifeRules, Scenario, ScenarioEvent, TurnPresentation, WorldState,
 } from './types.js';
 
 /** 事件池暂时没有可用事件时也不能越过剧情前置条件。 */
@@ -97,18 +97,28 @@ function eventPool(state: WorldState, scenario: Scenario): ScenarioEvent[] {
 export class LocalDriver implements ModeDriver {
   readonly mode = 'local' as const;
   private lifeRules: LifeRules | undefined;
+  private lifePriority: ((state: Readonly<WorldState>, offers: LifeOffer[]) => LifeOffer[]) | undefined;
 
   /** 注入人生规则后,v6 待选会追加 check 通过的主动选项;不注入则行为不变。 */
-  setLifeRules(rules: LifeRules | undefined): void {
+  setLifeRules(
+    rules: LifeRules | undefined,
+    prioritize?: (state: Readonly<WorldState>, offers: LifeOffer[]) => LifeOffer[],
+  ): void {
     this.lifeRules = rules;
+    this.lifePriority = prioritize;
   }
 
   private augment(presentation: TurnPresentation, state: WorldState) {
-    return this.lifeRules ? withLifeOffers(presentation, state, this.lifeRules) : presentation;
+    return this.lifeRules ? withLifeOffers(presentation, state, this.lifeRules, this.lifePriority) : presentation;
   }
 
   async presentTurn(state: WorldState, scenario: Scenario, _options?: DriverOptions) {
     if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
+    if (this.lifeRules) {
+      // 过劳/休整/停职到恢复回合:强制休整待选替换普通抽取,不消耗事件随机步。
+      const forced = forcedRestPresentation(state);
+      if (forced) return { presentation: forced, nextRngState: state.rngState };
+    }
     const { value, nextState } = nextRandom(state.rngState);
     const event = pickWeighted(eventPool(state, scenario), value);
     const resolved = scenario.resolveDynamicEvent?.(state, event, nextState);
