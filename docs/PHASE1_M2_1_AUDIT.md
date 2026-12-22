@@ -15,6 +15,9 @@
 | C7 | 事业 60–90 回合获得公平竞逐即可 | 当前无竞逐、无失败代价 | M2.3 |
 | C8 | 人生结局读取结构化结果 | 结局仍由引擎旧 hiddenBranches 触发 | M2.2 增路线评价接口,结局读取 |
 | C9 | v6 容器与 life.contract 分开管理 | 已实现分离 | 保持,新增走 contract=2(见七) |
+| C10 | contract=2 与目录版本配对 | phase1-contract.test.ts:353/378 已把 (2,urban-v1)、(1,urban-v2) 视为未来只读 | 冻结:新局仅允许 (2,urban-v2),混配保持保护,补未来 3 测试 |
+| C11 | 路线评价须接入既有奖励 | engine evaluateEnding → app ensurePreparedReward 读 endingRank.rank | 冻结 rewardTier→endingRank 桥接接口,不改旧评分与继承 |
+| C12 | 文档引用准确性 | 验收文档误引 M0 §8(实际适配在 §7,§8 为执行记录);阶段指令 §六旧启动顺序已由 §2.3/r35 替代 | 验收文档已改 §7;旧启动顺序作废写入本文冲突清单 |
 
 ## 二、现有机制复用清单
 
@@ -57,7 +60,7 @@
 ## 七、life.contract 版本方案
 
 - WorldState.version=6(容器)与 life.contract(人生契约)分开管理,保持。
-- 建议:M2.2 提升 **life.contract=2**:新增 opportunities/competitions/evaluations/npcPlans/causes 五个数组字段(默认空)。旧 contract=1 读取为空集合并按 v2 写回;未知/未来契约继续只读保护;不改 contract=1 既有键语义;不动外部世界卡。
+- 建议:M2.2 提升 **life.contract=2 且 catalog='urban-v2' 唯一配对**:新增 opportunities/competitions/evaluations/npcPlans/causes 五个数组字段(默认空)。旧 (1,urban-v1) 读取为空集合并升级 (2,urban-v2) 写回;混配 (2,urban-v1)/(1,urban-v2) 与未来 contract≥3 继续只读保护(已有测试锁定,补 3 测试);不改 contract=1 既有键语义;不动外部世界卡。rewardTier 须经冻结的桥接写入 endingRank,供既有奖励队列读取,旧世界不受影响。
 - 若 M2.2 只加单字段且空默认无损,可退回 contract=1+可选字段;由 M2.2 开工前在 CONTRACT 中最终冻结。
 
 ## 八、M2.2 / M2.3 / M2.4 顺序与测试映射

@@ -118,7 +118,7 @@ type LifeEvaluation = {
 - 确认已实现可复用:v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、交易原子结算、目标状态、过劳与强制休整、待选恢复、事实 summary、旧规则隔离。确认部分实现:优先出现、暂缓/重申、承诺互斥、非晋升命令——均不等于机会竞争或三路线。
 - 确认根因:13 回合速通源于 withLifeOffers 无条件常驻追加、确定性评审、无机会对象;修复走机会窗口与竞争,不提高门槛或加冷却。
 - 冻结分流原则:可重复行动常驻 LifeOffer;评审/带队/合伙等须经 LifeOpportunity 窗口;机会保底只保障 offered,最迟 3 个可行动回合。
-- 冻结版本方案(待 M2.2 实现):life.contract=2 增 opportunities/competitions/evaluations/npcPlans/causes 五数组(默认空),contract=1 读为空集合并升级写回;未知契约只读保护;v6 容器版本不变;外部卡不动。若只加单字段可退回 contract=1+可选字段,由 M2.2 开工前最终确认。
+- 冻结版本方案(待 M2.2 实现):life.contract=2 与 catalog='urban-v2' 唯一配对,增 opportunities/competitions/evaluations/npcPlans/causes 五数组(默认空);contract=1/urban-v1 读为空集合并升级写回;混配与未来版本只读保护;v6 容器版本不变;外部卡不动。rewardTier 经冻结桥接写入 endingRank 供既有奖励读取。若只加单字段可退回 contract=1+可选字段,由 M2.2 开工前最终确认。
 - 冻结接口边界:LifeGoalStatus 不再扩展机会/竞争语义;summary 只展示;路线评价走结构化 LifeEvaluation;因果记录 LifeCauseRecord 带 visibility。
 - 文件归属:阶段负责人/唯一整合 Kimi;Codex 独立架构审查;urban-life-v1.ts 与 phase1-urban.test.ts 延续 B 区(荔枝);ui/* 延续 C 区(薄荷);新增 core/life-opportunity.ts 待 Codex 确认。
 
