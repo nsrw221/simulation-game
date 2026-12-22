@@ -248,7 +248,19 @@ export function ensurePreparedReward(
   const base = normalizeMeta(meta);
   if (base.claimedRunIds?.includes(runId)) return { meta: base, created: false };
   const existing = base.pendingRewards?.find((reward) => reward.runId === runId);
-  if (existing) return { meta: base, reward: existing, created: false };
+  if (existing) {
+    // 同档重试不重抽;档位变化且仍未领取(prepared)时按最终实际奖励重建,
+    // 不重复入队、不覆盖 ready/已领,旧预备档不能冒领。
+    if (existing.status === 'prepared' && existing.rank !== rank) {
+      const rebuilt = generatePendingReward(rank, scope, runId, random, 'prepared');
+      return {
+        meta: { ...base, pendingRewards: (base.pendingRewards ?? []).map((reward) => reward.runId === runId ? rebuilt : reward) },
+        reward: rebuilt,
+        created: true,
+      };
+    }
+    return { meta: base, reward: existing, created: false };
+  }
   const reward = generatePendingReward(rank, scope, runId, random, 'prepared');
   return { meta: addPendingReward(base, reward), reward, created: true };
 }
