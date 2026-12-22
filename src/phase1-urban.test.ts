@@ -6,6 +6,7 @@ import { syncLifeOpportunities } from './core/life-opportunity.js';
 import { LocalDriver } from './core/local-driver.js';
 import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
+import { loadGameResult } from './core/save.js';
 import type { KeyValueStorage } from './core/storage.js';
 import type { WorldState } from './core/types.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
@@ -510,4 +511,29 @@ test('[M2.2-C1] 事业路线写结构化结果且本地与模拟 API 同权', as
   assert.match(state.ending ?? '', /合伙人之路/);
   const outcome = state.life!.outcomes!.find((item) => item.id === 'out-career');
   assert.ok(outcome && outcome.routeId === 'career' && outcome.result === 'achieved', '事业线应写结构化结果');
+});
+
+test('[M2.2-C1] 终局经统一结算:月历/时间线/日志推进,基础 rank 产生且刷新保留', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(sessionDeps({ storage }));
+  await session.start('local', false, (state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.life!.cash = 600;
+    return state;
+  }, { phase1Rules: true, storyEvents: false });
+  for (let step = 0; step < 8; step += 1) await chooseOk(session, 'life:steady-work');
+  for (let step = 0; step < 6; step += 1) await chooseOk(session, 'life:care-relation');
+  const before = session.getState()!;
+  const ended = await chooseOk(session, 'life:settle-down');
+  assert.equal(ended.status, 'ended');
+  assert.equal(ended.turn, before.turn + 1, '回合只推进一次');
+  assert.equal(ended.timeline.length, before.timeline.length + 1, '终局回合也写时间线');
+  assert.ok(ended.month !== undefined && ended.year >= 1, '月历已推进');
+  assert.ok(ended.endingRank, '终局必须有基础 rank');
+  assert.ok(['S', 'A', 'B', 'C', 'D'].includes(ended.endingRank!.rank));
+  assert.ok(ended.life!.opportunities!.every((item) => !['offered', 'qualifying', 'accepted'].includes(item.status)),
+    '终局不得悬着开放机会');
+  const reloaded = loadGameResult(storage, 'm2-urban');
+  assert.equal(reloaded.status, 'ok');
+  assert.deepEqual(reloaded.value!.endingRank, ended.endingRank, '刷新后 rank 保留');
 });

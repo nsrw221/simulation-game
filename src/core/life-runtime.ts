@@ -1,4 +1,5 @@
 import { applyAutoTurn, changes } from './engine.js';
+import { evaluateEnding } from './ranking.js';
 import { decodeLife } from './life-contract.js';
 import type {
   LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeOutcome, LifeResult, LifeRules, LifeState,
@@ -144,14 +145,7 @@ export function settleLifeCommand(
   if (!gate.ok) return { ok: false, reason: gate.reason };
   const result = rules.resolve(structuredClone(state), cmd);
   if (!result.ok) return result;
-  // 目录可经正常结算回调终局(三路线真实结局);终局不再走回合推进。
-  if (result.state.status === 'ended') {
-    const finished = structuredClone(result.state);
-    delete finished.pending;
-    finished.turn += 1;
-    return { ok: true, state: finished };
-  }
-  // 引擎共用回合结算:月推/跨年/时间线/过劳到期/结局检查,不在运行时私自实现。
+  // 引擎共用回合结算:月推/跨年/时间线/日志/过劳到期/结局检查,不在运行时私自实现。
   const settled = applyAutoTurn({ ...result.state, pending: state.pending }, {
     // 时间线标记实际采取的行动，不能让未选中的一次性事件失效。
     eventId: 'life-' + cmd.choiceId.slice(LIFE_CHOICE_PREFIX.length),
@@ -162,6 +156,18 @@ export function settleLifeCommand(
     effect: {},
   }, state.rngState, scenario);
   settled.timeline.at(-1)!.deltas = changes(state.characters[state.playerId], settled.characters[settled.playerId], scenario);
+  // 目录请求终局(ending 文本由 resolve 写入):沿用引擎已推进的月历/时间线/日志,
+  // 再应用终局、清待选并用 evaluateEnding 产生正常基础 rank;不得悬着 offered。
+  if (result.state.ending && !state.ending) {
+    settled.status = 'ended';
+    settled.ending = result.state.ending;
+    delete settled.pending;
+    settled.endingRank = evaluateEnding(settled, scenario);
+    for (const opp of settled.life?.opportunities ?? []) {
+      if (opp.status === 'offered' || opp.status === 'qualifying') opp.status = 'expired';
+      else if (opp.status === 'accepted') opp.status = 'missed';
+    }
+  }
   return { ok: true, state: settled };
 }
 

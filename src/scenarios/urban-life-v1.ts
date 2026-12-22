@@ -31,7 +31,7 @@ type OfferId =
   | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
   | 'take-lead' | 'join-partner'
   | 'steady-work' | 'maintain-health' | 'care-relation' | 'settle-down'
-  | 'indie-prep' | 'go-independent' | 'indie-freelance' | 'indie-establish'
+  | 'indie-prep' | 'go-independent'
   | 'project-return' | 'project-advance' | 'project-work'
   | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
   | 'sign-exclusive' | 'keep-job' | 'resign';
@@ -91,10 +91,6 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
     'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
     'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
   };
-  if (life.work === 'suspended' && ['apply-review', 'reapply-review', 'accept-review', 'defer-review',
-    'decline-review', 'take-lead', 'join-partner', 'steady-work', 'resign'].includes(id)) {
-    return 'left-company';
-  }
   const oppId = OPPORTUNITY_OF[id];
   if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)
     && !(id === 'go-independent'
@@ -206,13 +202,6 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
       if (me.stats.spirit < 45) return 'need-spirit-45';
       return life.cash < 800 ? 'insufficient-balance' : undefined;
     }
-    case 'indie-freelance':
-      return life.work === 'suspended' ? undefined : 'not-independent';
-    case 'indie-establish': {
-      if (life.commitments.includes('indie-done')) return 'already-established';
-      if (life.work !== 'suspended') return 'not-independent';
-      return life.cash < 1000 ? 'need-cash-1000' : undefined;
-    }
     default:
       return 'unknown-offer';
   }
@@ -303,8 +292,8 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       costs: ['精力 2'], risks: [], goals: [],
     },
     'settle-down': {
-      id, label: '安顿下来', needs: ['连续履职证明', '无未清债务', '精力 60', '现金 500', '周主管好感 60'],
-      costs: ['投入一回合'], risks: ['此后以生活为中心'], goals: [],
+      id, label: '安顿下来', needs: ['累计履职三次证明', '无未清债务', '精力 60', '现金 500', '周主管好感 60'],
+      costs: ['投入一回合', '现金 100'], risks: ['将迎来本局结局'], goals: [],
     },
     'indie-prep': {
       id, label: '独立项目准备', needs: [],
@@ -313,14 +302,6 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     'go-independent': {
       id, label: '走独立', needs: ['完成三次独立准备', '专业 55', '人脉 45', '现金 800'],
       costs: ['投入启动资金 800'], risks: ['离开公司体系,原公司选项关闭'], goals: [],
-    },
-    'indie-freelance': {
-      id, label: '独立接单', needs: ['已离开公司'],
-      costs: ['精力 6'], risks: [], goals: [],
-    },
-    'indie-establish': {
-      id, label: '站稳脚跟', needs: ['独立经营', '现金 1000'],
-      costs: ['投入一回合'], risks: [], goals: [],
     },
   };
   return { ...base[id], blocked: blockedReason(state, id) };
@@ -333,7 +314,7 @@ const OFFER_ORDER: OfferId[] = [
   'project-return', 'project-advance', 'project-work',
   'use-tool', 'buy-tool', 'sign-exclusive', 'keep-job', 'resign',
   'steady-work', 'maintain-health', 'care-relation', 'settle-down',
-  'indie-prep', 'go-independent', 'indie-freelance', 'indie-establish',
+  'indie-prep', 'go-independent',
 ];
 
 function offerIdFrom(cmd: LifeCommand): OfferId | null {
@@ -421,7 +402,7 @@ export const urbanLifeRules: LifeRules = {
     const id = offerIdFrom(cmd);
     if (!id) return { ok: false, reason: '未知的人生选择。' };
     const V2_RESOLVE: OfferId[] = ['decline-review', 'steady-work', 'maintain-health', 'care-relation',
-      'settle-down', 'indie-prep', 'go-independent', 'indie-freelance', 'indie-establish'];
+      'settle-down', 'indie-prep', 'go-independent'];
     if (state.life?.contract !== 2 && V2_RESOLVE.includes(id)) return { ok: false, reason: 'unknown-offer' };
     const blocked = blockedReason(state, id);
     if (blocked) return { ok: false, reason: blocked };
@@ -585,7 +566,6 @@ export const urbanLifeRules: LifeRules = {
         break;
       }
       case 'settle-down':
-        settleOpportunity(next, 'opp-independent', 'declined');
         tx = applyLifeTransaction(life, turn, {
           cash: -100,
           commitments: { add: ['settled'] },
@@ -593,7 +573,6 @@ export const urbanLifeRules: LifeRules = {
           history,
         });
         if (tx) {
-          next.status = 'ended';
           next.ending = `【安稳人生】${dateLabelOf(next)}:你在城里扎下根,有积蓄、有健康,也有还说得过去的人情往来。`;
         }
         break;
@@ -614,29 +593,13 @@ export const urbanLifeRules: LifeRules = {
           cash: -800,
           commitments: { add: ['independent'] },
           goals: [
-            { id: 'promotion', status: 'expired', reason: 'independent' },
-            { id: 'project', status: 'expired', reason: 'independent' },
+            ...(goalOf(life, 'promotion')?.status === 'achieved' ? [] : [{ id: 'promotion', status: 'expired' as const, reason: 'independent' }]),
+            ...(goalOf(life, 'project')?.status === 'achieved' ? [] : [{ id: 'project', status: 'expired' as const, reason: 'independent' }]),
           ],
           outcomes: [{ id: 'out-independent', routeId: 'independent', result: 'achieved', factIds: [] }],
           history,
         });
         if (tx) {
-          next.status = 'ended';
-          next.ending = `【独立之路】${dateLabelOf(next)}:自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。`;
-        }
-        break;
-      case 'indie-freelance':
-        me.stats.health -= 6;
-        tx = applyLifeTransaction(life, turn, { cash: 400, history });
-        break;
-      case 'indie-establish':
-        tx = applyLifeTransaction(life, turn, {
-          commitments: { add: ['indie-done'] },
-          outcomes: [{ id: 'out-indie-done', routeId: 'independent', result: 'achieved', factIds: ['out-independent'] }],
-          history,
-        });
-        if (tx) {
-          next.status = 'ended';
           next.ending = `【独立之路】${dateLabelOf(next)}:自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。`;
         }
         break;
@@ -679,6 +642,8 @@ export const urbanLifeRules: LifeRules = {
       'project-return': '项目回款', 'project-advance': '预支经费', 'project-work': '接项目活',
       'prepare-skill': '埋头做项目', 'socialize': '经营人脉', 'use-tool': '使用工具',
       'buy-tool': '购买工具', 'sign-exclusive': '独家签约', 'keep-job': '选择留任', resign: '主动离职', 'decline-review': '放弃评审',
+      'steady-work': '稳健履职', 'maintain-health': '规律作息', 'care-relation': '维护关系',
+      'settle-down': '安顿下来', 'indie-prep': '独立项目准备', 'go-independent': '走独立',
     };
     if (life.history.length > 0) {
       lines.push(`里程碑:${life.history.map((entry) => ACTION_LABEL[entry.choiceId] ?? '经历').join('、')}`);

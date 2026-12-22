@@ -120,8 +120,6 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'indie-not-ready': '需要先完成三次独立项目准备',
   'indie-ready-done': '独立准备已完成',
   'already-independent': '已走独立',
-  'not-independent': '需要先走独立',
-  'need-cash-1000': '现金不足（需 1000）',
   'debt-not-cleared': '有未清债务,安顿前需先回款',
   'duty-not-enough': '需要持续履职证明（稳健履职三次）',
   'left-company': '已离开公司体系,该选项关闭',
@@ -1023,10 +1021,10 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
   const OPPORTUNITY_OF_OFFER: Record<string, string> = {
     'apply-review': 'opp-review', 'reapply-review': 'opp-review',
     'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
-    'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
+    'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
   };
   const OPPORTUNITY_STAGE_LABELS: Record<string, string> = {
-    review: '评审', lead: '带队', partner: '合伙',
+    review: '评审', lead: '带队', partner: '合伙', independent: '独立',
   };
 
   function renderLifeOffers(currentState: WorldState): string {
