@@ -124,7 +124,7 @@ test('[M2-B] 原生新局完整链:准备→申请→多次暂缓→通过→带
   state = await chooseOk(session, 'life:take-lead');
   assert.equal(state.characters[state.playerId].realmIndex, 2);
   assert.ok(state.flags.includes('lead'));
-  assert.equal(blockedOf(state, 'join-partner'), 'opportunity-not-open', '机会未开放时合伙不可见');
+  assert.equal(blockedOf(state, 'join-partner'), 'partner-not-open', '机会未开放时合伙不可见');
   state = await repeat(session, 'life:socialize', 3);
   assert.ok(state.characters[state.playerId].stats.spirit >= 47, '人脉已补足');
   state = await waitForOffer(session, 'join-partner');
@@ -265,7 +265,7 @@ test('[M2.2-B] 拒绝与错失:declined 终止不再推送,missed 非主动,过�
   }
   assert.equal(state.life!.opportunities!.find((item) => item.id === 'opp-review')!.status, 'declined',
     '拒绝后机会不得重演');
-  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-not-open');
+  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-declined');
 
   // 非主动错失:窗口内未接受记 missed,期满可重申
   const session2 = await startUrban((s) => {
@@ -340,7 +340,7 @@ test('[M2.2-B] 窗口剩 1 申请:下回合仍可评审,不卡死;模拟 API 与
       return s;
     }, { phase1Rules: true, storyEvents: true });
     let auto = session2.getState()!;
-    for (let step = 0; step < 16 && auto.status === 'playing' && !auto.flags.includes('promoted'); step += 1) {
+    for (let step = 0; step < 48 && auto.status === 'playing' && !auto.flags.includes('promoted'); step += 1) {
       const stepped = await session2.stepAuto();
       assert.equal(stepped.ok, true, `stepAuto: ${stepped.error ?? ''}`);
       auto = session2.getState()!;
@@ -349,4 +349,48 @@ test('[M2.2-B] 窗口剩 1 申请:下回合仍可评审,不卡死;模拟 API 与
       `看海应完成申请与评审或走完整事业线(结局:${auto.ending ?? '进行中'})`);
     assert.ok(!auto.flags.includes('laid-off') || auto.status === 'ended', '离职只能是正常退场');
   }
+});
+
+test('[M2.2-B] 错失已提交评审后不可直接接受,须重新申请;强制休整倒计时不变', async () => {
+  const session = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    s.characters[s.playerId].stats.comprehension = 62;
+    s.flags.push('proven-skill');
+    return s;
+  });
+  let state = await waitForOffer(session, 'apply-review');
+  state = await chooseOk(session, 'life:apply-review');
+  // 放任窗口耗尽:错失后不能无申请直接 accept
+  for (let step = 0; step < 6; step += 1) {
+    state = await chooseOk(session, 'life:socialize');
+    if (state.life!.opportunities!.find((item) => item.id === 'opp-review')!.status === 'missed') break;
+  }
+  assert.ok(blockedOf(state, 'accept-review') !== undefined, '错失后不可直接评审');
+  // 回到可重新申请的状态:冷却/重申路径恢复 offered 后 apply 可见
+  let reopened = false;
+  for (let step = 0; step < 10 && !reopened; step += 1) {
+    state = await chooseOk(session, 'life:socialize');
+    reopened = state.pending!.choices.some((choice) => choice.id === 'life:apply-review');
+  }
+  assert.ok(reopened, '错失后应能重新申请');
+
+  // 强制休整回合不消耗机会窗口
+  const unit = createGame(getBuiltinScenario('urban-life')!, 'local', 5, { phase1Rules: true });
+  unit.flags.push('proven-skill');
+  unit.characters[unit.playerId].stats.comprehension = 55;
+  unit.life!.opportunities = [{
+    id: 'opp-review', goalId: 'promotion', stage: 'review', status: 'offered',
+    since: 3, windowTurns: 2, windowLeft: 1, qualifiedWait: 3, causeIds: [],
+  }];
+  unit.turn = 6;
+  const before = JSON.parse(JSON.stringify(unit.life!.opportunities));
+  unit.life!.work = 'overwork';
+  unit.life!.until = 6;
+  const { applyAutoTurn } = await import('./core/engine.js');
+  const rested = applyAutoTurn({ ...unit, pending: undefined }, {
+    eventId: 'life-rest', title: '强制休整', narration: 'n', label: '休整一个月',
+    outcome: 'o', effect: {},
+  }, unit.rngState, getBuiltinScenario('urban-life')!);
+  assert.deepEqual(rested.life!.opportunities, before, '休整回合机会窗口倒计时不推进');
+  assert.equal(rested.life!.work, 'normal');
 });

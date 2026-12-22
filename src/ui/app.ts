@@ -108,7 +108,10 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'already-signed': '已签独家协议',
   'mutex-exclusive': '已签独家协议，不能留任',
   'already-kept': '已选择留任',
-  'opportunity-not-open': '评审机会尚未开放：达标后最迟三个可行动回合出现，拒绝后不再推送',
+  'opportunity-not-open': '评审机会尚未开放：专业 50 且有实绩或工具后,最迟三个可行动回合出现',
+  'lead-not-open': '带队机会尚未开放：通过评审后最迟三个可行动回合出现',
+  'partner-not-open': '合伙机会尚未开放：带队且人脉 45、专业 60 后开放',
+  'opportunity-declined': '已放弃该机会,不再开放',
   'unknown-offer': '未识别的主动行动',
 };
 const LIFE_ITEM_LABELS: Record<string, string> = {
@@ -1001,6 +1004,15 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     </section>`;
   }
 
+  const OPPORTUNITY_OF_OFFER: Record<string, string> = {
+    'apply-review': 'opp-review', 'reapply-review': 'opp-review',
+    'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
+    'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
+  };
+  const OPPORTUNITY_STAGE_LABELS: Record<string, string> = {
+    review: '评审', lead: '带队', partner: '合伙',
+  };
+
   function renderLifeOffers(currentState: WorldState): string {
     const offers = lifeOffersFor(currentState);
     if (offers.length === 0) return '';
@@ -1014,8 +1026,13 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       const reason = blockedReason ?? (!available ? '当前回合不可选择' : undefined);
       const enabled = available && currentState.status === 'playing' && !currentState.autoPlay && !busy;
       const reasonId = reason ? `life-offer-reason-${esc(offer.id)}` : '';
+      const oppId = OPPORTUNITY_OF_OFFER[offer.id];
+      const opp = oppId ? (currentState.life?.opportunities ?? []).find((item) => item.id === oppId) : undefined;
+      const window = opp && (opp.status === 'offered' || opp.status === 'accepted')
+        ? `（${OPPORTUNITY_STAGE_LABELS[opp.stage] ?? opp.stage}机会,剩余 ${opp.windowLeft} 个可行动回合）`
+        : '';
       return `<div class="life-offer${offer.blocked ? ' is-blocked' : ''}${available ? '' : ' is-unavailable'}" data-offer-id="${esc(offer.id)}">
-        <button class="choice life-offer-button" type="button"${enabled ? ` data-choice="${esc(choiceId)}"` : ''}${enabled ? '' : ' disabled'}${reasonId ? ` aria-describedby="${reasonId}"` : ''}>${esc(localizeOfferText(offer.label))}</button>
+        <button class="choice life-offer-button" type="button"${enabled ? ` data-choice="${esc(choiceId)}"` : ''}${enabled ? '' : ' disabled'}${reasonId ? ` aria-describedby="${reasonId}"` : ''}>${esc(localizeOfferText(offer.label))}${esc(window)}</button>
         ${reason ? `<div class="life-offer-blocked" id="${reasonId}">${offer.blocked ? '不可用：' : ''}${esc(reason)}</div>` : ''}
         <div class="life-offer-details">${renderOfferDetails(offer)}</div>
       </div>`;

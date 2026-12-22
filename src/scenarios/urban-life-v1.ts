@@ -86,7 +86,13 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
     'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
   };
   const oppId = OPPORTUNITY_OF[id];
-  if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)) return 'opportunity-not-open';
+  if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)) {
+    const opp = (life.opportunities ?? []).find((item) => item.id === oppId);
+    if (opp?.status === 'declined') return 'opportunity-declined';
+    if (oppId === 'opp-lead') return 'lead-not-open';
+    if (oppId === 'opp-partner') return 'partner-not-open';
+    return 'opportunity-not-open';
+  }
   switch (id) {
     case 'prepare-skill':
     case 'socialize':
@@ -323,8 +329,6 @@ export const urbanLifeRules: LifeRules = {
     // 可重复的活动只记首次经历，交易本身仍按每回合的条件结算。
     const history = life.history.some(entry => entry.eventId === 'life-entry' && entry.choiceId === id)
       ? [] : [{ eventId: 'life-entry', choiceId: id }];
-    // 里程碑 ID 带回合后缀,重复重申/重复干活不会撞 history 防重。
-    const milestone = `${id}-t${turn}`;
     let tx: ReturnType<typeof applyLifeTransaction> | null = null;
     switch (id) {
       case 'prepare-skill':
@@ -354,13 +358,13 @@ export const urbanLifeRules: LifeRules = {
             id: 'promotion', status: 'cooldown', since: turn,
             due: turn + URBAN_REVIEW_COOLDOWN,
           }],
-          history: [{ eventId: 'life-entry', choiceId: milestone }],
+          history,
         });
         break;
       case 'decline-review':
         settleOpportunity(next, 'opp-review', 'declined');
         tx = applyLifeTransaction(life, turn, {
-          history: [{ eventId: 'life-entry', choiceId: milestone }],
+          history,
         });
         break;
       case 'accept-review': {
@@ -491,7 +495,7 @@ export const urbanLifeRules: LifeRules = {
       'defer-review': '暂缓评审', 'take-lead': '接下带队', 'join-partner': '签下合伙',
       'project-return': '项目回款', 'project-advance': '预支经费', 'project-work': '接项目活',
       'prepare-skill': '埋头做项目', 'socialize': '经营人脉', 'use-tool': '使用工具',
-      'buy-tool': '购买工具', 'sign-exclusive': '独家签约', 'keep-job': '选择留任', resign: '主动离职',
+      'buy-tool': '购买工具', 'sign-exclusive': '独家签约', 'keep-job': '选择留任', resign: '主动离职', 'decline-review': '放弃评审',
     };
     if (life.history.length > 0) {
       lines.push(`里程碑:${life.history.map((entry) => ACTION_LABEL[entry.choiceId] ?? '经历').join('、')}`);
