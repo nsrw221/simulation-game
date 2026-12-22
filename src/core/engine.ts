@@ -610,7 +610,7 @@ function dateLabel(state: WorldState): string {
 }
 
 /** 比较本次推进的净变化，涵盖事件、同行者援助、突破和数值上限。 */
-function changes(before: Character, after: Character, scenario: Scenario): StatDelta[] {
+export function changes(before: Character, after: Character, scenario: Scenario): StatDelta[] {
   const deltas: StatDelta[] = [];
   for (const key of statKeys) {
     const delta = after.stats[key] - before.stats[key];

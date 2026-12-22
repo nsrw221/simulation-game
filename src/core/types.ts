@@ -185,6 +185,8 @@ export type LifeCheck = { ok: true } | { ok: false; reason: string };
 export type LifeResult = { ok: true; state: WorldState } | { ok: false; reason: string };
 
 export interface LifeRules {
+  /** 在推进后的副本上重评资格，普通事件与主动选择共用。 */
+  afterTurn?(next: WorldState): void;
   decodeLife(raw: unknown, turn: number): LifeState | null;
   offers(state: Readonly<WorldState>): LifeOffer[];
   check(state: Readonly<WorldState>, cmd: LifeCommand): LifeCheck;

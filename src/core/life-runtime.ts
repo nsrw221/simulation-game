@@ -1,4 +1,4 @@
-import { applyAutoTurn } from './engine.js';
+import { applyAutoTurn, changes } from './engine.js';
 import { decodeLife } from './life-contract.js';
 import type {
   LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeResult, LifeRules, LifeState,
@@ -137,6 +137,7 @@ export function settleLifeCommand(
       outcome: choice.outcomeText,
       effect: {},
     }, state.rngState, scenario);
+    settled.timeline.at(-1)!.deltas = changes(state.characters[state.playerId], settled.characters[settled.playerId], scenario);
     return { ok: true, state: settled };
   }
   const gate = rules.check(state, cmd);
@@ -153,6 +154,7 @@ export function settleLifeCommand(
     outcome: choice.outcomeText || choice.label,
     effect: {},
   }, state.rngState, scenario);
+  settled.timeline.at(-1)!.deltas = changes(state.characters[state.playerId], settled.characters[settled.playerId], scenario);
   return { ok: true, state: settled };
 }
 

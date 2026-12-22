@@ -82,6 +82,18 @@ const LIFE_WORK_LABELS: Record<string, string> = {
 };
 /** 只做展示层中文映射,不替 B 推导规则或提供默认目录。未知代码保留可读回退。 */
 const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
+  'not-promoted': '尚未晋升',
+  'already-led': '已带过团队',
+  'need-comp-55': '专业需达到 55',
+  'need-comp-60': '专业需达到 60',
+  'need-spirit-45': '人脉需达到 45',
+  'already-partner': '已成为合伙人',
+  'not-lead': '需要先带队',
+  'already-prepared': '工具已备好',
+  'no-sponsor': '请先预支项目经费',
+  'review-not-due': '下回合可评审',
+  'lost-qualification': '失去评审资格',
+  'project-cleared': '项目已结清',
   'no-life': '尚未开启人生规则',
   resigned: '已离职',
   'not-available': '当前不可申请',
@@ -108,6 +120,7 @@ const LIFE_COMMITMENT_LABELS: Record<string, string> = {
   'stay-kept': '已选择留任',
 };
 const LIFE_GOAL_REASON_LABELS: Record<string, string> = {
+  'review-pending': '等待评审',
   'lost-qualification': '失去评审资格',
   resigned: '已离职',
 };

@@ -166,6 +166,9 @@ export class GameSession {
   }
 
   private commitState(next: WorldState): SessionResult {
+    if (next.life && this.state && next.turn > this.state.turn) {
+      this.deps.lifeRules?.afterTurn?.(next);
+    }
     if (next.status === 'ended') {
       let prepared: StorageWriteResult;
       try {
@@ -342,6 +345,7 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      this.verifyPending(state);
       if (forcedRestPresentation(state)) throw new Error('精力已耗尽，请先休整。');
       if (isGrowthRulesState(state)) {
         if (/突破/.test(text)) {
