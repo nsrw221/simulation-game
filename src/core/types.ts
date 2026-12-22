@@ -152,9 +152,45 @@ export interface LifeGoal {
 }
 
 /** v6 内部存档。禁止把资源指令作为世界卡或模型效果导入。 */
+
+/** M2.2 contract=2 / urban-v2 新增结构化对象;全部 JSON 纯数据,默认空数组。 */
+export type LifeOpportunityStatus = 'qualifying'|'declined'|'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved';
+export interface LifeOpportunity {
+  id: string; goalId: string; stage: string; status: LifeOpportunityStatus;
+  since: number; windowTurns: number; windowLeft: number; qualifiedWait: number;
+  seenTurn?: number; causeIds: string[];
+}
+export interface LifeCompetition {
+  id: string; opportunityId: string; actorIds: string[]; criteria: string[];
+  outcome?: 'player'|'other-actor'|'failed'|'abandoned'; reason?: string; causeIds: string[];
+}
+export interface LifeOutcome {
+  id: string; routeId: 'career'|'stable'|'independent';
+  competitionId?: string; result: 'achieved'|'partial'|'failed'|'abandoned';
+  factIds: string[]; causeIds: string[];
+}
+export interface LifeEvaluation {
+  routeId: 'career'|'stable'|'independent';
+  initiated: boolean; completion: number;
+  factIds: string[]; causeIds: string[];
+  rank: 'S'|'A'|'B'|'C'|'D'; rewardTier: 'S'|'A'|'B'|'C'|'D';
+}
+export interface LifeCauseChange { path: string; before: number|string|boolean; after: number|string|boolean }
+export interface LifeCauseRecord {
+  id: string; turn: number; eventId?: string; choiceId?: string; actorId?: string;
+  kind: 'choice'|'state'|'npc'|'opportunity'|'outcome';
+  change: LifeCauseChange[]; result?: string; causeIds: string[];
+  visibility: 'public'|'rumor'|'hidden';
+}
+export interface LifeNpcPlan {
+  npcId: string; goalId: string; planId: string;
+  stage: number; progress: number; dueTurn: number;
+  outcome?: 'achieved'|'settled'|'drifted'; causeIds: string[];
+}
+
 export interface LifeState {
-  contract: 1;
-  catalog: 'urban-v1';
+  contract: 1 | 2;
+  catalog: 'urban-v1' | 'urban-v2';
   stories: boolean;
   goals: LifeGoal[];
   cash: number;
@@ -164,6 +200,13 @@ export interface LifeState {
   work: 'normal' | 'overwork' | 'resting' | 'suspended';
   until?: number;
   history: { turn: number; eventId: string; choiceId: string }[];
+  /** contract=2 新增,默认空数组;contract=1 旧档缺省。 */
+  opportunities?: LifeOpportunity[];
+  competitions?: LifeCompetition[];
+  outcomes?: LifeOutcome[];
+  evaluations?: LifeEvaluation[];
+  causes?: LifeCauseRecord[];
+  npcPlans?: LifeNpcPlan[];
 }
 
 export interface LifeCommand {

@@ -4,7 +4,7 @@ import {
   failureRecoveryWeeks,
 } from './growth-rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
-import { LIFE_CATALOG_URBAN_V1, LIFE_CONTRACT_VERSION, decodeLife } from './life-contract.js';
+import { decodeLife } from './life-contract.js';
 import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
@@ -399,13 +399,18 @@ function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldStat
  * 未知结构版本(3/5/未来)、v6 携带未知非空目录或未来数字契约。
  * 这类存档读为 unsupported、写被拒绝,主档与备份都保持原样。
  */
+const LIFE_CATALOG_BY_CONTRACT: Record<number, string> = { 1: 'urban-v1', 2: 'urban-v2' };
+
 function unsupportedWorldPayload(raw: unknown): boolean {
   if (unsupportedWorldVersion(raw) !== undefined) return true;
   if (!isRecord(raw) || raw.version !== 6 || !isRecord(raw.life)) return false;
-  const catalog = raw.life.catalog;
-  if (typeof catalog === 'string' && catalog.length > 0 && catalog !== LIFE_CATALOG_URBAN_V1) return true;
   const contract = raw.life.contract;
-  return typeof contract === 'number' && Number.isInteger(contract) && contract !== LIFE_CONTRACT_VERSION;
+  const catalog = raw.life.catalog;
+  // 契约版本与目录唯一配对:未来版本或混配只读保护,不覆盖。
+  if (typeof contract === 'number' && Number.isInteger(contract)
+    && LIFE_CATALOG_BY_CONTRACT[contract] === undefined) return true;
+  return typeof catalog === 'string' && catalog.length > 0
+    && LIFE_CATALOG_BY_CONTRACT[contract as number] !== catalog;
 }
 
 /** 仅用于提交给存储前的无损校验：对象键顺序无关，显式 undefined 视作缺省。 */

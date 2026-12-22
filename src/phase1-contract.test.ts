@@ -45,8 +45,8 @@ test('[M1] 内置都市注册表安装 createLifeState,显式开关开 v6 新局
   assert.equal(state.worldSnapshot?.source, 'card');
   assert.ok(!('growthRules' in state) && !('growth' in state), 'v6 禁止 growth');
   assert.deepEqual(state.life, {
-    contract: 1,
-    catalog: 'urban-v1',
+    contract: 2,
+    catalog: 'urban-v2',
     stories: true,
     goals: [
       { id: 'promotion', status: 'available', since: 0 },
@@ -56,6 +56,12 @@ test('[M1] 内置都市注册表安装 createLifeState,显式开关开 v6 新局
     debt: 0,
     items: {},
     commitments: [],
+    opportunities: [],
+    competitions: [],
+    outcomes: [],
+    evaluations: [],
+    causes: [],
+    npcPlans: [],
     work: 'normal',
     history: [],
   });
@@ -352,11 +358,11 @@ test('[M1] decodeLife 拒绝 work/until 与 history 违规', () => {
 
 test('[M1] 未来目录与未来契约只读保护', () => {
   const futureCatalog = clone(sampleLife()) as { catalog: string };
-  futureCatalog.catalog = 'urban-v2';
+  futureCatalog.catalog = 'urban-v3';
   assert.equal(decodeLife(clone(futureCatalog), 0), null);
 
   const futureContract = clone(sampleLife()) as { contract: number };
-  futureContract.contract = 2;
+  futureContract.contract = 3;
   assert.equal(decodeLife(clone(futureContract), 0), null);
 });
 
@@ -377,8 +383,8 @@ test('[M1] 非法 life 拒绝写入并保留原档', () => {
 
 test('[M1返修] 未来目录与契约的 v6 主档只读保护:读 unsupported、写拒绝、主备不变', () => {
   for (const tamper of [
-    (life: LifeState) => { life.catalog = 'urban-v2' as LifeState['catalog']; },
-    (life: LifeState) => { life.contract = 2 as LifeState['contract']; },
+    (life: LifeState) => { life.catalog = 'urban-v3' as LifeState['catalog']; },
+    (life: LifeState) => { life.contract = 3 as LifeState['contract']; },
   ]) {
     const storage = memoryStorage();
     const first = newPhase1Game(21);

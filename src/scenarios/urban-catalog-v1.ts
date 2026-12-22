@@ -56,7 +56,7 @@ export function withUrbanCatalog(scenario: Scenario): Scenario {
     },
     buildDynamicEvents(state) {
       if (!state.life) return scenario.buildDynamicEvents?.(state) ?? [];
-      return state.life.catalog === 'urban-v1' && state.life.stories ? stories : [];
+      return (state.life.catalog === 'urban-v1' || state.life.catalog === 'urban-v2') && state.life.stories ? stories : [];
     },
   };
 }

@@ -216,10 +216,11 @@ test('[M2-B] decodeLife 接入真实解码', () => {
   const session = new GameSession(sessionDeps());
   void session;
   const life = {
-    contract: 1, catalog: 'urban-v1', stories: false,
+    contract: 2, catalog: 'urban-v2', stories: false,
     goals: [{ id: 'promotion', status: 'available', since: 0 }],
     cash: 0, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+    opportunities: [], competitions: [], outcomes: [], evaluations: [], causes: [], npcPlans: [],
   };
   assert.deepEqual(urbanLifeRules.decodeLife(JSON.parse(JSON.stringify(life)), 0), life);
-  assert.equal(urbanLifeRules.decodeLife({ ...life, catalog: 'urban-v2' }, 0), null);
+  assert.equal(urbanLifeRules.decodeLife({ ...life, catalog: 'urban-v3' }, 0), null);
 });

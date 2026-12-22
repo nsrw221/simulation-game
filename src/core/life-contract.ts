@@ -1,10 +1,23 @@
-import type { LifeGoal, LifeGoalStatus, LifeState } from './types.js';
+import type {
+  LifeCauseRecord, LifeCommand, LifeCompetition, LifeEvaluation, LifeGoal, LifeGoalStatus,
+  LifeNpcPlan, LifeOffer, LifeOpportunity, LifeOutcome, LifeResult, LifeRules, LifeState,
+  Scenario, TurnPresentation, WorldState,
+} from './types.js';
 
 /** Phase 1 人生状态契约版本；未来版本只读保护,不得回退覆盖。 */
 export const LIFE_CONTRACT_VERSION = 1 as const;
 
-/** 当前唯一合法目录;未知目录拒绝读取,防止按最新故事表清洗冻结内容。 */
+/** 契约版本与目录唯一配对:1↔urban-v1(旧档原样读写),2↔urban-v2(仅新局)。 */
 export const LIFE_CATALOG_URBAN_V1 = 'urban-v1';
+export const LIFE_CONTRACT_V2 = 2 as const;
+export const LIFE_CATALOG_URBAN_V2 = 'urban-v2';
+const LIFE_CATALOGS: Record<number, string> = { 1: LIFE_CATALOG_URBAN_V1, 2: LIFE_CATALOG_URBAN_V2 };
+const MAX_OPPORTUNITIES = 16;
+const MAX_COMPETITIONS = 16;
+const MAX_OUTCOMES = 16;
+const MAX_EVALUATIONS = 3;
+const MAX_CAUSES = 128;
+const MAX_NPC_PLANS = 3;
 
 const MAX_GOALS = 32;
 const MAX_ITEMS = 32;
@@ -17,6 +30,7 @@ const MAX_ID_LENGTH = 60;
 
 const LIFE_KEYS = new Set([
   'contract', 'catalog', 'stories', 'goals', 'cash', 'debt', 'items', 'commitments', 'work', 'until', 'history',
+  'opportunities', 'competitions', 'outcomes', 'evaluations', 'causes', 'npcPlans',
 ]);
 const GOAL_KEYS = new Set(['id', 'status', 'since', 'due', 'reason']);
 const HISTORY_KEYS = new Set(['turn', 'eventId', 'choiceId']);
@@ -48,11 +62,11 @@ function integer(value: unknown, min: number, max: number): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
 }
 
-/** 新局初始人生状态:目标按目录初始化,资源与承诺为空,work 为 normal。 */
+/** 新局初始人生状态(contract=2/urban-v2):目标按目录初始化,六数组默认空。 */
 export function createLifeState(stories: boolean): LifeState {
   return {
-    contract: LIFE_CONTRACT_VERSION,
-    catalog: LIFE_CATALOG_URBAN_V1,
+    contract: LIFE_CONTRACT_V2,
+    catalog: LIFE_CATALOG_URBAN_V2,
     stories,
     goals: [
       { id: 'promotion', status: 'available', since: 0 },
@@ -64,6 +78,164 @@ export function createLifeState(stories: boolean): LifeState {
     commitments: [],
     work: 'normal',
     history: [],
+    opportunities: [],
+    competitions: [],
+    outcomes: [],
+    evaluations: [],
+    causes: [],
+    npcPlans: [],
+  };
+}
+
+function idList(value: unknown, max: number, maxId = MAX_ID_LENGTH): string[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
+  const list: string[] = [];
+  for (const item of value) {
+    const id = idText(item, maxId);
+    if (id === null || list.includes(id)) return null;
+    list.push(id);
+  }
+  return list;
+}
+
+function decodeOpportunity(raw: unknown): LifeOpportunity | null {
+  if (!isRecord(raw)) return null;
+  const id = idText(raw.id); const goalId = idText(raw.goalId); const stage = idText(raw.stage);
+  const statuses = ['qualifying', 'declined', 'offered', 'accepted', 'deferred', 'expired', 'missed', 'resolved'];
+  if (!id || !goalId || !stage || !statuses.includes(String(raw.status))) return null;
+  const since = integer(raw.since, 0, MAX_TURN);
+  const windowTurns = integer(raw.windowTurns, 1, 3);
+  const windowLeft = integer(raw.windowLeft, 0, 3);
+  const qualifiedWait = integer(raw.qualifiedWait, 0, MAX_TURN);
+  if (since === null || windowTurns === null || windowLeft === null || qualifiedWait === null) return null;
+  let seenTurn: number | undefined;
+  if (raw.seenTurn !== undefined) {
+    const decoded = integer(raw.seenTurn, 0, MAX_TURN);
+    if (decoded === null) return null;
+    seenTurn = decoded;
+  }
+  const causeIds = idList(raw.causeIds, 16);
+  if (!causeIds) return null;
+  return {
+    id, goalId, stage, status: raw.status as LifeOpportunity['status'],
+    since, windowTurns, windowLeft, qualifiedWait,
+    ...(seenTurn !== undefined ? { seenTurn } : {}), causeIds,
+  };
+}
+
+function decodeCompetition(raw: unknown): LifeCompetition | null {
+  if (!isRecord(raw)) return null;
+  const id = idText(raw.id); const opportunityId = idText(raw.opportunityId);
+  if (!id || !opportunityId) return null;
+  const actorIds = idList(raw.actorIds, 8); const criteria = idList(raw.criteria, 8, 60);
+  const causeIds = idList(raw.causeIds, 16);
+  if (!actorIds || actorIds.length < 1 || !criteria || !causeIds) return null;
+  const outcomes = ['player', 'other-actor', 'failed', 'abandoned'];
+  if (raw.outcome !== undefined && !outcomes.includes(String(raw.outcome))) return null;
+  let reason: string | undefined;
+  if (raw.reason !== undefined) {
+    const decoded = idText(raw.reason);
+    if (decoded === null) return null;
+    reason = decoded;
+  }
+  return {
+    id, opportunityId, actorIds, criteria, causeIds,
+    ...(raw.outcome !== undefined ? { outcome: raw.outcome as LifeCompetition['outcome'] } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
+
+function decodeOutcome(raw: unknown): LifeOutcome | null {
+  if (!isRecord(raw)) return null;
+  const id = idText(raw.id);
+  const routes = ['career', 'stable', 'independent'];
+  const results = ['achieved', 'partial', 'failed', 'abandoned'];
+  if (!id || !routes.includes(String(raw.routeId)) || !results.includes(String(raw.result))) return null;
+  let competitionId: string | undefined;
+  if (raw.competitionId !== undefined) {
+    const decoded = idText(raw.competitionId);
+    if (decoded === null) return null;
+    competitionId = decoded;
+  }
+  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 16);
+  if (!factIds || !causeIds) return null;
+  return {
+    id, routeId: raw.routeId as LifeOutcome['routeId'], result: raw.result as LifeOutcome['result'],
+    factIds, causeIds,
+    ...(competitionId !== undefined ? { competitionId } : {}),
+  };
+}
+
+function decodeEvaluation(raw: unknown): LifeEvaluation | null {
+  if (!isRecord(raw)) return null;
+  const routes = ['career', 'stable', 'independent'];
+  const ranks = ['S', 'A', 'B', 'C', 'D'];
+  if (!routes.includes(String(raw.routeId)) || typeof raw.initiated !== 'boolean') return null;
+  const completion = integer(raw.completion, 0, 100);
+  if (completion === null) return null;
+  if (!ranks.includes(String(raw.rank)) || !ranks.includes(String(raw.rewardTier))) return null;
+  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 16);
+  if (!factIds || !causeIds) return null;
+  return {
+    routeId: raw.routeId as LifeEvaluation['routeId'], initiated: raw.initiated, completion,
+    factIds, causeIds,
+    rank: raw.rank as LifeEvaluation['rank'], rewardTier: raw.rewardTier as LifeEvaluation['rewardTier'],
+  };
+}
+
+function decodeCause(raw: unknown): LifeCauseRecord | null {
+  if (!isRecord(raw)) return null;
+  const id = idText(raw.id); const turn = integer(raw.turn, 0, MAX_TURN);
+  if (!id || turn === null) return null;
+  const kinds = ['choice', 'state', 'npc', 'opportunity', 'outcome'];
+  if (!kinds.includes(String(raw.kind))) return null;
+  let eventId: string | undefined;
+  if (raw.eventId !== undefined) { const d = idText(raw.eventId); if (d === null) return null; eventId = d; }
+  let choiceId: string | undefined;
+  if (raw.choiceId !== undefined) { const d = idText(raw.choiceId); if (d === null) return null; choiceId = d; }
+  let actorId: string | undefined;
+  if (raw.actorId !== undefined) { const d = idText(raw.actorId); if (d === null) return null; actorId = d; }
+  if (!Array.isArray(raw.change) || raw.change.length > 16) return null;
+  const change: LifeCauseRecord['change'] = [];
+  for (const item of raw.change) {
+    if (!isRecord(item) || typeof item.path !== 'string' || item.path.length > 120) return null;
+    const ok = (v: unknown) => ['number', 'string', 'boolean'].includes(typeof v);
+    if (!ok(item.before) || !ok(item.after)) return null;
+    change.push({ path: item.path, before: item.before as number|string|boolean, after: item.after as number|string|boolean });
+  }
+  let result: string | undefined;
+  if (raw.result !== undefined) {
+    if (typeof raw.result !== 'string' || raw.result.length > 120) return null;
+    result = raw.result;
+  }
+  const causeIds = idList(raw.causeIds, 8);
+  const vis = ['public', 'rumor', 'hidden'];
+  if (!causeIds || !vis.includes(String(raw.visibility))) return null;
+  if (causeIds.includes(id)) return null;
+  return {
+    id, turn, change, causeIds, visibility: raw.visibility as LifeCauseRecord['visibility'],
+    kind: raw.kind as LifeCauseRecord['kind'],
+    ...(eventId !== undefined ? { eventId } : {}),
+    ...(choiceId !== undefined ? { choiceId } : {}),
+    ...(actorId !== undefined ? { actorId } : {}),
+    ...(result !== undefined ? { result } : {}),
+  };
+}
+
+function decodeNpcPlan(raw: unknown): LifeNpcPlan | null {
+  if (!isRecord(raw)) return null;
+  const npcId = idText(raw.npcId); const goalId = idText(raw.goalId); const planId = idText(raw.planId);
+  if (!npcId || !goalId || !planId) return null;
+  const stage = integer(raw.stage, 0, 3); const progress = integer(raw.progress, 0, 100);
+  const dueTurn = integer(raw.dueTurn, 0, MAX_TURN);
+  if (stage === null || progress === null || dueTurn === null) return null;
+  const outcomes = ['achieved', 'settled', 'drifted'];
+  if (raw.outcome !== undefined && !outcomes.includes(String(raw.outcome))) return null;
+  const causeIds = idList(raw.causeIds, 16);
+  if (!causeIds) return null;
+  return {
+    npcId, goalId, planId, stage, progress, dueTurn, causeIds,
+    ...(raw.outcome !== undefined ? { outcome: raw.outcome as LifeNpcPlan['outcome'] } : {}),
   };
 }
 
@@ -101,10 +273,12 @@ function decodeGoal(raw: unknown, turn: number): LifeGoal | null {
  * 旧档无 life 字段时不调用本函数。
  */
 export function decodeLife(raw: unknown, turn: number): LifeState | null {
+  let extraArrays: Pick<LifeState, 'opportunities' | 'competitions' | 'outcomes' | 'evaluations' | 'causes' | 'npcPlans'> | undefined;
   if (!Number.isInteger(turn) || turn < 0 || turn > MAX_TURN) return null;
   if (!isRecord(raw) || !hasOnlyKeys(raw, LIFE_KEYS)) return null;
-  if (raw.contract !== LIFE_CONTRACT_VERSION) return null;
-  if (raw.catalog !== LIFE_CATALOG_URBAN_V1) return null;
+  // 契约版本与目录唯一配对:1↔urban-v1 原样读写,2↔urban-v2 新局;混配拒绝。
+  if (raw.contract !== 1 && raw.contract !== 2) return null;
+  if (LIFE_CATALOGS[raw.contract as number] !== raw.catalog) return null;
   if (typeof raw.stories !== 'boolean') return null;
   if (!Array.isArray(raw.goals) || raw.goals.length > MAX_GOALS) return null;
   const goals = raw.goals.map((goal) => decodeGoal(goal, turn));
@@ -134,6 +308,42 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
   const until = raw.until === undefined ? undefined : integer(raw.until, 0, MAX_TURN);
   if (until === null) return null;
   if (work === 'normal' ? until !== undefined : until === undefined) return null;
+  if (raw.contract === 2) {
+    const opportunities = raw.opportunities === undefined ? [] : (Array.isArray(raw.opportunities) && raw.opportunities.length <= MAX_OPPORTUNITIES ? raw.opportunities.map(decodeOpportunity) : null);
+    if (!opportunities || opportunities.some((item) => item === null)) return null;
+    const competitions = raw.competitions === undefined ? [] : (Array.isArray(raw.competitions) && raw.competitions.length <= MAX_COMPETITIONS ? raw.competitions.map(decodeCompetition) : null);
+    if (!competitions || competitions.some((item) => item === null)) return null;
+    const outcomes = raw.outcomes === undefined ? [] : (Array.isArray(raw.outcomes) && raw.outcomes.length <= MAX_OUTCOMES ? raw.outcomes.map(decodeOutcome) : null);
+    if (!outcomes || outcomes.some((item) => item === null)) return null;
+    const evaluations = raw.evaluations === undefined ? [] : (Array.isArray(raw.evaluations) && raw.evaluations.length <= MAX_EVALUATIONS ? raw.evaluations.map(decodeEvaluation) : null);
+    if (!evaluations || evaluations.some((item) => item === null)) return null;
+    const causes = raw.causes === undefined ? [] : (Array.isArray(raw.causes) && raw.causes.length <= MAX_CAUSES ? raw.causes.map(decodeCause) : null);
+    if (!causes || causes.some((item) => item === null)) return null;
+    let previousCauseTurn = -1;
+    const causeIds = new Set<string>();
+    for (const cause of causes as LifeCauseRecord[]) {
+      if (cause.turn < previousCauseTurn) return null;
+      previousCauseTurn = cause.turn;
+      for (const parent of cause.causeIds) {
+        const parentCause = (causes as LifeCauseRecord[]).find((item) => item.id === parent);
+        if (!parentCause || parentCause.turn > cause.turn) return null;
+      }
+      causeIds.add(cause.id);
+    }
+    const npcPlans = raw.npcPlans === undefined ? [] : (Array.isArray(raw.npcPlans) && raw.npcPlans.length <= MAX_NPC_PLANS ? raw.npcPlans.map(decodeNpcPlan) : null);
+    if (!npcPlans || npcPlans.some((item) => item === null)) return null;
+    extraArrays = {
+      opportunities: opportunities as LifeOpportunity[],
+      competitions: competitions as LifeCompetition[],
+      outcomes: outcomes as LifeOutcome[],
+      evaluations: evaluations as LifeEvaluation[],
+      causes: causes as LifeCauseRecord[],
+      npcPlans: npcPlans as LifeNpcPlan[],
+    };
+  } else if (raw.opportunities !== undefined || raw.competitions !== undefined || raw.outcomes !== undefined
+    || raw.evaluations !== undefined || raw.causes !== undefined || raw.npcPlans !== undefined) {
+    return null;
+  }
   if (!Array.isArray(raw.history) || raw.history.length > MAX_HISTORY) return null;
   const history: LifeState['history'] = [];
   const seenHistory = new Set<string>();
@@ -153,12 +363,13 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     history.push({ turn: entryTurn, eventId, choiceId });
   }
   return {
-    contract: LIFE_CONTRACT_VERSION,
-    catalog: LIFE_CATALOG_URBAN_V1,
+    contract: raw.contract as 1 | 2,
+    catalog: raw.catalog as LifeState['catalog'],
     stories: raw.stories,
     goals: goals as LifeGoal[],
     cash, debt, items, commitments, work,
     ...(until !== undefined ? { until } : {}),
     history,
+    ...extraArrays,
   };
 }

@@ -197,7 +197,7 @@ test('[M2] 重复/过期待选拒绝:局身份、回合、事件不符都不结�
 
 test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () => {
   const life: LifeState = {
-    contract: 1, catalog: 'urban-v1', stories: false,
+    contract: 2, catalog: 'urban-v2', stories: false,
     goals: [{ id: 'promotion', status: 'available', since: 0 }],
     cash: 50, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
   };
@@ -308,7 +308,7 @@ test('[M2] 资格满足时优先给机会:暂缓冷却后可重申由目录规�
   // 状态机层只保证 due 语义与防重;两回合优先与冷却重申属于目录策略,由 B 用
   // applyLifeTransaction 的 goals 迁移表达,此处验证机制可用即可。
   const life: LifeState = {
-    contract: 1, catalog: 'urban-v1', stories: false,
+    contract: 2, catalog: 'urban-v2', stories: false,
     goals: [{ id: 'promotion', status: 'available', since: 0 }],
     cash: 0, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
   };
