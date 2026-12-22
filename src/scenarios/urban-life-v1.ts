@@ -1,44 +1,71 @@
+import { decodeLife } from '../core/life-contract.js';
 import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
 import type { GameSessionDeps } from '../core/session.js';
 import type {
-  LifeCommand, LifeGoal, LifeOffer, LifeResult, LifeRules, LifeState, WorldState,
+  LifeCommand, LifeOffer, LifeResult, LifeRules, LifeState, WorldState,
 } from '../core/types.js';
 
 /**
- * urban-v1 真实目录:晋升(申请/暂缓/重申/离职)、项目预支与回款、
- * 独家签约与留任互斥、购买并使用工具。只读 offers/check 带 blocked 原因,
- * resolve 在副本上一次原子结算,不推进回合。不含任何引擎或运行时职责。
+ * urban-v1 真实目录(职业闭环):准备 → 申请评审 → 接受/暂缓 → 重申 →
+ * 带队 → 合伙(触发原生结局),离职走 laid-off 原生退场,项目预支/干活/回款。
+ * offers/check 只读且拒绝项带 blocked 原因;resolve 在副本上一次原子结算,
+ * 晋升/结局事实交给引擎原生裁决,目录不私自终局(除标记 laid-off/partner 外)。
  */
 
-export const URBAN_REVIEW_ADVANCE = 500;
 export const URBAN_TOOL_PRICE = 200;
+export const URBAN_REVIEW_PASS_SKILL = 60;
+export const URBAN_REVIEW_APPLY_SKILL = 50;
+export const URBAN_LEAD_SKILL = 55;
+export const URBAN_PARTNER_SKILL = 60;
+export const URBAN_PARTNER_NETWORK = 45;
+export const URBAN_PREP_HEALTH_COST = 6;
+export const URBAN_SOCIAL_HEALTH_COST = 4;
+export const URBAN_PROJECT_WORK_INCOME = 400;
+export const URBAN_PROJECT_WORK_HEALTH = 8;
+export const URBAN_RETURN_CAP = 500;
+export const URBAN_REVIEW_COOLDOWN = 2;
 
 type OfferId =
-  | 'apply-review' | 'reapply-review' | 'project-advance' | 'project-return'
-  | 'buy-tool' | 'use-tool' | 'sign-exclusive' | 'keep-job' | 'resign';
+  | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review'
+  | 'take-lead' | 'join-partner'
+  | 'project-return' | 'project-advance' | 'project-work'
+  | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
+  | 'sign-exclusive' | 'keep-job' | 'resign';
 
 function player(state: Readonly<WorldState>) {
   return state.characters[state.playerId];
 }
 
-function goalOf(life: LifeState, id: string): LifeGoal | undefined {
+function goalOf(life: LifeState, id: string) {
   return life.goals.find((goal) => goal.id === id);
+}
+
+function hasFlag(state: Readonly<WorldState>, flag: string): boolean {
+  return state.flags.includes(flag);
+}
+
+function setFlag(state: WorldState, flag: string): void {
+  if (!state.flags.includes(flag)) state.flags.push(flag);
 }
 
 function qualifiedForReview(state: Readonly<WorldState>): boolean {
   const life = state.life;
   if (!life) return false;
-  const prepared = state.flags.includes('proven-skill')
-    || life.commitments.includes('tool-ready');
-  return player(state).stats.comprehension >= 50 && prepared;
+  const prepared = hasFlag(state, 'proven-skill') || life.commitments.includes('tool-ready');
+  return player(state).stats.comprehension >= URBAN_REVIEW_APPLY_SKILL && prepared;
 }
 
-/** 资格失去时 pursuing 必须落回 expired;只在结算侧执行,offers/check 保持只读。 */
+function reviewDue(promotion: { since: number }, state: Readonly<WorldState>): boolean {
+  // 申请后的下一个可行动回合才可评审或暂缓。
+  return state.turn > promotion.since;
+}
+
 function sweepGoals(state: WorldState): void {
   const life = state.life;
   if (!life) return;
   const promotion = goalOf(life, 'promotion');
-  if (promotion?.status === 'pursuing' && !qualifiedForReview(state)) {
+  if (promotion?.status === 'pursuing' && promotion.reason !== 'review-pending'
+    && !qualifiedForReview(state)) {
     promotion.status = 'expired';
     promotion.reason = 'lost-qualification';
     delete promotion.due;
@@ -49,33 +76,62 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
   const life = state.life;
   if (!life) return 'no-life';
   const promotion = goalOf(life, 'promotion');
+  const me = player(state);
   switch (id) {
+    case 'prepare-skill':
+    case 'socialize':
+      return undefined;
     case 'apply-review': {
-      if (promotion?.status === 'expired' && promotion.reason === 'resigned') return 'resigned';
-      if (promotion && promotion.status !== 'available') return 'not-available';
-      if (!qualifiedForReview(state)) {
-        return player(state).stats.comprehension >= 50 ? 'need-proven-skill' : 'need-skill-50';
+      if (promotion?.status !== 'available') return 'not-available';
+      if (me.stats.comprehension < URBAN_REVIEW_APPLY_SKILL) return 'need-skill-50';
+      if (!hasFlag(state, 'proven-skill') && !life.commitments.includes('tool-ready')) {
+        return 'need-proven-skill';
       }
       return undefined;
     }
     case 'reapply-review': {
-      if (!promotion || (promotion.status !== 'cooldown' && promotion.status !== 'expired')) {
-        return 'not-available';
-      }
+      if (!promotion || promotion.status === 'available') return 'not-available';
+      if (promotion.status === 'pursuing') return 'not-available';
       if (promotion.status === 'cooldown' && promotion.due !== undefined && state.turn < promotion.due) {
         return 'cooldown-not-due';
       }
-      if (!qualifiedForReview(state)) return 'need-proven-skill';
+      if (me.stats.comprehension < URBAN_REVIEW_APPLY_SKILL) return 'need-skill-50';
+      if (!hasFlag(state, 'proven-skill') && !life.commitments.includes('tool-ready')) {
+        return 'need-proven-skill';
+      }
+      return undefined;
+    }
+    case 'accept-review':
+    case 'defer-review': {
+      if (promotion?.status !== 'pursuing') return 'not-available';
+      if (!reviewDue(promotion, state)) return 'review-not-due';
+      return undefined;
+    }
+    case 'take-lead': {
+      if (me.realmIndex < 1 || !hasFlag(state, 'promoted')) return 'not-promoted';
+      if (hasFlag(state, 'lead')) return 'already-led';
+      if (me.stats.comprehension < URBAN_LEAD_SKILL) return 'need-comp-55';
+      return undefined;
+    }
+    case 'join-partner': {
+      if (me.realmIndex < 2 || !hasFlag(state, 'lead')) return 'not-lead';
+      if (hasFlag(state, 'partner')) return 'already-partner';
+      if (me.stats.spirit < URBAN_PARTNER_NETWORK) return 'need-spirit-45';
+      if (me.stats.comprehension < URBAN_PARTNER_SKILL) return 'need-comp-60';
       return undefined;
     }
     case 'project-advance':
       return life.commitments.includes('project-sponsor') ? 'already-advanced' : undefined;
-    case 'project-return':
+    case 'project-work':
+      return life.commitments.includes('project-sponsor') ? undefined : 'no-sponsor';
+    case 'project-return': {
       if (life.debt <= 0) return 'no-debt';
-      return life.cash < Math.min(URBAN_REVIEW_ADVANCE, life.debt) ? 'insufficient-balance' : undefined;
+      return life.cash < Math.min(URBAN_RETURN_CAP, life.debt) ? 'insufficient-balance' : undefined;
+    }
     case 'buy-tool':
       return life.cash < URBAN_TOOL_PRICE ? 'insufficient-balance' : undefined;
     case 'use-tool':
+      if (life.commitments.includes('tool-ready')) return 'already-prepared';
       return (life.items.workstation ?? 0) < 1 ? 'no-tool' : undefined;
     case 'sign-exclusive':
       if (life.commitments.includes('stay-kept')) return 'mutex-stay';
@@ -84,38 +140,67 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
       if (life.commitments.includes('exclusive-signed')) return 'mutex-exclusive';
       return life.commitments.includes('stay-kept') ? 'already-kept' : undefined;
     case 'resign':
-      return promotion?.reason === 'resigned' ? 'resigned' : undefined;
+      return hasFlag(state, 'laid-off') ? 'resigned' : undefined;
     default:
       return 'unknown-offer';
   }
 }
 
 function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
+  const life = state.life;
+  const debt = life?.debt ?? 0;
   const base: Record<OfferId, Omit<LifeOffer, 'blocked'>> = {
     'apply-review': {
-      id, label: '申请晋升评审', needs: ['proven-skill 或备好工具', '专业能力 50'],
-      costs: ['投入一回合准备'], risks: ['评审未过会转入暂缓'],
-      goals: ['promotion'],
+      id, label: '申请晋升评审', needs: ['专业 50', '项目实绩或备好工具'],
+      costs: ['投入一回合准备'], risks: ['评审未过会转入暂缓'], goals: ['promotion'],
     },
     'reapply-review': {
-      id, label: '重申晋升评审', needs: ['补齐申请条件'],
+      id, label: '重申晋升评审', needs: ['暂缓期满', '申请条件仍然达标'],
       costs: ['投入一回合准备'], risks: ['再次未过回到暂缓'], goals: ['promotion'],
+    },
+    'accept-review': {
+      id, label: '接受评审', needs: ['已提交申请'],
+      costs: [`专业 ${URBAN_REVIEW_PASS_SKILL} 可一次通过`], risks: ['未过则暂缓两回合'], goals: ['promotion'],
+    },
+    'defer-review': {
+      id, label: '暂缓评审', needs: ['已提交申请'],
+      costs: [`${URBAN_REVIEW_COOLDOWN} 回合后再重申`], risks: ['晋升窗口后移'], goals: ['promotion'],
+    },
+    'take-lead': {
+      id, label: '接下带队', needs: ['已通过评审', `专业 ${URBAN_LEAD_SKILL}`],
+      costs: ['精力 4'], risks: ['带队占用精力'], goals: ['promotion'],
+    },
+    'join-partner': {
+      id, label: '签下合伙', needs: ['带过队', `人脉 ${URBAN_PARTNER_NETWORK}`, `专业 ${URBAN_PARTNER_SKILL}`],
+      costs: ['精力 6'], risks: ['从此绑定新团队'], goals: ['promotion'],
+    },
+    'project-return': {
+      id, label: '项目回款', needs: ['项目债务'],
+      costs: [`现金 ${Math.min(URBAN_RETURN_CAP, debt)}`], risks: [], goals: ['project'],
     },
     'project-advance': {
       id, label: '预支项目经费', needs: ['项目合作方'],
       costs: ['背负债务 800'], risks: ['回款前债务压身'], goals: ['project'],
     },
-    'project-return': {
-      id, label: '项目回款', needs: ['项目债务'],
-      costs: [`现金 ${URBAN_REVIEW_ADVANCE}`], risks: [], goals: ['project'],
+    'project-work': {
+      id, label: '接项目活', needs: ['已预支经费'],
+      costs: [`精力 ${URBAN_PROJECT_WORK_HEALTH}`], risks: ['透支精力'], goals: ['project'],
     },
-    'buy-tool': {
-      id, label: '购买专业工具', needs: [],
-      costs: [`现金 ${URBAN_TOOL_PRICE}`], risks: [], goals: [],
+    'prepare-skill': {
+      id, label: '埋头做项目', needs: [],
+      costs: [`精力 ${URBAN_PREP_HEALTH_COST}`], risks: ['长期熬夜伤身'], goals: ['promotion'],
+    },
+    'socialize': {
+      id, label: '经营人脉', needs: [],
+      costs: [`精力 ${URBAN_SOCIAL_HEALTH_COST}`], risks: [], goals: ['promotion'],
     },
     'use-tool': {
       id, label: '使用专业工具', needs: ['库存工具'],
       costs: ['消耗一件工具'], risks: [], goals: ['promotion'],
+    },
+    'buy-tool': {
+      id, label: '购买专业工具', needs: [],
+      costs: [`现金 ${URBAN_TOOL_PRICE}`], risks: [], goals: [],
     },
     'sign-exclusive': {
       id, label: '独家签约', needs: [],
@@ -127,14 +212,17 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     resign: {
       id, label: '主动离职', needs: [],
-      costs: ['放弃当前晋升与项目'], risks: ['职场路线就此转向'], goals: ['promotion', 'project'],
+      costs: ['放弃当前晋升与项目'], risks: ['就此离开公司'], goals: ['promotion', 'project'],
     },
   };
   return { ...base[id], blocked: blockedReason(state, id) };
 }
 
 const OFFER_ORDER: OfferId[] = [
-  'apply-review', 'reapply-review', 'project-return', 'project-advance',
+  'apply-review', 'reapply-review', 'accept-review', 'defer-review',
+  'take-lead', 'join-partner',
+  'prepare-skill', 'socialize',
+  'project-return', 'project-advance', 'project-work',
   'use-tool', 'buy-tool', 'sign-exclusive', 'keep-job', 'resign',
 ];
 
@@ -144,7 +232,7 @@ function offerIdFrom(cmd: LifeCommand): OfferId | null {
   return (OFFER_ORDER as string[]).includes(id) ? id as OfferId : null;
 }
 
-/** 机会优先:合格/到期的晋升重申与申请最先,其次回款与项目,再资源与路线。 */
+/** 机会优先:评审链最先,其次准备与人脉,再项目与资源,最后路线选择。 */
 export const urbanLifePriority: NonNullable<GameSessionDeps['lifePriority']> = (state, offers) => {
   void state;
   const rank = new Map<string, number>(OFFER_ORDER.map((id, index) => [id, index] as [string, number]));
@@ -153,7 +241,7 @@ export const urbanLifePriority: NonNullable<GameSessionDeps['lifePriority']> = (
 };
 
 export const urbanLifeRules: LifeRules = {
-  decodeLife: () => null,
+  decodeLife,
 
   offers(state) {
     if (!state.life) return [];
@@ -177,88 +265,181 @@ export const urbanLifeRules: LifeRules = {
     if (!life) return { ok: false, reason: '本局未启用人生规则。' };
     sweepGoals(next);
     const turn = next.turn;
-    const settled = (tx: Parameters<typeof applyLifeTransaction>[2]) => {
-      const result = applyLifeTransaction(life, turn, tx);
-      return result ? { ok: true as const, life: result } : { ok: false as const, reason: '资源结算被拒绝' };
-    };
-    let tx;
+    const me = next.characters[next.playerId];
+    // 里程碑 ID 带回合后缀,重复重申/重复干活不会撞 history 防重。
+    const milestone = `${id}-t${turn}`;
+    let tx: ReturnType<typeof applyLifeTransaction> | null = null;
     switch (id) {
+      case 'prepare-skill':
+        me.stats.health -= URBAN_PREP_HEALTH_COST;
+        me.stats.comprehension += 4;
+        setFlag(next, 'proven-skill');
+        break;
+      case 'socialize':
+        me.stats.health -= URBAN_SOCIAL_HEALTH_COST;
+        me.stats.spirit += 4;
+        break;
       case 'apply-review':
       case 'reapply-review':
-        tx = settled({
-          goals: [{ id: 'promotion', status: 'pursuing', since: turn, due: turn + 2 }],
-          history: [{ eventId: 'life-entry', choiceId: id }],
+        tx = applyLifeTransaction(life, turn, {
+          goals: [{
+            id: 'promotion', status: 'pursuing', since: turn,
+            due: turn + 1, reason: 'review-pending',
+          }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
+        break;
+      case 'defer-review':
+        tx = applyLifeTransaction(life, turn, {
+          goals: [{
+            id: 'promotion', status: 'cooldown', since: turn,
+            due: turn + URBAN_REVIEW_COOLDOWN,
+          }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
+        break;
+      case 'accept-review': {
+        const passed = me.stats.comprehension >= URBAN_REVIEW_PASS_SKILL;
+        me.stats.health -= 4;
+        if (passed) {
+          me.realmIndex = Math.max(me.realmIndex, 1);
+          setFlag(next, 'promoted');
+          tx = applyLifeTransaction(life, turn, {
+            goals: [{ id: 'promotion', status: 'achieved', since: turn }],
+            history: [{ eventId: 'life-entry', choiceId: milestone }],
+          });
+        } else {
+          tx = applyLifeTransaction(life, turn, {
+            goals: [{
+              id: 'promotion', status: 'cooldown', since: turn,
+              due: turn + URBAN_REVIEW_COOLDOWN,
+            }],
+            history: [{ eventId: 'life-entry', choiceId: milestone }],
+          });
+        }
+        break;
+      }
+      case 'take-lead':
+        me.stats.health -= 4;
+        me.realmIndex = Math.max(me.realmIndex, 2);
+        setFlag(next, 'lead');
+        tx = applyLifeTransaction(life, turn, {
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
+        break;
+      case 'join-partner':
+        me.stats.health -= 6;
+        me.realmIndex = Math.max(me.realmIndex, 3);
+        setFlag(next, 'partner');
+        tx = applyLifeTransaction(life, turn, {
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'project-advance':
-        tx = settled({
+        tx = applyLifeTransaction(life, turn, {
           cash: 800, debt: 800,
           commitments: { add: ['project-sponsor'] },
-          history: [{ eventId: 'life-entry', choiceId: id }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
+        break;
+      case 'project-work':
+        me.stats.health -= URBAN_PROJECT_WORK_HEALTH;
+        tx = applyLifeTransaction(life, turn, {
+          cash: URBAN_PROJECT_WORK_INCOME,
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'project-return': {
-        const amount = Math.min(URBAN_REVIEW_ADVANCE, life.debt);
-        tx = settled({ cash: -amount, debt: -amount });
+        const amount = Math.min(URBAN_RETURN_CAP, life.debt);
+        const cleared = life.debt - amount <= 0;
+        tx = applyLifeTransaction(life, turn, {
+          cash: -amount, debt: -amount,
+          ...(cleared ? { commitments: { remove: ['project-sponsor'] } } : {}),
+          ...(cleared ? { goals: [{ id: 'project', status: 'achieved', since: turn }] } : {}),
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
+        });
         break;
       }
       case 'buy-tool':
-        tx = settled({ cash: -URBAN_TOOL_PRICE, items: { workstation: 1 } });
+        tx = applyLifeTransaction(life, turn, {
+          cash: -URBAN_TOOL_PRICE, items: { workstation: 1 },
+        });
         break;
       case 'use-tool':
-        tx = settled({
+        tx = applyLifeTransaction(life, turn, {
           items: { workstation: -1 },
           commitments: { add: ['tool-ready'] },
-          history: [{ eventId: 'life-entry', choiceId: id }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'sign-exclusive':
-        tx = settled({
+        tx = applyLifeTransaction(life, turn, {
           cash: 1500,
           commitments: { add: ['exclusive-signed'] },
-          history: [{ eventId: 'life-entry', choiceId: id }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'keep-job':
-        tx = settled({
+        tx = applyLifeTransaction(life, turn, {
           commitments: { add: ['stay-kept'] },
-          history: [{ eventId: 'life-entry', choiceId: id }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
       case 'resign':
-        tx = settled({
+        setFlag(next, 'laid-off');
+        tx = applyLifeTransaction(life, turn, {
           goals: [
             { id: 'promotion', status: 'expired', reason: 'resigned' },
             { id: 'project', status: 'expired', reason: 'resigned' },
           ],
-          history: [{ eventId: 'life-entry', choiceId: id }],
+          history: [{ eventId: 'life-entry', choiceId: milestone }],
         });
         break;
     }
-    if (!tx.ok) return { ok: false, reason: tx.reason };
-    next.life = tx.life;
+    if (id !== 'prepare-skill' && id !== 'socialize') {
+      if (!tx) return { ok: false, reason: '资源结算被拒绝' };
+      next.life = tx;
+    }
     return { ok: true, state: next };
   },
 
   summary(state) {
     const life = state.life;
     if (!life) return [];
-    const realm = state.worldSnapshot?.module?.realms[player(state).realmIndex]
-      ?? player(state).realmIndex.toString();
+    const me = player(state);
+    const rank = state.worldSnapshot?.module?.realms[me.realmIndex] ?? `阶段 ${me.realmIndex}`;
+    const goalLabel: Record<string, string> = {
+      available: '可申请', pursuing: '推进中', cooldown: '暂缓', expired: '已结束',
+      locked: '已锁定', achieved: '已达成',
+    };
     const lines = [
-      `职级:${realm}`,
-      ...life.goals.map((goal) => `goal:${goal.id}:${goal.status}${goal.reason ? `(${goal.reason})` : ''}`),
-      `cash:${life.cash}`,
-      `debt:${life.debt}`,
-      `work:${life.work}`,
+      `职级:${rank}`,
+      ...life.goals.map((goal) => `目标:${goal.id === 'promotion' ? '晋升' : '项目'}:${goalLabel[goal.status] ?? goal.status}`),
+      `现金:${life.cash}`,
+      `债务:${life.debt}`,
+      `精力:${me.stats.health}`,
+      `工作态:${life.work === 'normal' ? '正常' : life.work}`,
     ];
-    if (Object.keys(life.items).length > 0) {
-      lines.push(`items:${Object.entries(life.items).map(([id, count]) => `${id}x${count}`).join(',')}`);
-    }
-    if (life.commitments.length > 0) lines.push(`commitments:${life.commitments.join(',')}`);
+    const ACTION_LABEL: Record<string, string> = {
+      'apply-review': '申请评审', 'reapply-review': '重申评审', 'accept-review': '接受评审',
+      'defer-review': '暂缓评审', 'take-lead': '接下带队', 'join-partner': '签下合伙',
+      'project-return': '项目回款', 'project-advance': '预支经费', 'project-work': '接项目活',
+      'prepare-skill': '埋头做项目', 'socialize': '经营人脉', 'use-tool': '使用工具',
+      'buy-tool': '购买工具', 'sign-exclusive': '独家签约', 'keep-job': '选择留任', resign: '主动离职',
+    };
     if (life.history.length > 0) {
-      lines.push(`milestones:${life.history.length}:${life.history.map((entry) => entry.choiceId).join('>')}`);
+      lines.push(`里程碑:${life.history.map((entry) => ACTION_LABEL[entry.choiceId.replace(/-t\d+$/, '')] ?? '经历').join('、')}`);
     }
+    if (Object.keys(life.items).length > 0) {
+      lines.push(`物品:${Object.entries(life.items).map(([id, count]) => `${id}×${count}`).join('、')}`);
+    }
+    if (life.commitments.length > 0) lines.push(`承诺:${life.commitments.join('、')}`);
+    const relations = Object.values(state.characters)
+      .filter((character) => character.id !== state.playerId && character.affinity !== undefined);
+    if (relations.length > 0) {
+      lines.push(`关系:${relations.map((character) => `${character.name}(${character.affinity})`).join('、')}`);
+    }
+    if (life.debt > 0) lines.push(`影响:债务 ${life.debt} 未清,回款前影响项目目标`);
     return lines;
   },
 };
