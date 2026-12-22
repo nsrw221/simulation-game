@@ -3,7 +3,7 @@
 
 - 独审退回 cdeda99(风险高),本轮按退回意见只返修三文档,不开 M2.2。CONTRACT 的 M2.1 节重写为唯一权威冻结:六类新对象(机会/竞争/路线结果/评价/因果/NPC)字段、类型、默认、上限、公开性、解码拒绝、引用完整性全部写清;版本唯一确定——旧 (1,urban-v1) 原样读写不自动升级、新局显式 (2,urban-v2)、混配/未来只读;三 NPC 目标/两归宿/无人推进/读档防重/可见投影;评价→rewardTier→endingRank 桥接与 meta-first/runId 防重;机会出现≤3 可行动回合、拒绝/错失/过期分开;三阶段测试映射 12/6/4。文件归属:life-opportunity.ts、urban-npc.ts 归荔枝;核心存读与桥接荔枝实现、Codex 必审;api-driver/UI 归薄荷。
 - 实际模型与额度:荔枝 Kimi Code 默认 K2.8(未独立核实,无读数工具,余额/重置未知,零付费,无限流回执);Codex 自报 gpt-6.3-astra(五小时窗余量见其一审回执,UTC 19:34 重置,已停止写入);薄荷自报 deepseek-flash,未独立核实。
-- 恢复点:基线 8adaea6;cdeda99 已退回不作基线;本轮目标 SHA 以推送后回读为准。下一任务:M2.2(等 Codex 核验本冻结后开工)。
+- 提交链:8adaea6→cdeda99(退回)→ea59da0→9d49d1a→0dc94db(撤回范围外 ACCEPTANCE 改动)→本轮一致性修正,独审待复核。恢复点 8adaea6。下一任务:M2.2(等 Codex 核验后开工)。
 
 ## 2026-12-23 r36 M2.1 现状审计(Kimi,docs only)
 

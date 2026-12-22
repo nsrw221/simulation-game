@@ -134,8 +134,10 @@ type LifeOpportunity = {
   status: 'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved',
   since: number,           // 出现回合,≤1000000
   windowTurns: number,     // 1–3,可行动回合窗口;出现非期限,只保 offered 不保底完成
-  seenTurn: number,        // 最近展示回合;同机会再展示间隔≥2,拒绝后不反复推送
-  causeIds: string[],      // ≤16,引用 LifeCauseRecord.id,解码校验存在性
+  windowLeft: number,      // 剩余可行动回合,持久化;强制休整回合不计入,读档不漂移
+  qualifiedWait: number,   // 条件已满足但窗口未开放的等待回合数(持久化)
+  seenTurn: number,        // 最近展示回合;拒绝终止不再推送;再展示间隔≥2
+  causeIds: string[],      // ≤8,引用 LifeCauseRecord.id,解码校验存在且 turn 不晚于本对象
 }
 // 竞争:一次机会的参与与裁决。上限 16。public(含公开原因)。
 type LifeCompetition = {
@@ -157,18 +159,23 @@ type LifeOutcome = {
 type LifeEvaluation = {
   routeId: 'career'|'stable'|'independent',
   initiated: boolean, completion: number,   // 0–100
-  factIds: string[], causeIds: string[],
-  rank: 'S'|'A'|'B'|'C'|'D', rewardTier: string,
+  factIds: string[],                        // ≤32,只能引用已持久化 cause/outcome/fact ID
+  causeIds: string[],                       // ≤16,同因果引用完整性
+  rank: 'S'|'A'|'B'|'C'|'D',                 // 沿用现有 Rank 枚举
+  rewardTier: 'S'|'A'|'B'|'C'|'D',          // 限定同枚举;多路线一次发奖,见桥接规则
 }
-// 因果记录:实际变更载荷+结果载荷,引用完整。上限 128,按 turn 升序。
+// 因果记录:实际变更载荷+结果载荷,引用完整、防同回合环。上限 128,按 turn 升序。
 type LifeCauseRecord = {
-  id: string,              // cause-<turn>-<seq>,ID 语法
+  id: string,              // cause-<turn>-<seq>,ID 语法,≤60
   turn: number,
+  eventId?: string,        // 关联事件 ID,≤60,可缺
+  choiceId?: string,       // 关联选择 ID,≤60,可缺
   actorId?: string,        // player 或 NPC id
   kind: 'choice'|'state'|'npc'|'opportunity'|'outcome',
   change: { path: string, before: number|string|boolean, after: number|string|boolean }[],
-  result?: string,         // 结果载荷:状态/评价/结局引用
-  causeIds: string[],      // 父因,解码校验存在且 turn 不晚于本记录
+  // change 上限 16 项;path ≤120 字符
+  result?: string,         // 结果载荷:状态/评价/结局引用,≤120
+  causeIds: string[],      // ≤8,父因必须已存在、turn 不晚于本记录、不得自引用
   visibility: 'public'|'rumor'|'hidden',
 }
 // NPC 最小自主计划。上限 3(固定三名)。公开投影见下。
@@ -193,17 +200,24 @@ type LifeNpcPlan = {
 
 ### 主动行动与世界机会分流
 
-可重复行动(学习/休息/经营关系/偿债)常驻 LifeOffer;评审/带队/合伙/独立创业须经 LifeOpportunity(offered)进入待选,`withLifeOffers` 不得再无条件追加职业命令。机会保底:条件满足后最迟 3 个可行动回合 offered;拒绝(missed)/暂缓(deferred)/过期(expired)分开;竞争失败输出公开原因,进入补救、下一窗口或路线转向。独家/留任保持承诺互斥,不冒充时间窗互斥。
+可重复行动(学习/休息/经营关系/偿债)常驻 LifeOffer;评审/带队/合伙/独立创业须经 LifeOpportunity(offered)进入待选,`withLifeOffers` 不得再无条件追加职业命令。机会保底:条件满足后最迟 3 个可行动回合 offered(出现窗口≠完成期限);主动暂缓记 deferred,窗口内未接受记 missed(非主动),条件消失或超窗记 expired,拒绝终止后不再推送;强制休整回合不计入可行动回合;windowLeft 与 qualifiedWait 持久化,读档不漂移。竞争失败输出公开原因,进入补救、下一窗口或路线转向;路线结果写 LifeOutcome。独家/留任保持承诺互斥,不冒充时间窗互斥。
 
 ### 评价与奖励桥接(冻结接口)
 
 ```ts
 // core/life-opportunity.ts(荔枝)
 createOpportunity(state, spec): LifeOpportunity | null
+  // 容量满(16)时返回 null 并写 cause,不卡局、不产生悬空引用
 resolveCompetition(state, opp, actors): { competition, causes }
-evaluateLifeRoutes(life): LifeEvaluation[]          // 三条路线各一条,同级上限
+evaluateLifeRoutes(state: WorldState): LifeEvaluation[]
+  // 入参为完整 WorldState:须读取关系(NPC 好感)、精力、资源与代价,不能只读 life
+// scenarios/urban-npc.ts(荔枝)
+advanceNpcPlans(state: WorldState): LifeCauseRecord[]   // 到期按 rngState 确定性推进
+projectNpcVisibility(state: WorldState, plans: LifeNpcPlan[]): { npcId, text, visibility }[]
+  // 只投影 public/rumor;hidden 记录的 id 与原因 ID 不得进入返回值
 // 奖励桥接:rewardTier → endingRank(供 app ensurePreparedReward 与既有奖励队列)
 bridgeRewardTier(evals: LifeEvaluation[], rank: WorldState['endingRank']): WorldState['endingRank']
+  // 多路线一次发奖:按最高 completion 路线取 rewardTier,结局时发一次,幂等
 ```
 
 评价读取路线承诺、完成度、关系、资源、健康与未偿代价;三路线同评级上限、非无条件同酬;meta-first 与 runId 防重不变;旧世界评分与继承不动。
@@ -212,11 +226,11 @@ bridgeRewardTier(evals: LifeEvaluation[], rank: WorldState['endingRank']): World
 
 荔枝(实现):core/life-opportunity.ts、scenarios/urban-npc.ts、urban-life-v1.ts 及 phase1 测试;核心存读(save.ts/engine.ts/life-contract.ts)修改荔枝实现;评价奖励桥接荔枝实现。Codex:独立架构审查与回归验证,核心存读与桥接必审。薄荷:api-driver 及 UI/双宽度。types.ts、CONTRACT、AUDIT、NEXT 由荔枝统稿。
 
-### 三阶段测试映射(12/6/4)
+### M2.x 测试映射(12/6/4 为事件口径:12 组事件中 ≥6 组含延迟后果、≥4 组含机会互斥)
 
-- M2.2(12 项):机会生命周期(offered/deferred/missed/expired 四分)、出现≤3 可行动回合与拒绝不反复推送、行动/机会待选分流、三路线原生新局各一链、混配/contract=3 只读、v1 原样读写、存读/RNG/主备、评价→rewardTier 桥接、旧档隔离。
-- M2.3(6 项):竞争裁决与失败补救、三名 NPC 无人推进与读档防重、因果记录引用完整与可见性投影、竞对上位改变机会。
-- M2.4(4 项):九策略 100 回合观察口径、理想区间冻结、十二组事件回归、双口径与 M0 对照一致。
+- M2.2:机会生命周期四分(offered/deferred/missed/expired)、出现≤3 可行动回合、拒绝终止不再推送、休整不计可行动、读档窗口不漂移、行动/机会分流、三路线原生新局各一链、混配/contract=3 只读、v1 原样读写、存读/RNG/主备、evaluateLifeRoutes 入参含关系与精力、rewardTier 桥接与一次发奖幂等、旧档隔离。
+- M2.3:竞争裁决与失败补救、三名 NPC 无人推进与读档防重、因果引用完整与防环、可见投影不含隐藏原因、竞对上位改变机会、容量满不卡局。
+- M2.4:九策略 100 回合观察口径(事业完成率≥80%)、理想区间冻结、十二组事件回归(≥6 延迟、≥4 互斥)、双口径与 M0 对照一致。
 
 ## 文件边界与验收
 
