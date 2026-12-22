@@ -4,7 +4,7 @@ import {
   failureRecoveryWeeks,
 } from './growth-rules.js';
 import { VersionedStorage, type StorageReadResult, type StorageWriteResult } from './storage.js';
-import { decodeLife } from './life-contract.js';
+import { LIFE_CATALOG_URBAN_V1, LIFE_CONTRACT_VERSION, decodeLife } from './life-contract.js';
 import { decodeWorldSnapshot } from './world-module.js';
 import type {
   ActionCheck, ActionRecord, Character, Choice, GameMode, LogEntry, SocialImpact, SocietyMetrics,
@@ -277,6 +277,35 @@ export function decodeWorldState(raw: unknown): WorldState | null {
   return decodeState(raw, false);
 }
 
+/**
+ * v6 待选与开局快照一致性:原始载荷必须与解码结果等值(防清洗漂移),
+ * 待选事件 ID 非空,选项 ID 唯一非空,选项 eventId 存在时必须与待选事件一致。
+ */
+function phase1PayloadConsistent(
+  raw: Record<string, unknown>,
+  pending: TurnPresentation | undefined,
+  worldSnapshot: WorldSnapshot | undefined,
+): boolean {
+  if (!sameJsonValue(raw.worldSnapshot ?? null, worldSnapshot ?? null)) return false;
+  if (raw.pending === undefined) return pending === undefined;
+  if (!pending || !isRecord(raw.pending)) return false;
+  const rawPending = raw.pending;
+  if (typeof rawPending.eventId !== 'string' || rawPending.eventId.length === 0) return false;
+  if (rawPending.eventId !== pending.eventId) return false;
+  if (!Array.isArray(rawPending.choices) || rawPending.choices.length !== pending.choices.length) return false;
+  const seenChoiceIds = new Set<string>();
+  for (let index = 0; index < rawPending.choices.length; index += 1) {
+    const rawChoice = rawPending.choices[index];
+    if (!isRecord(rawChoice)) return false;
+    if (typeof rawChoice.id !== 'string' || rawChoice.id.length === 0 || seenChoiceIds.has(rawChoice.id)) {
+      return false;
+    }
+    seenChoiceIds.add(rawChoice.id);
+    if (rawChoice.eventId !== undefined && rawChoice.eventId !== pending.eventId) return false;
+  }
+  return sameJsonValue(rawPending, pending);
+}
+
 function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldState | null {
   if (!isRecord(raw)) return null;
   const phase1Version = raw.version === 6;
@@ -330,6 +359,7 @@ function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldStat
   if (raw.life !== undefined && !life) return null;
   if (phase1Version && !life) return null;
   if (!phase1Version && raw.life !== undefined) return null;
+  if (phase1Version && !phase1PayloadConsistent(raw, pending, worldSnapshot)) return null;
   const log = Array.isArray(raw.log) ? raw.log.map(decodeLog).filter((l): l is LogEntry => l !== null).slice(-2000) : [];
   const timeline = Array.isArray(raw.timeline)
     ? raw.timeline.map(decodeTimeline).filter((t): t is TimelineEntry => t !== null).slice(-2000)
@@ -364,8 +394,18 @@ function decodeState(raw: unknown, allowInternalEventSchema: boolean): WorldStat
   };
 }
 
+/**
+ * 识别“版本较新/不受支持但不应覆盖”的载荷:
+ * 未知结构版本(3/5/未来)、v6 携带未知非空目录或未来数字契约。
+ * 这类存档读为 unsupported、写被拒绝,主档与备份都保持原样。
+ */
 function unsupportedWorldPayload(raw: unknown): boolean {
-  return unsupportedWorldVersion(raw) !== undefined;
+  if (unsupportedWorldVersion(raw) !== undefined) return true;
+  if (!isRecord(raw) || raw.version !== 6 || !isRecord(raw.life)) return false;
+  const catalog = raw.life.catalog;
+  if (typeof catalog === 'string' && catalog.length > 0 && catalog !== LIFE_CATALOG_URBAN_V1) return true;
+  const contract = raw.life.contract;
+  return typeof contract === 'number' && Number.isInteger(contract) && contract !== LIFE_CONTRACT_VERSION;
 }
 
 /** 仅用于提交给存储前的无损校验：对象键顺序无关，显式 undefined 视作缺省。 */
@@ -420,16 +460,6 @@ function gameStore(storage: KeyValueStorage, key: string): VersionedStorage<Worl
 export function saveGame(storage: KeyValueStorage, key: string, state: WorldState): StorageWriteResult {
   const validated = storageDecoder(storage)(state);
   if (!validated) return { ok: false, error: '状态校验失败，已阻止覆盖现有存档。' };
-  if (state.version === 6 && state.pending) {
-    if (!state.pending.eventId) {
-      return { ok: false, error: 'Phase 1 待选缺少稳定事件 ID，已阻止覆盖现有存档。' };
-    }
-    const choiceIds = state.pending.choices.map((choice) => choice.id);
-    if (choiceIds.some((id) => typeof id !== 'string' || id.length === 0)
-      || new Set(choiceIds).size !== choiceIds.length) {
-      return { ok: false, error: 'Phase 1 待选选项 ID 缺失或重复，已阻止覆盖现有存档。' };
-    }
-  }
   if (!preservesSubmittedEventPayload(state, validated)) {
     return { ok: false, error: '状态校验失败：待选或历史记录无法无损保存，已阻止覆盖现有存档。' };
   }

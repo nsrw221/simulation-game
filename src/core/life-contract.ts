@@ -26,8 +26,9 @@ const GOAL_STATUSES: readonly LifeGoalStatus[] = [
 const WORK_STATES: readonly LifeState['work'][] = ['normal', 'overwork', 'resting', 'suspended'];
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
-// 目录登记的短 ASCII 标识:小写字母起首,后接小写字母、数字或连字符。
+// 目录登记的短 ASCII 标识:小写起首,后接小写字母、数字或连字符,总长 1–60。
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
+const RAW_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,7 +40,7 @@ function hasOnlyKeys(raw: Record<string, unknown>, allowed: ReadonlySet<string>)
 
 function idText(value: unknown, max = MAX_ID_LENGTH): string | null {
   if (typeof value !== 'string' || value.length === 0 || value.length > max) return null;
-  if (DANGEROUS_KEYS.has(value) || !ID_PATTERN.test(value)) return null;
+  if (DANGEROUS_KEYS.has(value) || RAW_CONTROL_CHARS.test(value) || !ID_PATTERN.test(value)) return null;
   return value;
 }
 
@@ -82,7 +83,7 @@ function decodeGoal(raw: unknown, turn: number): LifeGoal | null {
   }
   let reason: string | undefined;
   if (raw.reason !== undefined) {
-    const decodedReason = idText(raw.reason, 120);
+    const decodedReason = idText(raw.reason);
     if (decodedReason === null) return null;
     reason = decodedReason;
   }
@@ -100,6 +101,7 @@ function decodeGoal(raw: unknown, turn: number): LifeGoal | null {
  * 旧档无 life 字段时不调用本函数。
  */
 export function decodeLife(raw: unknown, turn: number): LifeState | null {
+  if (!Number.isInteger(turn) || turn < 0 || turn > MAX_TURN) return null;
   if (!isRecord(raw) || !hasOnlyKeys(raw, LIFE_KEYS)) return null;
   if (raw.contract !== LIFE_CONTRACT_VERSION) return null;
   if (raw.catalog !== LIFE_CATALOG_URBAN_V1) return null;
@@ -107,6 +109,8 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
   if (!Array.isArray(raw.goals) || raw.goals.length > MAX_GOALS) return null;
   const goals = raw.goals.map((goal) => decodeGoal(goal, turn));
   if (goals.some((goal) => goal === null)) return null;
+  const goalIds = (goals as LifeGoal[]).map((goal) => goal.id);
+  if (new Set(goalIds).size !== goalIds.length) return null;
   const cash = integer(raw.cash, 0, MAX_MONEY);
   const debt = integer(raw.debt, 0, MAX_MONEY);
   if (cash === null || debt === null) return null;
@@ -121,7 +125,7 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
   if (!Array.isArray(raw.commitments) || raw.commitments.length > MAX_COMMITMENTS) return null;
   const commitments: string[] = [];
   for (const value of raw.commitments) {
-    const id = idText(value, 120);
+    const id = idText(value);
     if (id === null || commitments.includes(id)) return null;
     commitments.push(id);
   }
@@ -140,6 +144,7 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     const eventId = idText(entry.eventId);
     const choiceId = idText(entry.choiceId);
     if (entryTurn === null || eventId === null || choiceId === null) return null;
+    if (entryTurn > turn) return null;
     if (entryTurn < previousTurn) return null;
     previousTurn = entryTurn;
     const key = `${eventId}${choiceId}`;

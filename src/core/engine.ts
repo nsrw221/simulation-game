@@ -38,7 +38,7 @@ export interface CreateGameOptions {
   storyEvents?: boolean;
   /**
    * 仅新开内置都市局且场景提供 createLifeState 钩子时显式启用 Phase 1 人生规则；
-   * 创建 v6 内部存档（含 life 与 card 模块快照），不写入世界卡或存档协议。
+   * 以 v6 内部存档承载 life 与 card 模块开局快照,不写入世界卡或外部协议。
    * 禁止与 urbanProjectLive 混开。
    */
   phase1Rules?: boolean;

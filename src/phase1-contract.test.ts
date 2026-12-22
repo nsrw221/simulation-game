@@ -374,3 +374,130 @@ test('[M1] 非法 life 拒绝写入并保留原档', () => {
   assert.equal(loaded.status, 'ok');
   assert.deepEqual(loaded.value, state, '拒绝写入必须保留原档');
 });
+
+test('[M1返修] 未来目录与契约的 v6 主档只读保护:读 unsupported、写拒绝、主备不变', () => {
+  for (const tamper of [
+    (life: LifeState) => { life.catalog = 'urban-v2' as LifeState['catalog']; },
+    (life: LifeState) => { life.contract = 2 as LifeState['contract']; },
+  ]) {
+    const storage = memoryStorage();
+    const first = newPhase1Game(21);
+    const second = newPhase1Game(22);
+    assert.equal(saveGame(storage, 'k', first).ok, true);
+    assert.equal(saveGame(storage, 'k', second).ok, true, '第二次写入应产生正常备份');
+
+    const tampered = clone(second);
+    tamper(tampered.life);
+    storage.setItem('k', JSON.stringify({
+      format: 'simulation-game/envelope',
+      envelopeVersion: 1,
+      savedAt: new Date().toISOString(),
+      payload: tampered,
+    }));
+    const primaryBefore = storage.getItem('k');
+    const backupBefore = storage.getItem('k:backup');
+
+    const loaded = loadGameResult(storage, 'k');
+    assert.equal(loaded.status, 'unsupported', '未知目录/未来契约必须读为 unsupported');
+    assert.equal(loaded.value, null);
+
+    const third = newPhase1Game(23);
+    const saved = saveGame(storage, 'k', third);
+    assert.equal(saved.ok, false, '未知目录/未来契约必须拒绝写入');
+    assert.equal(storage.getItem('k'), primaryBefore, '主档必须保持不变');
+    assert.equal(storage.getItem('k:backup'), backupBefore, '备份必须保持不变');
+  }
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function withPending(raw: Record<string, unknown>): any {
+  const base = clone(newPhase1Game());
+  base.pending = {
+    eventId: 'urban-overtime',
+    title: '加班夜',
+    narration: '楼道里的灯还亮着。',
+    choices: [
+      { id: 'stay', label: '再盯一会儿', outcomeText: '问题解决了。', effect: {} },
+      { id: 'leave', label: '准点下班', outcomeText: '你按时离开。', effect: {} },
+    ],
+    source: 'local',
+  };
+  return base;
+}
+
+test('[M1返修] v6 读取侧拒绝非法待选:空事件ID/重复选项ID/选项事件不匹配/清洗漂移', () => {
+  const validPending = withPending({});
+  assert.notEqual(decodeWorldState(validPending), null, '合法待选必须可读');
+
+  const emptyEventId = withPending({});
+  emptyEventId.pending.eventId = '';
+  assert.equal(decodeWorldState(emptyEventId), null);
+
+  const duplicateIds = withPending({});
+  duplicateIds.pending.choices[1].id = duplicateIds.pending.choices[0].id;
+  assert.equal(decodeWorldState(duplicateIds), null);
+
+  const blankId = withPending({});
+  delete blankId.pending.choices[0].id;
+  assert.equal(decodeWorldState(blankId), null);
+
+  const mismatchEvent = withPending({});
+  mismatchEvent.pending.choices[0].eventId = 'fantasy-patrol';
+  assert.equal(decodeWorldState(mismatchEvent), null);
+
+  const drifted = withPending({});
+  drifted.pending.choices[0].hacked = true;
+  assert.equal(decodeWorldState(drifted), null, '清洗前后变化的待选必须拒绝');
+});
+
+test('[M1返修] v6 读取侧快照必须无损,漂移拒绝', () => {
+  const base = clone(newPhase1Game());
+  assert.notEqual(decodeWorldState(base), null);
+  const drifted = clone(base);
+  drifted.worldSnapshot.hacked = true;
+  assert.equal(decodeWorldState(drifted), null, '快照清洗漂移必须拒绝');
+});
+
+test('[M1返修] decodeLife 拒绝重复目标 ID、未来 history 回合与非法当前回合', () => {
+  const duplicateGoalId = sampleLife();
+  duplicateGoalId.goals = [
+    { id: 'promotion', status: 'available', since: 0 },
+    { id: 'promotion', status: 'achieved', since: 1 },
+  ];
+  assert.equal(decodeLife(clone(duplicateGoalId), 5), null);
+
+  const futureHistory = sampleLife();
+  futureHistory.history = [{ turn: 6, eventId: 'urban-review', choiceId: 'apply' }];
+  assert.equal(decodeLife(clone(futureHistory), 5), null, 'history 不得晚于当前回合');
+  futureHistory.history = [{ turn: 5, eventId: 'urban-review', choiceId: 'apply' }];
+  assert.deepEqual(decodeLife(clone(futureHistory), 5)?.history, futureHistory.history, '当回合记录允许');
+
+  const valid = sampleLife();
+  assert.equal(decodeLife(clone(valid), -1), null);
+  assert.equal(decodeLife(clone(valid), 1000001), null);
+  assert.equal(decodeLife(clone(valid), 1.5), null);
+});
+
+test('[M1返修] decodeLife 拒绝数组冒充 work 状态、超长 reason/commitments 与控制字符', () => {
+  const arrayWork = clone(sampleLife()) as { work: unknown };
+  arrayWork.work = ['normal'];
+  assert.equal(decodeLife(clone(arrayWork), 0), null);
+
+  const arrayEnumGoal = sampleLife();
+  arrayEnumGoal.goals = [{ id: 'promotion', status: ['available'] as unknown as LifeState['goals'][number]['status'], since: 0 }];
+  assert.equal(decodeLife(clone(arrayEnumGoal), 0), null);
+
+  const longReason = sampleLife();
+  longReason.goals = [{ id: 'promotion', status: 'locked', since: 0, reason: 'x'.repeat(61) }];
+  assert.equal(decodeLife(clone(longReason), 5), null);
+  longReason.goals = [{ id: 'promotion', status: 'locked', since: 0, reason: 'x'.repeat(60) }];
+  assert.notEqual(decodeLife(clone(longReason), 5), null, '60 字 reason 允许');
+
+  const longCommitment = sampleLife();
+  longCommitment.commitments = ['c'.repeat(61)];
+  assert.equal(decodeLife(clone(longCommitment), 0), null);
+
+  const controlChar = sampleLife();
+  controlChar.goals = [{ id: 'promo\ttion', status: 'available', since: 0 }];
+  assert.equal(decodeLife(clone(controlChar), 0), null);
+});
