@@ -283,6 +283,15 @@ export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOppo
           || (current?.status === 'cooldown' && current.due !== undefined && s.turn >= current.due)
           || current?.status === 'pursuing';
       },
+      onMissed: (s) => {
+        // 已申请的评审被错失,本次申请失效,目标回到可重新申请。
+        const current = goalOf(s.life!, 'promotion');
+        if (current?.status === 'pursuing') {
+          current.status = 'available';
+          delete current.due;
+          delete current.reason;
+        }
+      },
     },
     {
       id: 'opp-lead', goalId: 'promotion', stage: 'lead', windowTurns: 2, repeatable: true,

@@ -392,5 +392,5 @@ test('[M2.2-B] 错失已提交评审后不可直接接受,须重新申请;强制
     outcome: 'o', effect: {},
   }, unit.rngState, getBuiltinScenario('urban-life')!);
   assert.deepEqual(rested.life!.opportunities, before, '休整回合机会窗口倒计时不推进');
-  assert.equal(rested.life!.work, 'normal');
+  assert.equal(rested.life!.work, 'overwork', '引擎路径不自动恢复,恢复由休整选项结算负责');
 });

@@ -11,6 +11,8 @@ export interface LifeOpportunitySpec {
   repeatable: boolean;
   /** 重新进入的附加条件(如目标冷却到期);缺省即允许。 */
   reentry?(state: Readonly<WorldState>): boolean;
+  /** 已申请窗口错失时回调(如目标回到可重新申请)。 */
+  onMissed?(state: WorldState): void;
   when(state: Readonly<WorldState>): boolean;
 }
 
@@ -69,7 +71,10 @@ export function syncLifeOpportunities(state: WorldState, specs: LifeOpportunityS
         delete opp.seenTurn;
       } else if (turn > opp.since) {
         opp.windowLeft = Math.max(0, opp.windowLeft - 1);
-        if (opp.windowLeft === 0) opp.status = 'missed';
+        if (opp.windowLeft === 0) {
+          opp.status = 'missed';
+          spec.onMissed?.(state);
+        }
       }
     } else if (opp.status === 'deferred' || opp.status === 'expired' || opp.status === 'missed') {
       if (spec.repeatable && (!spec.reentry || spec.reentry(state))) {
