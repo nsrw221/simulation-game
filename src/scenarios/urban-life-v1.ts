@@ -36,10 +36,6 @@ type OfferId =
   | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
   | 'sign-exclusive' | 'keep-job' | 'resign';
 
-function dateLabelOf(state: Readonly<WorldState>): string {
-  return `${state.year} 年${state.month ? ` ${state.month} 月` : ''}`;
-}
-
 function player(state: Readonly<WorldState>) {
   return state.characters[state.playerId];
 }
@@ -301,7 +297,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'go-independent': {
       id, label: '走独立', needs: ['完成三次独立准备', '专业 55', '人脉 45', '现金 800'],
-      costs: ['投入启动资金 800'], risks: ['离开公司体系,原公司选项关闭'], goals: [],
+      costs: ['投入启动资金 800'], risks: ['离开公司体系,此行动将直接迎来本局结局'], goals: [],
     },
   };
   return { ...base[id], blocked: blockedReason(state, id) };
@@ -364,6 +360,7 @@ export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOppo
     {
       id: 'opp-independent', goalId: 'project', stage: 'independent', windowTurns: 2, repeatable: true,
       when: (s) => (s.life?.commitments.includes('indie-ready') ?? false) && (s.life?.cash ?? 0) >= 800
+        && s.characters[s.playerId].stats.comprehension >= 55 && s.characters[s.playerId].stats.spirit >= 45
         && !(s.life?.commitments.includes('independent') ?? false),
     },
     {
@@ -573,7 +570,7 @@ export const urbanLifeRules: LifeRules = {
           history,
         });
         if (tx) {
-          next.ending = `【安稳人生】${dateLabelOf(next)}:你在城里扎下根,有积蓄、有健康,也有还说得过去的人情往来。`;
+          next.ending = '【安稳人生】你在城里扎下根,有积蓄、有健康,也有还说得过去的人情往来。';
         }
         break;
       case 'indie-prep': {
@@ -600,7 +597,7 @@ export const urbanLifeRules: LifeRules = {
           history,
         });
         if (tx) {
-          next.ending = `【独立之路】${dateLabelOf(next)}:自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。`;
+          next.ending = '【独立之路】自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。';
         }
         break;
       case 'resign':

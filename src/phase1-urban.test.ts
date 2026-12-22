@@ -537,3 +537,36 @@ test('[M2.2-C1] 终局经统一结算:月历/时间线/日志推进,基础 rank 
   assert.equal(reloaded.status, 'ok');
   assert.deepEqual(reloaded.value!.endingRank, ended.endingRank, '刷新后 rank 保留');
 });
+
+test('[M2.2-C1] 资格不足不消耗独立窗口;结局文案不带前置日期', async () => {
+  const session = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    s.life!.cash = 1400;
+    return s;
+  });
+  for (let index = 0; index < 3; index += 1) await chooseOk(session, 'life:indie-prep');
+  let state = session.getState()!;
+  // 专业人脉不足:窗口不出现,也不被创建消耗。
+  for (let step = 0; step < 6; step += 1) {
+    state = await chooseOk(session, 'life:steady-work');
+  }
+  assert.equal(state.life!.opportunities!.find((item) => item.id === 'opp-independent'), undefined,
+    '资格不足时窗口不得创建或消耗');
+  // 文案不带前置日期
+  const withAttr = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    s.characters[s.playerId].stats.comprehension = 55;
+    s.characters[s.playerId].stats.spirit = 47;
+    s.life!.cash = 1400;
+    return s;
+  });
+  for (let index = 0; index < 3; index += 1) await chooseOk(withAttr, 'life:indie-prep');
+  let st = withAttr.getState()!;
+  for (let step = 0; step < 8 && blockedOf(st, 'go-independent') !== undefined; step += 1) {
+    st = await chooseOk(withAttr, 'life:steady-work');
+  }
+  st = await chooseOk(withAttr, 'life:go-independent');
+  assert.equal(st.status, 'ended');
+  assert.match(st.ending ?? '', /^【独立之路】/);
+  assert.doesNotMatch(st.ending ?? '', /年|月/, '结局文案不带前置日期');
+});
