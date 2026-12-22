@@ -8,7 +8,7 @@ import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
 import { loadGameResult } from './core/save.js';
 import type { KeyValueStorage } from './core/storage.js';
-import type { WorldState } from './core/types.js';
+import type { LifeEvaluation, WorldState } from './core/types.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
 import {
   URBAN_REVIEW_PASS_SKILL, urbanLifeOpportunitySpecs, urbanLifePriority, urbanLifeRules,
@@ -622,12 +622,11 @@ test('[M2.2-C2] 奖励桥接一局一次,结局落盘含评价,刷新保留,非�
   state = await waitForOffer(session, 'join-partner');
   state = await chooseOk(session, 'life:join-partner');
   assert.equal(state.status, 'ended');
-  const base = state.endingRank!.bonus ?? 0;
   assert.ok(state.life!.evaluations!.length === 3, '结局落盘应写结构化评价');
-  assert.ok((state.endingRank!.bonus ?? 0) > base || state.endingRank!.bonus !== undefined);
   assert.ok(state.flags.includes('life-reward-bridged'), '桥接一局一次标记');
   const careerEval = state.life!.evaluations!.find((item) => item.routeId === 'career')!;
   assert.equal(careerEval.rank, 'S');
+  assert.equal(state.endingRank!.rank, careerEval.rewardTier, '发奖档位必须等于最高已启动路线评价');
   // 刷新保留评价与奖励
   const reloaded = loadGameResult(storage, 'm2-urban');
   assert.deepEqual(reloaded.value!.life!.evaluations, state.life!.evaluations);
@@ -640,10 +639,24 @@ test('[M2.2-C2] 奖励桥接一局一次,结局落盘含评价,刷新保留,非�
   assert.equal(resigned.life!.evaluations!.length, 3);
   assert.ok(resigned.life!.evaluations!.every((item) => item.rank === 'D'));
 
-  // 多路线平票:桥接取最高档一次
-  const tied = evaluateLifeRoutes(state);
-  const bridged = bridgeRewardTier(tied, { rank: 'A', score: 100, title: 't', reason: 'r' });
-  assert.equal(bridged?.bonus, 40, 'S 档一次 +40');
-  const bridgedAgain = bridgeRewardTier(tied, bridged);
-  assert.equal(bridgedAgain?.bonus, 80, '函数本身幂等由调用标记控制,直接调用会累加');
+  // 真实平票与完成度优先:两路线同档时按 career>stable>independent
+  const tied: LifeEvaluation[] = [
+    { routeId: 'stable', initiated: true, completion: 80, factIds: [], causeIds: [], rank: 'B', rewardTier: 'B' },
+    { routeId: 'career', initiated: true, completion: 80, factIds: [], causeIds: [], rank: 'B', rewardTier: 'B' },
+    { routeId: 'independent', initiated: false, completion: 0, factIds: [], causeIds: [], rank: 'D', rewardTier: 'D' },
+  ];
+  const tiedRank = bridgeRewardTier(tied, { rank: 'A', score: 100, title: 't', reason: 'r' });
+  assert.equal(tiedRank?.rank, 'B', '平票取同档,不抬级');
+  const tieEvals: LifeEvaluation[] = [
+    { routeId: 'independent', initiated: true, completion: 90, factIds: ['out-independent'], causeIds: [], rank: 'S', rewardTier: 'S' },
+    { routeId: 'career', initiated: true, completion: 90, factIds: ['out-career'], causeIds: [], rank: 'S', rewardTier: 'S' },
+  ];
+  assert.equal(bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' })?.rank, 'S');
+  // 未启动全 D:开局离职不得冒领,发奖 D
+  const allD = evaluateLifeRoutes(createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true }));
+  assert.ok(allD.every((item) => item.rank === 'D'));
+  assert.equal(bridgeRewardTier(allD, { rank: 'S', score: 9, title: 't', reason: 'r' })?.rank, 'D');
+  // 确定性:同输入桥接结果一致(一局一次由 life-reward-bridged 标记保证)
+  const repeat = bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' });
+  assert.equal(bridgeRewardTier(tieEvals, { rank: 'A', score: 1, title: 't', reason: 'r' })?.rank, repeat?.rank);
 });

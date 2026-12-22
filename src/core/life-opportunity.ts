@@ -120,7 +120,7 @@ export function settleOpportunity(
   }
 }
 
-/** 结构化路线相对评价:同上限、按完成度与代价分档,不读 summary。 */
+/** 结构化路线相对评价:已启动且有真实依据才参评,S/A 必须有达成事实,不读 summary。 */
 export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
   const life = state.life;
   if (!life || life.contract !== 2) return [];
@@ -129,15 +129,17 @@ export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
   const has = (id: string) => (life.outcomes ?? []).some((item) => item.id === id && item.result === 'achieved');
   const evals: LifeEvaluation[] = [];
 
-  const careerInitiated = (life.opportunities ?? []).some((o) => o.goalId === 'promotion')
-    || life.goals.some((g) => g.id === 'promotion' && g.status !== 'available');
+  // 启动只看真实推进:达成的结局、履职/独立准备、或已进入 accepted/resolved 的机会。
+  const careerInitiated = has('out-career')
+    || (life.opportunities ?? []).some((o) => o.goalId === 'promotion' && (o.status === 'accepted' || o.status === 'resolved'))
+    || life.goals.some((g) => g.id === 'promotion' && (g.status === 'pursuing' || g.status === 'achieved'));
   let career = 0;
   if (state.flags.includes('promoted')) career += 40;
   if (state.flags.includes('lead')) career += 20;
   if (has('out-career')) career = 100;
   evals.push(makeEval('career', careerInitiated, career, has('out-career') ? ['out-career'] : []));
 
-  const stableInitiated = life.commitments.some((c) => c.startsWith('duty-')) || has('out-stable');
+  const stableInitiated = has('out-stable') || life.commitments.some((c) => c.startsWith('duty-'));
   let stable = 0;
   if (life.commitments.includes('duty-3')) stable += 30;
   if (life.debt === 0) stable += 20;
@@ -147,18 +149,27 @@ export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
   if (has('out-stable')) stable = 100;
   evals.push(makeEval('stable', stableInitiated, stable, has('out-stable') ? ['out-stable'] : []));
 
-  const indieInitiated = life.commitments.some((c) => c.startsWith('indie-')) || has('out-independent');
+  const indieInitiated = has('out-independent') || life.commitments.some((c) => c.startsWith('indie-'));
   let indie = 0;
   if (life.commitments.includes('indie-ready')) indie += 40;
+  if (me.stats.comprehension >= 55) indie += 30;
+  if (me.stats.spirit >= 45) indie += 30;
   if (has('out-independent')) indie = 100;
   evals.push(makeEval('independent', indieInitiated, indie, has('out-independent') ? ['out-independent'] : []));
 
-  // 负债捷径不得高评:有未清债务时评价上限 B。
   for (const evaluation of evals) {
+    // 未达成结局不得仅凭数值拿 S/A(也满足解码:空 factIds 不可高评)。
+    const achieved = evaluation.factIds.length > 0;
+    if (!achieved && (evaluation.rank === 'S' || evaluation.rank === 'A')) {
+      evaluation.rank = 'B';
+    }
+    evaluation.rewardTier = evaluation.rank;
     if (life.debt > 0 && (evaluation.rank === 'S' || evaluation.rank === 'A')) {
       evaluation.rank = 'B';
-      if (evaluation.rewardTier === 'S' || evaluation.rewardTier === 'A') evaluation.rewardTier = 'B';
+      evaluation.rewardTier = 'B';
     }
+    evaluation.completion = evaluation.factIds.length > 0 ? evaluation.completion
+      : Math.min(evaluation.completion, 89);
     evaluation.causeIds = [];
   }
   return evals;
@@ -170,15 +181,18 @@ function makeEval(routeId: LifeEvaluation['routeId'], initiated: boolean, comple
   return { routeId, initiated, completion: capped, factIds, causeIds: [], rank, rewardTier: rank };
 }
 
-/** 奖励桥接:按最高完成度路线的 rewardTier 给 endingRank 加一次奖励分;一局一次由调用方保证。 */
+/** 奖励桥接:已启动路线按最高完成度取一次(平票 career>stable>independent),写 rank=rewardTier。 */
+const ROUTE_ORDER = ['career', 'stable', 'independent'];
 export function bridgeRewardTier(
   evals: LifeEvaluation[],
   rank: WorldState['endingRank'],
 ): WorldState['endingRank'] {
   if (!rank) return rank;
-  const best = [...evals].sort((a, b) =>
-    ({ S: 5, A: 4, B: 3, C: 2, D: 1 }[b.rewardTier] - { S: 5, A: 4, B: 3, C: 2, D: 1 }[a.rewardTier]))[0];
-  if (!best || best.rewardTier === 'D') return rank;
-  const bonus = { S: 40, A: 30, B: 20, C: 10 }[best.rewardTier];
-  return { ...rank, bonus: (rank.bonus ?? 0) + bonus };
+  const initiated = evals.filter((item) => item.initiated && item.rank !== 'D');
+  const score = (r: LifeEvaluation['rank']) => ({ S: 5, A: 4, B: 3, C: 2, D: 1 }[r]);
+  const best = [...initiated].sort((a, b) =>
+    score(b.rewardTier) - score(a.rewardTier)
+    || ROUTE_ORDER.indexOf(a.routeId) - ROUTE_ORDER.indexOf(b.routeId))[0];
+  if (!best) return { ...rank, rank: 'D', title: rank.title };
+  return { ...rank, rank: best.rewardTier };
 }

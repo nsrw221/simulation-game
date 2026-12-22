@@ -1032,9 +1032,9 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
 
   function renderLifeEvaluations(life: NonNullable<WorldState['life']>): string {
     if (!Array.isArray(life.evaluations) || life.evaluations.length === 0) return '';
-    const lines = life.evaluations.map((item) =>
-      `<span class="life-fact">评价·${ROUTE_LABELS[item.routeId] ?? item.routeId}:${esc(item.rank)}(${item.completion}%)`);
-    return `<div class="life-evaluations">${lines.join('')}</div>`;
+    const evals = life.evaluations.map((item) =>
+      `<span class="life-fact">评价·${ROUTE_LABELS[item.routeId] ?? item.routeId}:${esc(item.rank)}（${item.completion}%）</span>`).join('');
+    return `<div class="life-evaluations">${evals}</div>`;
   }
 
   function renderLifeOffers(currentState: WorldState): string {
