@@ -224,6 +224,13 @@ test('[M2.2-C2] 结局写失败重试与改选走真实队列:重试不重抽,�
       const saved = saveMeta(guarded, result.meta, 'meta');
       return saved.ok ? { ok: true as const } : { ok: false as const, error: saved.error ?? 'meta 失败' };
     },
+    onStateCommitted: (state: import('./core/types.js').WorldState | null) => {
+      // 模拟 app:结局落盘成功后把本局准备奖励转 ready 并持久化。
+      if (state?.status !== 'ended' || !state.runId) return;
+      const current = loadMetaResult(guarded, 'meta').value;
+      if (!current) return;
+      saveMeta(guarded, markPendingRewardReady(current, state.runId), 'meta');
+    },
   };
   const session = new GameSession(deps);
   await session.start('local', false, (s) => {
@@ -263,6 +270,6 @@ test('[M2.2-C2] 结局写失败重试与改选走真实队列:重试不重抽,�
   const entries = meta.pendingRewards!.filter((r) => r.runId === runId);
   assert.equal(entries.length, 1, '不得重复入队');
   assert.equal(entries[0].rank, 'B', '改选后按最终实际奖励重建(本局事业已启动,非 D)');
-  assert.ok(entries[0].status === 'prepared' || entries[0].status === 'ready', '未领取准备档保持未领');
-  assert.equal(session.getState()!.endingRank?.rank, 'B');
+  assert.equal(entries[0].status, 'ready', '落盘成功后应转为可领取');
+  assert.equal(session.getState()!.endingRank!.rank, 'B');
 });
