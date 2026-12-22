@@ -1,11 +1,14 @@
 # simulation-game 开发续接
+
 ## 2026-12-22 r31 接续 M1 设计（room/tbd9q tm78ue，尚未过闸）
 
 - 制作人指定荔枝交回茉莉，茉莉唯一指挥、整合及本轮交接编辑。荔枝二顺位，负责审核和文本，薄荷开发测试。原房间 xrcic 当前不可访问，以远端 r29、r30 接续 tlauah。本房间 t8z3hy、thf0ma、tpk9rv 已结，不套用旧长局试算。
 - main、origin/main、v0.10.1 同为 1127935。指令 a081eb8。M0 ebc3001 至 efd270c 脚本与数据无差异，复核四组各 200 局及结局分母，复用 r29 重跑和 461 项、构建证据。正式玩法未变。
-- 与 r30 有差异。simulation-m1 的 f33614b 后有未提交 src/core/{types,engine,save}.ts（git diff 的 blob 为 ab0311cf44e7dc251c161fa0e4a93e6879c365c2），未确认作者。decodeLifeState 未接 decodeState，items 超过 32 项被 slice，禁止直接整合。原工作区保留。由 f33614b 另开 phase1/m1-resume，只有[契约草案](docs/PHASE1_CONTRACT.md)及本交接。回滚可弃用该隔离分支。
-- to4bod 荔枝只读复核旧差异，truqm6 薄荷取证现有兼容测试。下一步核清归属并复核存档版本提案，再落实共享接口和 node:test 契约测试、全测、构建、独验。禁止派 M2、合 main、发布及真实 API。
-- 12 月 22 日 00:20 UTC Codex 会话元数据 gpt-6.3-astra，五小时余 95%（04:45 UTC 重置），周余 52%（26 日 22:30 UTC 重置）。当前未见限额失败。另两端实际模型、余额、重置、限流与各端按量消耗待回执，未知不推算。
+- 与 r30 有差异。simulation-m1 的 f33614b 后有未提交 src/core/{types,engine,save}.ts（git diff 的 blob 为 ab0311cf44e7dc251c161fa0e4a93e6879c365c2），未确认作者。decodeState 已调用 decodeLifeState，但未限制规则版本与世界，items 超过 32 项被 slice，禁止直接整合。原工作区保留。由 f33614b 另开 phase1/m1-resume，只有[契约草案](docs/PHASE1_CONTRACT.md)及本交接。回滚可弃用该隔离分支。
+- 本房间六项已结，按制作人要求暂停。薄荷独验 0fd0657 与远端一致，truqm6 已定位旧档、待选、随机状态及快照测试缺口。荔枝完成 to4bod。100 回合试算与 M0 的 50 回合四策略分开统计，未采纳起始精力调整。
+- 旧补丁审核未通过。两端复核 tsc --noEmit 退出 1，save.ts:294、331 的 untilTurn 可为 null。原有无 life 旧档可继续读取，但这不能证明规则隔离。茉莉以临时目录 tsc --noCheck 仅复现运行时行为，种子 1 的 v2 都市和修仙档均接受注入的 life，33 种物品被裁成 32 种，内存 saveGame 仍报成功。该风险仅针对未提交补丁。待选刷新尚未实测。
+- 恢复时先核清归属、复核存档版本提案，补非法输入、跨世界拒绝与待选往返测试，再修复编译与存读问题。完成共享接口、全测、构建、独验前不得派 M2。禁止合 main、发布及真实 API。
+- 12 月 22 日 00:47 UTC Codex 会话元数据 gpt-6.3-astra，五小时余 89%（04:45 UTC 重置），周余 51%（26 日 22:30 UTC 重置）。未见当前限额失败。荔枝按默认 K2.8，薄荷自报 deepseek-flash，实际模型未独立核实。两端余额、重置、限流及各端按量消耗未知。
 
 ## 2026-12-22 r30 M1 定向核查恢复点（tlauah，未过闸）
 
