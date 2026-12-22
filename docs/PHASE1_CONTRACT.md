@@ -1,6 +1,8 @@
 # 都市人生闭环契约
 
-依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md) 和 [M0](phase1/m0-method.md)。tm78ue 续 tlauah，基准 f33614b。tovnsh 从 49cc4e5 锁定类型。M1 限内部开局与存读边界，M2 负责规则执行和 UI，验收前不开启。
+依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md)、[M0](phase1/m0-method.md) 和 [验收标准](PHASE1_ACCEPTANCE.md)。tm78ue 续 tlauah，基准 f33614b。tovnsh 从 49cc4e5 锁定类型。M1 限内部开局与存读边界，M2 负责规则执行和 UI，验收前不开启。
+
+r35 以 `phase1/integration` 的 `b4992b2` 为实际基线增补 M2.x 契约。已有 M1/M2 实现保持有效；新增对象和接口均为待开发要求，不得把本文新增描述回写成 M2 已完成事实。
 
 ## 开局、快照与兼容
 
@@ -51,7 +53,65 @@ interface LifeRules {
 1. 准备项目积累 proven-skill，专业达到 50 才可申请评审。申请进入 pursuing，持续符合条件时最迟第二个可行动回合优先给机会，先于普通故事，同回合按 due、ID 排序。失去资格转 expired，补齐后重申。暂缓转 cooldown，两回合后可重申。新目录不沿用一次性晋升拦截。带队、合伙沿用 urban-lead、urban-partner 的职级和属性条件。接受后 achieved。明确签署互斥协议前展示关闭路线及原因，才允许 locked。保留主动离职与留任。
 2. 项目预支增加现金和债务，后续回款检查债务。独家签约与留任互斥。购买工具扣现金并入库，使用后减少库存且改变准备条件。余额不足拒绝购买，不能仅发成功描述。借款须单独选择并提示偿还条件。承诺兑现移除 ID，重复提交拒绝。
 3. 都市 health 表示精力。结算耗尽先进入 overwork，拦截通用陨落。允许休整并消耗一个月，恢复至可工作后回 normal。停职到期再评估，期间禁止签约。普通失败不直接死亡。数值在 M2 通过测试确定，禁止无条件回血。
-4. summary 从 history、职级、目标、关系、资源、未清债务和既有世界事实取证，缺失不编造。评分、继承、奖励队列保持独立。
+4. summary 从 history、职级、目标、关系、资源、未清债务和既有世界事实取证，缺失不编造。summary 只负责展示，不再作为路线评分或奖励的事实来源。旧世界评分、继承和奖励队列保持独立；都市人生新规则使用下述结构化评价接口。
+
+## M2.x 增补对象与边界
+
+### 目标、机会、竞争与结果分层
+
+以下类型表达语义和最小字段，具体字段名可在 M2.1 的实现契约中冻结；所有持久化对象必须是 JSON 纯数据，不得向 `LifeGoalStatus` 堆放机会与竞争状态。
+
+```ts
+type LifeOpportunity = {
+  id:string, goalId:string,
+  status:'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved',
+  since:number, due?:number, causeIds:string[]
+}
+type LifeCompetition = {
+  opportunityId:string, actorIds:string[], criteria:string[],
+  outcome?:'player'|'other-actor'|'failed'|'abandoned', reason?:string
+}
+type LifeCauseRecord = {
+  id:string, turn:number, eventId?:string, choiceId?:string,
+  actorId?:string, kind:'choice'|'state'|'npc'|'opportunity'|'outcome',
+  causeIds:string[], visibility:'public'|'rumor'|'hidden'
+}
+type LifeEvaluation = {
+  routeId:'career'|'stable'|'independent',
+  initiated:boolean, completion:number,
+  factIds:string[], rank:'S'|'A'|'B'|'C'|'D', rewardTier:string
+}
+```
+
+- `LifeGoal` 表示长期人生方向；`LifeOpportunity` 表示有时效的世界窗口；`LifeCompetition` 表示某次机会上的参与者、评价依据与结果；人生结局读取结构化结果，不读取未来隐藏计划。
+- 原因 ID 只能引用已持久化的公开或授权内部事实。`visibility` 控制 UI 与 API 可见性，隐藏原因不得进入玩家上下文；结算时仍须能核验完整因果链。
+- `LifeEvaluation` 必须由路线承诺、实际完成度、关系、资源、健康与未偿代价计算。三条路线具有相同评级上限，奖励档位读取事实，不保证无条件同酬。不得从 summary 文案或种子编造事实。
+
+### 主动行动、世界机会与竞争裁决
+
+- 学习、休息、经营关系、偿债等可重复行动可通过 `LifeOffer` 提供；评审、带队、合伙、独立创业等只有存在有效 `LifeOpportunity` 时才可进入待选。`withLifeOffers` 不得继续把全部合法职业命令无条件追加到每回合。
+- 机会保底只保障 `offered`，不保障 `LifeCompetition.outcome='player'`。每个职业阶段提供一次正常竞逐，满足条件后最迟三个可行动回合出现；玩家拒绝后不反复推送。
+- 竞争裁决读取专业、组织评价、竞争者进度、部门资源及玩家既有行为，并输出公开原因。失败必须进入补救、下一窗口或路线转向，不得通过重复等待把同一次失败刷成成功。
+- 互斥机会须同时或在知情前提下先后出现，具有截止窗口；玩家选择后另一机会才关闭或转移。现有独家签约／留任属于承诺互斥，可直接复用，但不能冒充时间窗口型机会互斥。
+
+### 三名 NPC 的最小自主行为
+
+- 选取直属领导、同事、老朋友三名固定人物。现有 `Character`、好感、记忆和公开 `lastAction` 继续表达关系与可见事实；新增的计划和进度使用结构化、可序列化状态，不从叙事猜测。
+- 每名 NPC 具有目标、当前计划、执行进度、行为条件和至少两种不依赖玩家帮助的阶段性归宿。玩家未参与时仍按固定种子和回合规则推进；玩家介入可以改变结果，但不是 NPC 成功的唯一条件。
+- NPC 行为通过统一回合提交执行，存档恢复不得重复或漂移。UI 与 API 只获得角色有理由知道的公开结果或传闻，隐藏计划不得泄露。
+
+### 版本与因果记录
+
+- `WorldState.version=6` 是内部存档容器版本，`life.contract` 是都市人生契约版本，两者不得混同。
+- 新增字段只能选择：向后兼容的可选字段与明确默认值解码，或提升 `life.contract` 并保留旧契约读取。禁止无版本说明地改变 `contract=1` 的键集合与语义。未知版本继续只读保护，不升级外部世界卡。
+- 现有 `history` 继续承担重大里程碑与防重，不扩展成全量因果日志。新增因果记录必须能还原“选择 → 状态变化 → NPC／环境响应 → 结果”，并在保存、刷新、主备恢复后保持原因、顺序、可见性及幂等。
+- M2.1 必须冻结新字段上限、解码规则、默认值、契约版本、文件归属及迁移测试。已有 v6 待选、RNG、备份、非法输入、主备恢复与跨世界拒绝测试不得降低标准。
+
+### 已实现与待开发边界
+
+- **已实现并可复用**：v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、交易原子结算、目标状态、过劳与休整、待选恢复、事实 summary、旧规则隔离。
+- **部分实现**：职业目标与优先出现、暂缓／重申、承诺互斥、非晋升命令、主动行动面板。它们不等于机会竞争、三主动路线或完整人生评价。
+- **待开发**：独立机会对象、竞争与失败补救、三路线闭环、结构化路线评价、三名 NPC 自主计划、完整因果记录、12 组事件深度改造及双口径验收。
 
 ## 文件边界与验收
 
@@ -63,4 +123,4 @@ M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实
 | B 荔枝在 A 后接入，茉莉复核 | src/scenarios/urban-life-v1.ts | src/phase1-urban.test.ts |
 | C 薄荷在 A 后执行 | src/ui/{app.ts,style.css,timeline-view.ts} | src/phase1-ui.test.ts |
 
-禁止跨区改契约、旧故事库、世界卡协议或基准。M3 非作者复核，按 M0 配对种子和可见策略记录主动入口映射，分列达成、退场、进行中、意外死亡与过劳，测旧档、刷新、模拟 API、双宽度试玩。保留制作人验收，禁止直接发版。
+禁止跨区改契约、旧故事库、世界卡协议或基准。M2.x 的新增文件归属由 Kimi 在 M2.1 后登记，Codex 负责独立架构审查。M3 由非作者复核，按 M0 配对种子和可见策略记录主动入口映射，分列达成、退场、进行中、意外死亡与过劳，并执行 [PHASE1_ACCEPTANCE.md](PHASE1_ACCEPTANCE.md) 的双口径、因果、NPC 与路线评价验收。保留制作人验收，禁止直接发版。
