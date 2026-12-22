@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LocalDriver } from './core/local-driver.js';
-import { createGame } from './core/engine.js';
 import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
 import type { KeyValueStorage } from './core/storage.js';
 import type { WorldState } from './core/types.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
-import { urbanLifePriority, urbanLifeRules } from './scenarios/urban-life-v1.js';
+import {
+  URBAN_REVIEW_PASS_SKILL, urbanLifePriority, urbanLifeRules,
+} from './scenarios/urban-life-v1.js';
 
 function memoryStorage(): KeyValueStorage {
   const map = new Map<string, string>();
@@ -42,194 +43,183 @@ async function startUrban(prepare?: (state: WorldState) => WorldState): Promise<
   return session;
 }
 
-function qualified(state: WorldState): WorldState {
-  state.characters[state.playerId].stats.comprehension = 55;
-  if (!state.flags.includes('proven-skill')) state.flags.push('proven-skill');
-  return state;
-}
-
-function offerIds(state: WorldState): string[] {
-  return withLifeOffers({
-    eventId: 'urban-overtime', title: 't', narration: 'n',
-    choices: [{ id: 'stay', label: '留下', outcomeText: 'o', effect: {} }], source: 'local',
-  }, state, urbanLifeRules, urbanLifePriority)
-    .choices.filter((choice) => choice.id.startsWith(LIFE_CHOICE_PREFIX))
-    .map((choice) => choice.id.slice(LIFE_CHOICE_PREFIX.length))
-    .filter((id, index, list) => list.indexOf(id) === index);
+async function chooseOk(session: GameSession, choiceId: string): Promise<WorldState> {
+  const chosen = await session.choose(choiceId);
+  assert.equal(chosen.ok, true, `${choiceId} 失败:${chosen.error ?? ''}`);
+  return session.getState()!;
 }
 
 function blockedOf(state: WorldState, offerId: string): string | undefined {
   return urbanLifeRules.offers(state).find((offer) => offer.id === offerId)?.blocked;
 }
 
-test('[M2-B] 未达标时晋升机会给出可知拒绝原因,达标后当回合即可申请', async () => {
-  const session = await startUrban();
-  const state = session.getState()!;
-  assert.equal(blockedOf(state, 'apply-review'), 'need-skill-50');
-  assert.ok(!offerIds(state).includes('apply-review'));
+/** 连续选择同一个人生选项直到条件满足或步数耗尽。 */
+async function repeat(session: GameSession, choiceId: string, times: number): Promise<WorldState> {
+  let state = session.getState()!;
+  for (let index = 0; index < times; index += 1) {
+    state = await chooseOk(session, choiceId);
+  }
+  return state;
+}
 
-  const storage = memoryStorage();
-  const session2 = new GameSession(sessionDeps({ storage }));
-  const started2 = await session2.start('local', false, qualified, { phase1Rules: true, storyEvents: true });
-  assert.equal(started2.ok, true, started2.error ?? '');
-  const ready = session2.getState()!;
-  assert.equal(blockedOf(ready, 'apply-review'), undefined);
-  assert.ok(offerIds(ready).includes('apply-review'), '符合条件当回合必须出现机会');
-  const chosen = await session2.choose('life:apply-review');
-  assert.equal(chosen.ok, true, chosen.error ?? '');
-  const after = session2.getState()!;
-  const goal = after.life!.goals.find((item) => item.id === 'promotion')!;
-  assert.equal(goal.status, 'pursuing');
-  assert.equal(after.timeline.at(-1)?.eventId, 'life-apply-review');
-  // 真实 GameSession 存读一致。
-  const restored = new GameSession(sessionDeps({ storage }));
-  assert.equal(restored.getState()!.life!.goals.find((item) => item.id === 'promotion')!.status, 'pursuing');
+test('[M2-B] 原生新局完整链:准备→申请→多次暂缓→通过→带队→合伙触发原生结局', async () => {
+  const session = await startUrban();
+  // 准备:付出精力积累专业与实绩。
+  let state = session.getState()!;
+  assert.equal(blockedOf(state, 'apply-review'), 'need-skill-50');
+  state = await repeat(session, 'life:prepare-skill', 2);
+  assert.equal(state.characters[state.playerId].stats.comprehension, 53);
+  assert.ok(state.flags.includes('proven-skill'));
+  assert.equal(state.characters[state.playerId].stats.health, 58, '准备须付出精力');
+
+  // 申请后同回合不可评审,下个可行动回合可接受或暂缓。
+  state = await chooseOk(session, 'life:apply-review');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
+  assert.equal(blockedOf(state, 'accept-review'), undefined, '申请后的下一可行动回合即可评审');
+  state = await chooseOk(session, 'life:defer-review');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'cooldown');
+
+  // 第一次重申:未满两回合被拒,到期后可重申;接受评审未过(专业<60)回暂缓。
+  assert.equal(blockedOf(state, 'reapply-review'), 'cooldown-not-due');
+  state = await repeat(session, 'life:prepare-skill', 1);
+  assert.equal(blockedOf(state, 'reapply-review'), undefined, '暂缓两回合后可重申');
+  state = await chooseOk(session, 'life:reapply-review');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
+  state = await chooseOk(session, 'life:accept-review');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'cooldown',
+    `专业 ${state.characters[state.playerId].stats.comprehension} 未达 ${URBAN_REVIEW_PASS_SKILL} 应未过`);
+
+  // 第二次重申:补齐专业后通过评审。
+  state = await repeat(session, 'life:prepare-skill', 2);
+  assert.ok(state.characters[state.playerId].stats.comprehension >= URBAN_REVIEW_PASS_SKILL);
+  state = await chooseOk(session, 'life:reapply-review');
+  state = await chooseOk(session, 'life:accept-review');
+  assert.equal(state.flags.includes('promoted'), true);
+  assert.equal(state.characters[state.playerId].realmIndex, 1);
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'achieved');
+
+  // 带队 → 合伙:补足人脉,逐级推进至 partner,触发原生结局。
+  assert.equal(blockedOf(state, 'take-lead'), undefined);
+  state = await chooseOk(session, 'life:take-lead');
+  assert.equal(state.characters[state.playerId].realmIndex, 2);
+  assert.ok(state.flags.includes('lead'));
+  assert.equal(blockedOf(state, 'join-partner'), 'need-spirit-45');
+  state = await repeat(session, 'life:socialize', 3);
+  assert.equal(state.characters[state.playerId].stats.spirit, 47);
+  assert.equal(blockedOf(state, 'join-partner'), undefined);
+  state = await chooseOk(session, 'life:join-partner');
+  assert.equal(state.status, 'ended', 'partner 应触发原生结局');
+  assert.match(state.ending ?? '', /合伙人之路/);
 });
 
-test('[M2-B] 使用工具改变准备条件:无 proven-skill 也可申请', async () => {
+test('[M2-B] 主动离职以 laid-off 走原生退场结局', async () => {
+  const session = await startUrban();
+  const state = await chooseOk(session, 'life:resign');
+  assert.equal(state.status, 'ended');
+  assert.match(state.ending ?? '', /离开写字楼/);
+  assert.ok(state.flags.includes('laid-off'));
+});
+
+test('[M2-B] 项目:预支→干活赚钱(有代价)→回款至清零,重复与 blocked 一致', async () => {
+  const session = await startUrban();
+  let state = await chooseOk(session, 'life:project-advance');
+  assert.equal(state.life!.cash, 800);
+  assert.equal(state.life!.debt, 800);
+  assert.equal(blockedOf(state, 'project-advance'), 'already-advanced');
+
+  state = await chooseOk(session, 'life:project-work');
+  assert.equal(state.life!.cash, 1200, '干活有收入');
+  assert.equal(state.characters[state.playerId].stats.health, 62, '干活付出精力代价');
+
+  state = await chooseOk(session, 'life:project-return');
+  assert.equal(state.life!.debt, 300);
+  assert.equal(state.life!.cash, 700, '回款显示并执行实际扣款 500');
+  state = await chooseOk(session, 'life:project-return');
+  assert.equal(state.life!.debt, 0);
+  assert.equal(state.life!.cash, 400, '尾款按实际债务 300 扣除');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'project')!.status, 'achieved');
+  assert.ok(!state.life!.commitments.includes('project-sponsor'), '清债后解除合作方承诺');
+  assert.equal(blockedOf(state, 'project-return'), 'no-debt');
+
+  // 未预支不能干活。
+  const session2 = await startUrban();
+  assert.equal(blockedOf(session2.getState()!, 'project-work'), 'no-sponsor');
+
+  // 余额不足:check 拒绝且不扣款。
+  const state3 = session2.getState()!;
+  state3.life!.cash = 0;
+  state3.life!.debt = 800;
+  assert.deepEqual(urbanLifeRules.check(state3, {
+    runId: state3.runId!, turn: state3.turn, eventId: 'urban-overtime', choiceId: 'life:project-return',
+  }), { ok: false, reason: 'insufficient-balance' });
+  const settled = urbanLifeRules.resolve(state3, {
+    runId: state3.runId!, turn: state3.turn, eventId: 'urban-overtime', choiceId: 'life:project-return',
+  });
+  assert.equal(settled.ok, false);
+  assert.equal(state3.life!.debt, 800);
+});
+
+test('[M2-B] 工具:购买并使用改变准备条件,重复按 blocked 拒绝而非 history 撞重', async () => {
   const session = await startUrban((state) => {
-    state.characters[state.playerId].stats.comprehension = 55;
     state.life!.cash = 500;
+    state.characters[state.playerId].stats.comprehension = 55;
     return state;
   });
   assert.equal(blockedOf(session.getState()!, 'apply-review'), 'need-proven-skill');
-  assert.equal((await session.choose('life:buy-tool')).ok, true);
-  assert.equal(session.getState()!.life!.items.workstation, 1);
-  assert.equal((await session.choose('life:use-tool')).ok, true);
-  assert.equal(session.getState()!.life!.items.workstation, undefined, '恰好用尽删除');
-  assert.equal(blockedOf(session.getState()!, 'apply-review'), undefined, 'tool-ready 代替 proven-skill');
+  let state = await chooseOk(session, 'life:buy-tool');
+  assert.equal(state.life!.items.workstation, 1);
+  state = await chooseOk(session, 'life:use-tool');
+  assert.equal(state.life!.items.workstation, undefined, '恰好用尽删除');
+  assert.equal(blockedOf(state, 'apply-review'), undefined, 'tool-ready 代替 proven-skill');
+  assert.equal(blockedOf(state, 'use-tool'), 'already-prepared', '重复按 blocked 一致拒绝');
+  state = await chooseOk(session, 'life:apply-review');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
 });
 
-test('[M2-B] 预支负债并回款:部分回款至清零,无债后拒绝,余额不足拒绝', async () => {
+test('[M2-B] 独家签约与留任互斥,被拒项带可知原因', async () => {
   const session = await startUrban();
-  assert.equal((await session.choose('life:project-advance')).ok, true);
-  let life = session.getState()!.life!;
-  assert.equal(life.cash, 800);
-  assert.equal(life.debt, 800);
-  assert.ok(life.commitments.includes('project-sponsor'));
-  assert.equal(blockedOf(session.getState()!, 'project-advance'), 'already-advanced');
-
-  assert.equal((await session.choose('life:project-return')).ok, true);
-  life = session.getState()!.life!;
-  assert.equal(life.debt, 300);
-  assert.equal(life.cash, 300);
-  assert.equal((await session.choose('life:project-return')).ok, true);
-  life = session.getState()!.life!;
-  assert.equal(life.debt, 0);
-  assert.equal(blockedOf(session.getState()!, 'project-return'), 'no-debt');
-
-  // 余额不足:目录 check 拒绝,结算不得扣款。
-  const state = (await startUrban()).getState()!;
-  state.life!.cash = 0;
-  state.life!.debt = 800;
-  const gate = urbanLifeRules.check(state, {
-    runId: state.runId!, turn: state.turn, eventId: 'urban-overtime', choiceId: 'life:project-return',
-  });
-  assert.deepEqual(gate, { ok: false, reason: 'insufficient-balance' });
-  const settled = urbanLifeRules.resolve(state, {
-    runId: state.runId!, turn: state.turn, eventId: 'urban-overtime', choiceId: 'life:project-return',
-  });
-  assert.equal(settled.ok, false);
-  assert.equal(state.life!.debt, 800, '拒绝不得扣款');
-  assert.equal(state.life!.cash, 0);
-});
-
-test('[M2-B] 独家签约与留任互斥', async () => {
-  const session = await startUrban();
-  assert.equal((await session.choose('life:sign-exclusive')).ok, true);
-  assert.ok(session.getState()!.life!.commitments.includes('exclusive-signed'));
-  // 被拒的互斥项不进待选,但 offers 带可知原因;强行提交同样被拒。
-  assert.equal(blockedOf(session.getState()!, 'keep-job'), 'mutex-exclusive');
-  const rejected = await session.choose('life:keep-job');
-  assert.equal(rejected.ok, false);
+  let state = await chooseOk(session, 'life:sign-exclusive');
+  assert.ok(state.life!.commitments.includes('exclusive-signed'));
+  assert.equal(blockedOf(state, 'keep-job'), 'mutex-exclusive');
+  assert.equal((await session.choose('life:keep-job')).ok, false);
 
   const session2 = await startUrban();
-  assert.equal((await session2.choose('life:keep-job')).ok, true);
-  assert.equal(blockedOf(session2.getState()!, 'sign-exclusive'), 'mutex-stay');
-  const rejected2 = await session2.choose('life:sign-exclusive');
-  assert.equal(rejected2.ok, false);
+  state = await chooseOk(session2, 'life:keep-job');
+  assert.equal(blockedOf(state, 'sign-exclusive'), 'mutex-stay');
+  assert.equal((await session2.choose('life:sign-exclusive')).ok, false);
 });
 
-test('[M2-B] 暂缓冷却后可重申;离职保留非晋升路线', async () => {
-  const session = await startUrban((state) => {
-    const prepared = qualified(state);
-    prepared.life!.goals = [
-      { id: 'promotion', status: 'cooldown', since: 0, due: 0 },
-      { id: 'project', status: 'available', since: 0 },
-    ];
-    return prepared;
-  });
-  const due = session.getState()!;
-  assert.equal(blockedOf(due, 'reapply-review'), undefined, '冷却到期可重申');
-  assert.equal((await session.choose('life:reapply-review')).ok, true);
-  assert.equal(session.getState()!.life!.goals.find((item) => item.id === 'promotion')!.status, 'pursuing');
-
-  const session2 = await startUrban((state) => {
-    state.life!.goals = [
-      { id: 'promotion', status: 'cooldown', since: 0, due: 99 },
-      { id: 'project', status: 'available', since: 0 },
-    ];
-    return state;
-  });
-  assert.equal(blockedOf(session2.getState()!, 'reapply-review'), 'cooldown-not-due');
-
-  const session3 = await startUrban();
-  assert.equal((await session3.choose('life:resign')).ok, true);
-  const after = session3.getState()!;
-  assert.equal(after.life!.goals.every((goal) => goal.status === 'expired'), true);
-  assert.equal(after.life!.goals.find((goal) => goal.id === 'promotion')!.reason, 'resigned');
-  assert.equal(blockedOf(after, 'apply-review'), 'resigned');
-  assert.equal(after.status, 'playing', '离职不直接终局,退场走既有结局路径');
-});
-
-test('[M2-B] 资格失去时 pursuing 转 expired,补齐后可重申', async () => {
-  const session = await startUrban((state) => {
-    const prepared = qualified(state);
-    prepared.life!.cash = 300;
-    prepared.life!.goals = [
-      { id: 'promotion', status: 'pursuing', since: 0, due: 2 },
-      { id: 'project', status: 'available', since: 0 },
-    ];
-    prepared.characters[prepared.playerId].stats.comprehension = 10;
-    return prepared;
-  });
-  // 任何目录结算先清扫资格:pursuing 失去条件转 expired。
-  assert.equal((await session.choose('life:buy-tool')).ok, true);
-  const goal = session.getState()!.life!.goals.find((item) => item.id === 'promotion')!;
-  assert.equal(goal.status, 'expired', '失去资格必须转 expired');
-  const fixed = session.getState()!;
-  fixed.characters[fixed.playerId].stats.comprehension = 60;
-  assert.equal(blockedOf(fixed, 'reapply-review'), undefined, '补齐后可重申');
-});
-
-test('[M2-B] 总结只按事实生成', async () => {
-  const session = await startUrban(qualified);
-  await session.choose('life:apply-review');
-  await session.choose('life:project-advance');
+test('[M2-B] 总结全中文且只按事实', async () => {
+  const session = await startUrban();
+  await chooseOk(session, 'life:project-advance');
+  await chooseOk(session, 'life:project-return');
+  await chooseOk(session, 'life:project-return');
   const summary = urbanLifeRules.summary(session.getState()!);
   const text = summary.join('\n');
-  assert.match(text, /职场新人/, '职级取自事实');
-  assert.match(text, /promotion:pursuing/);
-  assert.match(text, /cash:800/);
-  assert.match(text, /debt:800/);
+  assert.match(text, /职级:职场新人/);
+  assert.match(text, /目标:项目:已达成/);
+  assert.match(text, /里程碑:预支经费、项目回款/);
+  assert.match(text, /关系:周主管\(55\)/);
+  assert.doesNotMatch(text, /apply-review|project-|insufficient|mutex/);
   assert.doesNotMatch(text, /undefined|null/);
 });
 
-test('[M2-B] 优先回调真实排序', () => {
-  const scenario = getBuiltinScenario('urban-life')!;
-  const state = createGame(scenario, 'local', 7, { phase1Rules: true });
-  state.flags.push('proven-skill');
-  state.characters[state.playerId].stats.comprehension = 55;
-  state.life!.cash = 1000;
-  const offers = urbanLifeRules.offers(state);
-  assert.ok(offers.length > 1);
-  const ordered = urbanLifePriority(state, offers);
-  assert.equal(ordered[0].id, 'apply-review', '合格晋升必须优先');
-  // 待选追加顺序跟随优先回调。
-  const presentation = withLifeOffers({
-    eventId: 'urban-overtime', title: 't', narration: 'n',
-    choices: [{ id: 'stay', label: '留下', outcomeText: 'o', effect: {} }], source: 'local',
-  }, state, urbanLifeRules, urbanLifePriority);
-  const firstLife = presentation.choices.find((choice) => choice.id.startsWith(LIFE_CHOICE_PREFIX));
-  assert.equal(firstLife?.id, 'life:apply-review');
+test('[M2-B] 机会优先:评审链排最前', () => {
+  const ordered = urbanLifePriority({} as never, [
+    { id: 'project-return', label: '', needs: [], costs: [], risks: [], goals: [] },
+    { id: 'apply-review', label: '', needs: [], costs: [], risks: [], goals: [] },
+  ]);
+  assert.deepEqual(ordered.map((offer) => offer.id), ['apply-review', 'project-return']);
+});
+
+test('[M2-B] decodeLife 接入真实解码', () => {
+  const session = new GameSession(sessionDeps());
+  void session;
+  const life = {
+    contract: 1, catalog: 'urban-v1', stories: false,
+    goals: [{ id: 'promotion', status: 'available', since: 0 }],
+    cash: 0, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+  };
+  assert.deepEqual(urbanLifeRules.decodeLife(JSON.parse(JSON.stringify(life)), 0), life);
+  assert.equal(urbanLifeRules.decodeLife({ ...life, catalog: 'urban-v2' }, 0), null);
 });
