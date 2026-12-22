@@ -98,23 +98,30 @@ function idList(value: unknown, max: number, maxId = MAX_ID_LENGTH): string[] | 
   return list;
 }
 
-function decodeOpportunity(raw: unknown): LifeOpportunity | null {
-  if (!isRecord(raw)) return null;
-  const id = idText(raw.id); const goalId = idText(raw.goalId); const stage = idText(raw.stage);
+const OPP_KEYS = new Set(['id', 'goalId', 'stage', 'status', 'since', 'windowTurns', 'windowLeft', 'qualifiedWait', 'seenTurn', 'causeIds']);
+const OPP_STAGES = ['review', 'lead', 'partner', 'stable', 'independent'];
+
+function decodeOpportunity(raw: unknown, turn: number): LifeOpportunity | null {
+  if (!isRecord(raw) || !hasOnlyKeys(raw, OPP_KEYS)) return null;
+  const id = idText(raw.id); const goalId = idText(raw.goalId);
+  const stage = typeof raw.stage === 'string' && OPP_STAGES.includes(raw.stage) ? raw.stage : null;
   const statuses = ['qualifying', 'declined', 'offered', 'accepted', 'deferred', 'expired', 'missed', 'resolved'];
-  if (!id || !goalId || !stage || !statuses.includes(String(raw.status))) return null;
+  if (!id || !goalId || !stage || typeof raw.status !== 'string' || !statuses.includes(raw.status)) return null;
   const since = integer(raw.since, 0, MAX_TURN);
   const windowTurns = integer(raw.windowTurns, 1, 3);
   const windowLeft = integer(raw.windowLeft, 0, 3);
-  const qualifiedWait = integer(raw.qualifiedWait, 0, MAX_TURN);
+  const qualifiedWait = integer(raw.qualifiedWait, 0, 3);
   if (since === null || windowTurns === null || windowLeft === null || qualifiedWait === null) return null;
+  if (since > turn) return null;
+  if (windowLeft > windowTurns) return null;
+  if (raw.status === 'qualifying' && windowLeft !== 0) return null;
   let seenTurn: number | undefined;
   if (raw.seenTurn !== undefined) {
     const decoded = integer(raw.seenTurn, 0, MAX_TURN);
-    if (decoded === null) return null;
+    if (decoded === null || decoded < since || decoded > turn) return null;
     seenTurn = decoded;
   }
-  const causeIds = idList(raw.causeIds, 16);
+  const causeIds = idList(raw.causeIds, 8);
   if (!causeIds) return null;
   return {
     id, goalId, stage, status: raw.status as LifeOpportunity['status'],
@@ -123,21 +130,25 @@ function decodeOpportunity(raw: unknown): LifeOpportunity | null {
   };
 }
 
+const COMP_KEYS = new Set(['id', 'opportunityId', 'actorIds', 'criteria', 'outcome', 'reason', 'causeIds']);
+
 function decodeCompetition(raw: unknown): LifeCompetition | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, COMP_KEYS)) return null;
   const id = idText(raw.id); const opportunityId = idText(raw.opportunityId);
   if (!id || !opportunityId) return null;
   const actorIds = idList(raw.actorIds, 8); const criteria = idList(raw.criteria, 8, 60);
-  const causeIds = idList(raw.causeIds, 16);
+  const causeIds = idList(raw.causeIds, 8);
   if (!actorIds || actorIds.length < 1 || !criteria || !causeIds) return null;
   const outcomes = ['player', 'other-actor', 'failed', 'abandoned'];
-  if (raw.outcome !== undefined && !outcomes.includes(String(raw.outcome))) return null;
+  if (raw.outcome !== undefined && (typeof raw.outcome !== 'string' || !outcomes.includes(raw.outcome))) return null;
   let reason: string | undefined;
   if (raw.reason !== undefined) {
     const decoded = idText(raw.reason);
     if (decoded === null) return null;
     reason = decoded;
   }
+  // 非 player 结果必须带公开原因
+  if (raw.outcome !== undefined && raw.outcome !== 'player' && reason === undefined) return null;
   return {
     id, opportunityId, actorIds, criteria, causeIds,
     ...(raw.outcome !== undefined ? { outcome: raw.outcome as LifeCompetition['outcome'] } : {}),
@@ -145,19 +156,21 @@ function decodeCompetition(raw: unknown): LifeCompetition | null {
   };
 }
 
+const OUTCOME_KEYS = new Set(['id', 'routeId', 'competitionId', 'result', 'factIds', 'causeIds']);
+
 function decodeOutcome(raw: unknown): LifeOutcome | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, OUTCOME_KEYS)) return null;
   const id = idText(raw.id);
   const routes = ['career', 'stable', 'independent'];
   const results = ['achieved', 'partial', 'failed', 'abandoned'];
-  if (!id || !routes.includes(String(raw.routeId)) || !results.includes(String(raw.result))) return null;
+  if (!id || typeof raw.routeId !== 'string' || !routes.includes(raw.routeId) || typeof raw.result !== 'string' || !results.includes(raw.result)) return null;
   let competitionId: string | undefined;
   if (raw.competitionId !== undefined) {
     const decoded = idText(raw.competitionId);
     if (decoded === null) return null;
     competitionId = decoded;
   }
-  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 16);
+  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 8);
   if (!factIds || !causeIds) return null;
   return {
     id, routeId: raw.routeId as LifeOutcome['routeId'], result: raw.result as LifeOutcome['result'],
@@ -166,16 +179,23 @@ function decodeOutcome(raw: unknown): LifeOutcome | null {
   };
 }
 
+const EVAL_KEYS = new Set(['routeId', 'initiated', 'completion', 'factIds', 'causeIds', 'rank', 'rewardTier']);
+const RANK_ORDER: Record<string, number> = { S: 5, A: 4, B: 3, C: 2, D: 1 };
+
 function decodeEvaluation(raw: unknown): LifeEvaluation | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, EVAL_KEYS)) return null;
   const routes = ['career', 'stable', 'independent'];
   const ranks = ['S', 'A', 'B', 'C', 'D'];
-  if (!routes.includes(String(raw.routeId)) || typeof raw.initiated !== 'boolean') return null;
+  if (typeof raw.routeId !== 'string' || !routes.includes(raw.routeId) || typeof raw.initiated !== 'boolean') return null;
   const completion = integer(raw.completion, 0, 100);
   if (completion === null) return null;
-  if (!ranks.includes(String(raw.rank)) || !ranks.includes(String(raw.rewardTier))) return null;
-  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 16);
+  if (typeof raw.rank !== 'string' || !ranks.includes(raw.rank) || typeof raw.rewardTier !== 'string' || !ranks.includes(raw.rewardTier)) return null;
+  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 8);
   if (!factIds || !causeIds) return null;
+  // 防未启动冒领与空事实高评:initiated=false 不得高分高评;S/A 与满完成必须有事实
+  if (!raw.initiated && (completion > 0 || raw.rank === 'S' || raw.rank === 'A' || raw.rewardTier === 'S' || raw.rewardTier === 'A')) return null;
+  if (factIds.length === 0 && (raw.rank === 'S' || raw.rank === 'A' || completion >= 100)) return null;
+  if (RANK_ORDER[raw.rewardTier as string] > RANK_ORDER[raw.rank as string]) return null;
   return {
     routeId: raw.routeId as LifeEvaluation['routeId'], initiated: raw.initiated, completion,
     factIds, causeIds,
@@ -183,12 +203,14 @@ function decodeEvaluation(raw: unknown): LifeEvaluation | null {
   };
 }
 
+const CAUSE_KEYS = new Set(['id', 'turn', 'eventId', 'choiceId', 'actorId', 'kind', 'change', 'result', 'causeIds', 'visibility']);
+
 function decodeCause(raw: unknown): LifeCauseRecord | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, CAUSE_KEYS)) return null;
   const id = idText(raw.id); const turn = integer(raw.turn, 0, MAX_TURN);
   if (!id || turn === null) return null;
   const kinds = ['choice', 'state', 'npc', 'opportunity', 'outcome'];
-  if (!kinds.includes(String(raw.kind))) return null;
+  if (typeof raw.kind !== 'string' || !kinds.includes(raw.kind)) return null;
   let eventId: string | undefined;
   if (raw.eventId !== undefined) { const d = idText(raw.eventId); if (d === null) return null; eventId = d; }
   let choiceId: string | undefined;
@@ -198,7 +220,7 @@ function decodeCause(raw: unknown): LifeCauseRecord | null {
   if (!Array.isArray(raw.change) || raw.change.length > 16) return null;
   const change: LifeCauseRecord['change'] = [];
   for (const item of raw.change) {
-    if (!isRecord(item) || typeof item.path !== 'string' || item.path.length > 120) return null;
+    if (!isRecord(item) || !hasOnlyKeys(item, new Set(['path', 'before', 'after'])) || typeof item.path !== 'string' || item.path.length > 120) return null;
     const ok = (v: unknown) => ['number', 'string', 'boolean'].includes(typeof v);
     if (!ok(item.before) || !ok(item.after)) return null;
     change.push({ path: item.path, before: item.before as number|string|boolean, after: item.after as number|string|boolean });
@@ -210,7 +232,7 @@ function decodeCause(raw: unknown): LifeCauseRecord | null {
   }
   const causeIds = idList(raw.causeIds, 8);
   const vis = ['public', 'rumor', 'hidden'];
-  if (!causeIds || !vis.includes(String(raw.visibility))) return null;
+  if (!causeIds || typeof raw.visibility !== 'string' || !vis.includes(raw.visibility)) return null;
   if (causeIds.includes(id)) return null;
   return {
     id, turn, change, causeIds, visibility: raw.visibility as LifeCauseRecord['visibility'],
@@ -222,16 +244,18 @@ function decodeCause(raw: unknown): LifeCauseRecord | null {
   };
 }
 
+const PLAN_KEYS = new Set(['npcId', 'goalId', 'planId', 'stage', 'progress', 'dueTurn', 'outcome', 'causeIds']);
+
 function decodeNpcPlan(raw: unknown): LifeNpcPlan | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, PLAN_KEYS)) return null;
   const npcId = idText(raw.npcId); const goalId = idText(raw.goalId); const planId = idText(raw.planId);
   if (!npcId || !goalId || !planId) return null;
   const stage = integer(raw.stage, 0, 3); const progress = integer(raw.progress, 0, 100);
   const dueTurn = integer(raw.dueTurn, 0, MAX_TURN);
   if (stage === null || progress === null || dueTurn === null) return null;
   const outcomes = ['achieved', 'settled', 'drifted'];
-  if (raw.outcome !== undefined && !outcomes.includes(String(raw.outcome))) return null;
-  const causeIds = idList(raw.causeIds, 16);
+  if (raw.outcome !== undefined && (typeof raw.outcome !== 'string' || !outcomes.includes(raw.outcome))) return null;
+  const causeIds = idList(raw.causeIds, 8);
   if (!causeIds) return null;
   return {
     npcId, goalId, planId, stage, progress, dueTurn, causeIds,
@@ -309,29 +333,106 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
   if (until === null) return null;
   if (work === 'normal' ? until !== undefined : until === undefined) return null;
   if (raw.contract === 2) {
-    const opportunities = raw.opportunities === undefined ? [] : (Array.isArray(raw.opportunities) && raw.opportunities.length <= MAX_OPPORTUNITIES ? raw.opportunities.map(decodeOpportunity) : null);
-    if (!opportunities || opportunities.some((item) => item === null)) return null;
-    const competitions = raw.competitions === undefined ? [] : (Array.isArray(raw.competitions) && raw.competitions.length <= MAX_COMPETITIONS ? raw.competitions.map(decodeCompetition) : null);
-    if (!competitions || competitions.some((item) => item === null)) return null;
-    const outcomes = raw.outcomes === undefined ? [] : (Array.isArray(raw.outcomes) && raw.outcomes.length <= MAX_OUTCOMES ? raw.outcomes.map(decodeOutcome) : null);
-    if (!outcomes || outcomes.some((item) => item === null)) return null;
-    const evaluations = raw.evaluations === undefined ? [] : (Array.isArray(raw.evaluations) && raw.evaluations.length <= MAX_EVALUATIONS ? raw.evaluations.map(decodeEvaluation) : null);
-    if (!evaluations || evaluations.some((item) => item === null)) return null;
-    const causes = raw.causes === undefined ? [] : (Array.isArray(raw.causes) && raw.causes.length <= MAX_CAUSES ? raw.causes.map(decodeCause) : null);
-    if (!causes || causes.some((item) => item === null)) return null;
-    let previousCauseTurn = -1;
-    const causeIds = new Set<string>();
-    for (const cause of causes as LifeCauseRecord[]) {
-      if (cause.turn < previousCauseTurn) return null;
-      previousCauseTurn = cause.turn;
-      for (const parent of cause.causeIds) {
-        const parentCause = (causes as LifeCauseRecord[]).find((item) => item.id === parent);
-        if (!parentCause || parentCause.turn > cause.turn) return null;
-      }
-      causeIds.add(cause.id);
+    const ARRAY_KEYS = ['opportunities', 'competitions', 'outcomes', 'evaluations', 'causes', 'npcPlans'] as const;
+    for (const key of ARRAY_KEYS) {
+      if (!Array.isArray(raw[key])) return null;
     }
-    const npcPlans = raw.npcPlans === undefined ? [] : (Array.isArray(raw.npcPlans) && raw.npcPlans.length <= MAX_NPC_PLANS ? raw.npcPlans.map(decodeNpcPlan) : null);
-    if (!npcPlans || npcPlans.some((item) => item === null)) return null;
+    const rawOppList = raw.opportunities as unknown[];
+    const rawCompList = raw.competitions as unknown[];
+    const rawOutcomeList = raw.outcomes as unknown[];
+    const rawEvalList = raw.evaluations as unknown[];
+    const rawCauseList = raw.causes as unknown[];
+    const rawPlanList = raw.npcPlans as unknown[];
+    if (rawOppList.length > MAX_OPPORTUNITIES || rawCompList.length > MAX_COMPETITIONS
+      || rawOutcomeList.length > MAX_OUTCOMES || rawEvalList.length > MAX_EVALUATIONS
+      || rawCauseList.length > MAX_CAUSES || rawPlanList.length > MAX_NPC_PLANS) return null;
+    const opportunities = rawOppList.map((item) => decodeOpportunity(item, turn));
+    if (opportunities.some((item) => item === null)) return null;
+    const competitions = rawCompList.map(decodeCompetition);
+    if (competitions.some((item) => item === null)) return null;
+    const outcomes = rawOutcomeList.map(decodeOutcome);
+    if (outcomes.some((item) => item === null)) return null;
+    const evaluations = rawEvalList.map(decodeEvaluation);
+    if (evaluations.some((item) => item === null)) return null;
+    const causes = rawCauseList.map(decodeCause);
+    if (causes.some((item) => item === null)) return null;
+    const npcPlans = rawPlanList.map(decodeNpcPlan);
+    if (npcPlans.some((item) => item === null)) return null;
+    const goalIds = new Set((goals as LifeGoal[]).map((goal) => goal.id));
+    const oppById = new Map<string, LifeOpportunity>();
+    for (const opp of opportunities as LifeOpportunity[]) {
+      if (oppById.has(opp.id) || !goalIds.has(opp.goalId)) return null;
+      if (opp.since > turn || (opp.seenTurn !== undefined && opp.seenTurn > turn)) return null;
+      oppById.set(opp.id, opp);
+    }
+    const compById = new Map<string, LifeCompetition>();
+    for (const comp of competitions as LifeCompetition[]) {
+      if (compById.has(comp.id) || !oppById.has(comp.opportunityId)) return null;
+      compById.set(comp.id, comp);
+    }
+    const outcomeIds = new Set<string>();
+    for (const outcome of outcomes as LifeOutcome[]) {
+      if (outcomeIds.has(outcome.id)) return null;
+      if (outcome.competitionId !== undefined && !compById.has(outcome.competitionId)) return null;
+      outcomeIds.add(outcome.id);
+    }
+    const evalRoutes = new Set<string>();
+    for (const evaluation of evaluations as LifeEvaluation[]) {
+      if (evalRoutes.has(evaluation.routeId)) return null;
+      evalRoutes.add(evaluation.routeId);
+    }
+    const causeById = new Map<string, LifeCauseRecord>();
+    let previousCauseTurn = -1;
+    for (const cause of causes as LifeCauseRecord[]) {
+      if (causeById.has(cause.id)) return null;
+      if (cause.turn > turn || cause.turn < previousCauseTurn) return null;
+      previousCauseTurn = cause.turn;
+      causeById.set(cause.id, cause);
+    }
+    for (const cause of causes as LifeCauseRecord[]) {
+      for (const parentId of cause.causeIds) {
+        const parent = causeById.get(parentId);
+        if (!parent || parent.turn > cause.turn) return null;
+      }
+    }
+    // 禁止因果环(含同回合环):按父先子后做 DFS。
+    const visiting = new Set<string>();
+    const done = new Set<string>();
+    const dfs = (id: string): boolean => {
+      if (done.has(id)) return true;
+      if (visiting.has(id)) return false;
+      visiting.add(id);
+      for (const parentId of causeById.get(id)!.causeIds) {
+        if (!dfs(parentId)) return false;
+      }
+      visiting.delete(id);
+      done.add(id);
+      return true;
+    };
+    for (const cause of causes as LifeCauseRecord[]) {
+      if (!dfs(cause.id)) return null;
+    }
+    const factScope = new Set<string>([...causeById.keys(), ...outcomeIds]);
+    for (const collection of [...opportunities, ...competitions, ...outcomes, ...evaluations, ...npcPlans] as { causeIds: string[] }[]) {
+      for (const ref of collection.causeIds) {
+        if (!causeById.has(ref)) return null;
+      }
+    }
+    for (const evaluation of evaluations as LifeEvaluation[]) {
+      for (const fact of evaluation.factIds) {
+        if (!factScope.has(fact)) return null;
+      }
+    }
+    for (const outcome of outcomes as LifeOutcome[]) {
+      for (const fact of outcome.factIds) {
+        if (!factScope.has(fact)) return null;
+      }
+    }
+    const npcIds = new Set<string>();
+    for (const plan of npcPlans as LifeNpcPlan[]) {
+      if (npcIds.has(plan.npcId)) return null;
+      npcIds.add(plan.npcId);
+    }
     extraArrays = {
       opportunities: opportunities as LifeOpportunity[],
       competitions: competitions as LifeCompetition[],

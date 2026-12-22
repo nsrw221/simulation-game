@@ -5,7 +5,7 @@ import { LocalDriver } from './core/local-driver.js';
 import { createLifeState, decodeLife } from './core/life-contract.js';
 import { decodeWorldState, loadGameResult, saveGame, unsupportedWorldVersion } from './core/save.js';
 import type { KeyValueStorage } from './core/storage.js';
-import type { LifeState, WorldState } from './core/types.js';
+import type { LifeCauseRecord, LifeOpportunity, LifeState, WorldState } from './core/types.js';
 import { compileWorldModule } from './core/world-module.js';
 import { urbanWorld } from './scenarios/urban.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
@@ -512,4 +512,139 @@ test('[M1] 带恢复回合时也拒绝数组伪装的工作状态', () => {
   for (const work of [['normal'], ['resting'], { toString: null }]) {
     assert.equal(decodeLife({ ...sampleLife(), work, until: 2 }, 0), null);
   }
+});
+
+test('[M2.2-A] 合法非空 v2 图谱往返无损', () => {
+  const life = JSON.parse(JSON.stringify(createLifeState(true))) as LifeState;
+  life.causes = [
+    { id: 'cause-0-1', turn: 0, kind: 'state', change: [{ path: 'cash', before: 0, after: 100 }], causeIds: [], visibility: 'public' },
+    { id: 'cause-1-1', turn: 1, kind: 'opportunity', change: [], result: 'opp-review', causeIds: ['cause-0-1'], visibility: 'public' },
+  ];
+  life.opportunities = [{
+    id: 'opp-review', goalId: 'promotion', stage: 'review', status: 'offered',
+    since: 1, windowTurns: 2, windowLeft: 2, qualifiedWait: 0, causeIds: ['cause-1-1'],
+  }];
+  life.competitions = [{
+    id: 'comp-a', opportunityId: 'opp-review', actorIds: ['player', 'npc-peer'],
+    criteria: ['skill'], causeIds: ['cause-1-1'],
+  }];
+  life.outcomes = [{
+    id: 'out-a', routeId: 'career', competitionId: 'comp-a', result: 'achieved',
+    factIds: ['cause-0-1'], causeIds: ['cause-1-1'],
+  }];
+  life.evaluations = [{
+    routeId: 'career', initiated: true, completion: 80,
+    factIds: ['out-a', 'cause-0-1'], causeIds: ['cause-1-1'], rank: 'A', rewardTier: 'A',
+  }];
+  life.npcPlans = [{
+    npcId: 'npc-peer', goalId: 'peer-promotion', planId: 'plan-a',
+    stage: 1, progress: 25, dueTurn: 4, causeIds: ['cause-1-1'],
+  }];
+  const decoded = decodeLife(JSON.parse(JSON.stringify(life)), 1);
+  assert.deepEqual(decoded, life);
+});
+
+test('[M2.2-A] v2 非法图谱逐项拒绝且失败有公开原因', () => {
+  const base = () => JSON.parse(JSON.stringify(createLifeState(false))) as LifeState;
+  const cause = (id: string, parents: string[] = [], turn = 0): LifeCauseRecord =>
+    ({ id, turn, kind: 'state', change: [], causeIds: parents, visibility: 'public' });
+  const opp: LifeOpportunity = {
+    id: 'opp-test', goalId: 'promotion', stage: 'review', status: 'offered',
+    since: 0, windowTurns: 1, windowLeft: 1, qualifiedWait: 0, causeIds: [],
+  };
+  const cases: [string, (l: LifeState) => void][] = [
+    ['缺六数组任一项', (l) => { delete l.causes; }],
+    ['因果同回合环', (l) => { l.causes = [cause('cause-a', ['cause-b']), cause('cause-b', ['cause-a'])]; }],
+    ['因果未来回合', (l) => { l.causes = [cause('cause-a', [], 1)]; }],
+    ['因果重复 ID', (l) => { l.causes = [cause('cause-a'), cause('cause-a')]; }],
+    ['数组伪装枚举', (l) => { l.opportunities = [{ ...opp, status: ['offered'] } as never]; }],
+    ['机会引用缺失目标', (l) => { l.opportunities = [{ ...opp, goalId: 'missing' }]; }],
+    ['windowLeft 超窗口', (l) => { l.opportunities = [{ ...opp, windowLeft: 3, windowTurns: 1 }]; }],
+    ['qualifying 窗口非零', (l) => { l.opportunities = [{ ...opp, status: 'qualifying', windowLeft: 1 }]; }],
+    ['机会 since 未来', (l) => { l.opportunities = [{ ...opp, since: 5 }]; }],
+    ['评价 factIds 悬空', (l) => { l.evaluations = [{ routeId: 'stable', initiated: true, completion: 100, rank: 'S', rewardTier: 'S', factIds: ['missing'], causeIds: [] }]; }],
+    ['竞争引用缺失机会', (l) => { l.competitions = [{ id: 'comp-a', opportunityId: 'missing', actorIds: ['player'], criteria: ['skill'], causeIds: [] }]; }],
+    ['NPC 重复', (l) => { l.npcPlans = [
+      { npcId: 'npc-a', goalId: 'g', planId: 'p1', stage: 0, progress: 0, dueTurn: 1, causeIds: [] },
+      { npcId: 'npc-a', goalId: 'g', planId: 'p2', stage: 0, progress: 0, dueTurn: 1, causeIds: [] },
+    ]; }],
+    ['路线评价重复', (l) => { l.evaluations = [
+      { routeId: 'career', initiated: false, completion: 0, rank: 'C', rewardTier: 'C', factIds: [], causeIds: [] },
+      { routeId: 'career', initiated: false, completion: 0, rank: 'C', rewardTier: 'C', factIds: [], causeIds: [] },
+    ]; }],
+  ];
+  for (const [name, tamper] of cases) {
+    const life = base();
+    tamper(life);
+    assert.equal(decodeLife(JSON.parse(JSON.stringify(life)), 0), null, name);
+  }
+});
+
+test('[M2.2-A] 旧 (1,urban-v1) 档原样读写且不带六数组', () => {
+  const legacy = {
+    contract: 1, catalog: 'urban-v1', stories: false,
+    goals: [{ id: 'promotion', status: 'available', since: 0 }],
+    cash: 10, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+  };
+  const decoded = decodeLife(JSON.parse(JSON.stringify(legacy)), 0);
+  assert.deepEqual(decoded, legacy, 'v1 档原样解码,不升级不加键');
+  const withArrays = { ...legacy, opportunities: [] };
+  assert.equal(decodeLife(JSON.parse(JSON.stringify(withArrays)), 0), null, 'v1 携带 v2 键拒绝');
+  assert.equal(decodeLife({ ...legacy, contract: 2 }, 0), null, '混配 (2,urban-v1) 拒绝');
+  assert.equal(decodeLife({ ...legacy, catalog: 'urban-v2' }, 0), null, '混配 (1,urban-v2) 拒绝');
+});
+
+test('[M2.2-A] 混配主档与备份存储级只读保护,写拒绝原内容不变', () => {
+  for (const tamper of [
+    (life: LifeState) => { life.contract = 2 as LifeState['contract']; },
+    (life: LifeState) => { life.catalog = 'urban-v2' as LifeState['catalog']; },
+  ]) {
+    const storage = memoryStorage();
+    const first = newPhase1Game(21);
+    const second = newPhase1Game(22);
+    assert.equal(saveGame(storage, 'k', first).ok, true);
+    assert.equal(saveGame(storage, 'k', second).ok, true);
+    // 构造混配档:contract=2/catalog=urban-v1 或 contract=1/catalog=urban-v2。
+    const legacy = JSON.parse(JSON.stringify(second)) as Record<string, unknown>;
+    const life = legacy.life as Record<string, unknown>;
+    delete life.opportunities; delete life.competitions; delete life.outcomes;
+    delete life.evaluations; delete life.causes; delete life.npcPlans;
+    life.contract = 1; life.catalog = 'urban-v1';
+    tamper(life as unknown as LifeState);
+    storage.setItem('k', JSON.stringify({
+      format: 'simulation-game/envelope', envelopeVersion: 1,
+      savedAt: new Date().toISOString(), payload: legacy,
+    }));
+    const primaryBefore = storage.getItem('k');
+    const backupBefore = storage.getItem('k:backup');
+    const loaded = loadGameResult(storage, 'k');
+    assert.equal(loaded.status, 'unsupported', '混配必须读为 unsupported');
+    assert.equal(loaded.value, null);
+    assert.equal(saveGame(storage, 'k', newPhase1Game(23)).ok, false, '混配必须拒绝写入');
+    assert.equal(storage.getItem('k'), primaryBefore, '主档字节不变');
+    assert.equal(storage.getItem('k:backup'), backupBefore, '备份字节不变');
+  }
+});
+
+test('[M2.2-A] 旧 (1,urban-v1) 档 save/load 后待选与 RNG 原样', async () => {
+  const scenario = urbanScenario();
+  const legacyLife = {
+    contract: 1, catalog: 'urban-v1', stories: true,
+    goals: [
+      { id: 'promotion', status: 'available', since: 0 },
+      { id: 'project', status: 'available', since: 0 },
+    ],
+    cash: 10, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+  };
+  const base = createGame(scenario, 'local', 5, { phase1Rules: true, storyEvents: true });
+  const legacy = { ...base, life: legacyLife } as WorldState;
+  const driver = new LocalDriver();
+  const turn = await driver.presentTurn(legacy, scenario);
+  const pendingState: WorldState = { ...legacy, pending: turn.presentation, rngState: turn.nextRngState };
+  const storage = memoryStorage();
+  assert.equal(saveGame(storage, 'legacy', pendingState).ok, true, 'v1 待选档必须可写');
+  const loaded = loadGameResult(storage, 'legacy');
+  assert.equal(loaded.status, 'ok');
+  assert.deepEqual(loaded.value, pendingState, 'v1 档待选与 RNG 原样往返');
+  assert.equal(loaded.value!.life!.contract, 1, 'v1 档不升级');
 });

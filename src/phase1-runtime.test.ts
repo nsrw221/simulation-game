@@ -200,6 +200,7 @@ test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () =
     contract: 2, catalog: 'urban-v2', stories: false,
     goals: [{ id: 'promotion', status: 'available', since: 0 }],
     cash: 50, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+    opportunities: [], competitions: [], outcomes: [], evaluations: [], causes: [], npcPlans: [],
   };
   const broke = applyLifeTransaction(life, 1, { cash: -100, items: { laptop: 1 } });
   assert.equal(broke, null, '余额不足必须整体拒绝');
@@ -311,6 +312,7 @@ test('[M2] 资格满足时优先给机会:暂缓冷却后可重申由目录规�
     contract: 2, catalog: 'urban-v2', stories: false,
     goals: [{ id: 'promotion', status: 'available', since: 0 }],
     cash: 0, debt: 0, items: {}, commitments: [], work: 'normal', history: [],
+    opportunities: [], competitions: [], outcomes: [], evaluations: [], causes: [], npcPlans: [],
   };
   const pursuing = applyLifeTransaction(life, 2, {
     goals: [{ id: 'promotion', status: 'pursuing', due: 4 }],
