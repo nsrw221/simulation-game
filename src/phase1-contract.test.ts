@@ -648,3 +648,55 @@ test('[M2.2-A] 旧 (1,urban-v1) 档 save/load 后待选与 RNG 原样', async ()
   assert.deepEqual(loaded.value, pendingState, 'v1 档待选与 RNG 原样往返');
   assert.equal(loaded.value!.life!.contract, 1, 'v1 档不升级');
 });
+
+test('[M2.2-A] 边界回归:评价父因 16、机会原因不晚于出现、结果禁止自证环', () => {
+  const base = () => JSON.parse(JSON.stringify(createLifeState(false))) as LifeState;
+  // 评价 causeIds 上限 16:9 与 16 通过,17 拒绝
+  for (const count of [9, 16]) {
+    const life = base();
+    life.causes = Array.from({ length: count }, (_, index) => ({
+      id: `cause-${index}`, turn: 0, kind: 'state' as const, change: [], causeIds: [], visibility: 'public' as const,
+    }));
+    life.evaluations = [{
+      routeId: 'career', initiated: true, completion: 80,
+      factIds: ['cause-0'], causeIds: life.causes.map((cause) => cause.id), rank: 'A', rewardTier: 'A',
+    }];
+    assert.notEqual(decodeLife(JSON.parse(JSON.stringify(life)), 0), null, `父因 ${count} 应通过`);
+  }
+  const over = base();
+  over.causes = Array.from({ length: 17 }, (_, index) => ({
+    id: `cause-${index}`, turn: 0, kind: 'state' as const, change: [], causeIds: [], visibility: 'public' as const,
+  }));
+  over.evaluations = [{
+    routeId: 'career', initiated: true, completion: 80,
+    factIds: ['cause-0'], causeIds: over.causes.map((cause) => cause.id), rank: 'A', rewardTier: 'A',
+  }];
+  assert.equal(decodeLife(JSON.parse(JSON.stringify(over)), 0), null, '父因 17 应拒绝');
+
+  // 机会引用原因必须不晚于机会出现
+  const future = base();
+  future.causes = [{ id: 'cause-late', turn: 3, kind: 'state', change: [], causeIds: [], visibility: 'public' }];
+  future.opportunities = [{
+    id: 'opp-a', goalId: 'promotion', stage: 'review', status: 'offered',
+    since: 1, windowTurns: 2, windowLeft: 2, qualifiedWait: 0, causeIds: ['cause-late'],
+  }];
+  assert.equal(decodeLife(JSON.parse(JSON.stringify(future)), 3), null, '晚于出现回合的原因应拒绝');
+
+  // 结果 factIds 禁止自证/互证:只能引用 cause 或排在前面结果
+  const self = base();
+  self.outcomes = [{ id: 'out-a', routeId: 'career', result: 'achieved', factIds: ['out-a'], causeIds: [] }];
+  assert.equal(decodeLife(JSON.parse(JSON.stringify(self)), 0), null, '结果自证应拒绝');
+  const mutual = base();
+  mutual.outcomes = [
+    { id: 'out-a', routeId: 'career', result: 'achieved', factIds: ['out-b'], causeIds: [] },
+    { id: 'out-b', routeId: 'career', result: 'achieved', factIds: ['out-a'], causeIds: [] },
+  ];
+  assert.equal(decodeLife(JSON.parse(JSON.stringify(mutual)), 0), null, '结果互证环应拒绝');
+  const chain = base();
+  chain.causes = [{ id: 'cause-1', turn: 0, kind: 'state', change: [], causeIds: [], visibility: 'public' }];
+  chain.outcomes = [
+    { id: 'out-a', routeId: 'career', result: 'achieved', factIds: ['cause-1'], causeIds: [] },
+    { id: 'out-b', routeId: 'career', result: 'achieved', factIds: ['out-a'], causeIds: [] },
+  ];
+  assert.notEqual(decodeLife(JSON.parse(JSON.stringify(chain)), 0), null, '引用 cause 与前面结果应通过');
+});

@@ -190,7 +190,7 @@ function decodeEvaluation(raw: unknown): LifeEvaluation | null {
   const completion = integer(raw.completion, 0, 100);
   if (completion === null) return null;
   if (typeof raw.rank !== 'string' || !ranks.includes(raw.rank) || typeof raw.rewardTier !== 'string' || !ranks.includes(raw.rewardTier)) return null;
-  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 8);
+  const factIds = idList(raw.factIds, 32); const causeIds = idList(raw.causeIds, 16);
   if (!factIds || !causeIds) return null;
   // 防未启动冒领与空事实高评:initiated=false 不得高分高评;S/A 与满完成必须有事实
   if (!raw.initiated && (completion > 0 || raw.rank === 'S' || raw.rank === 'A' || raw.rewardTier === 'S' || raw.rewardTier === 'A')) return null;
@@ -420,12 +420,20 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     }
     for (const evaluation of evaluations as LifeEvaluation[]) {
       for (const fact of evaluation.factIds) {
-        if (!factScope.has(fact)) return null;
+        if (!causeById.has(fact) && !outcomeIds.has(fact)) return null;
       }
     }
+    const earlierOutcomeIds = new Set<string>();
     for (const outcome of outcomes as LifeOutcome[]) {
       for (const fact of outcome.factIds) {
-        if (!factScope.has(fact)) return null;
+        // 禁止自证/互证环:只许引用 cause,或排在本结果之前的结果
+        if (!causeById.has(fact) && !earlierOutcomeIds.has(fact)) return null;
+      }
+      earlierOutcomeIds.add(outcome.id);
+    }
+    for (const opp of opportunities as LifeOpportunity[]) {
+      for (const ref of opp.causeIds) {
+        if (causeById.get(ref)!.turn > opp.since) return null;
       }
     }
     const npcIds = new Set<string>();
