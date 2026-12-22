@@ -6,7 +6,7 @@ import { attributeLabel, scenarioAttributes } from './attributes.js';
 import { buildWorldPrompt } from './world-module.js';
 import { checkRequirement, constraintPrompt } from './world-rules.js';
 import type {
-  ActionIntent, ActionResolution, AutoTurnResult, ChoiceEffect, GameMode, Scenario, Stats, TurnPresentation, WorldState,
+  ActionIntent, ActionResolution, AutoTurnResult, ChoiceEffect, GameMode, LifeRules, Scenario, Stats, TurnPresentation, WorldState,
 } from './types.js';
 
 export interface ApiDriverConfig {
@@ -489,6 +489,11 @@ export class ApiDriver implements ModeDriver {
   private healthScope = '';
   private lastIntentSource: GameMode = 'api';
   constructor(private readonly config: ApiDriverConfig) {}
+
+  /** 转发给本地回退驱动:API 失败回退后的待选与手动本地同权,含人生主动选项。 */
+  setLifeRules(rules: LifeRules | undefined): void {
+    this.fallback.setLifeRules(rules);
+  }
 
   /** 由 GameSession 注入会话作用域；同一会话内新建的 ApiDriver 共享熔断与退避状态。 */
   setHealthScope(scope: string): void {

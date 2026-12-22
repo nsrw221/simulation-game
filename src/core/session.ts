@@ -9,11 +9,15 @@ import {
   isGrowthRulesState, isGrowthTrainingCommandText,
 } from './growth-rules.js';
 import { adjudicateAction } from './free-action.js';
+import {
+  isLifeChoiceId, settleLifeCommand, withLifeOffers,
+} from './life-runtime.js';
+import { nextRandom } from './rng.js';
 import { snapshotForScenario } from './world-module.js';
 import type { KeyValueStorage, StorageReadStatus, StorageWriteResult } from './storage.js';
 import type { GrowthBreakthroughPreview } from './growth-rules.js';
 import type {
-  ActionCheck, ActionRecord, ActionResolution, AutoTurnResult, GameMode, Scenario, WorldSnapshot, WorldState,
+  ActionCheck, ActionRecord, ActionResolution, AutoTurnResult, GameMode, LifeRules, Scenario, WorldSnapshot, WorldState,
 } from './types.js';
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
@@ -54,6 +58,8 @@ export interface GameSessionDeps {
   onStateCommitted?: (state: WorldState | null) => void;
   /** 结局状态写入单局存档前调用；用于先幂等持久化奖励队列，失败则中止本次提交。 */
   onBeforeEndingCommit?: (state: WorldState) => StorageWriteResult;
+  /** 人生规则注入:v6 待选追加主动选项,choose/看海统一走 settleLifeCommand 结算。 */
+  lifeRules?: LifeRules;
 }
 
 /**
@@ -118,7 +124,10 @@ export class GameSession {
   }
 
   private createDriver(mode: GameMode): ModeDriver {
-    return this.bindApiDriver(this.deps.createDriver(mode));
+    const driver = this.bindApiDriver(this.deps.createDriver(mode));
+    const lifeAware = driver as { setLifeRules?: (rules: LifeRules | undefined) => void };
+    if (typeof lifeAware.setLifeRules === 'function') lifeAware.setLifeRules(this.deps.lifeRules);
+    return driver;
   }
 
   /**
@@ -294,6 +303,18 @@ export class GameSession {
       if (!pending) throw new Error('当前没有待抉择事件。');
       const selected = pending.choices.find((choice) => choice.id === choiceId);
       if (!selected) throw new Error('该选项不属于当前回合。');
+      if (isLifeChoiceId(selected.id)) {
+        if (!this.deps.lifeRules) throw new Error('人生规则未注入，已拒绝结算。');
+        const settled = settleLifeCommand(state, this.deps.lifeRules, {
+          runId: state.runId ?? '', turn: state.turn,
+          eventId: pending.eventId ?? '', choiceId: selected.id,
+        });
+        if (!settled.ok) throw new Error(settled.reason);
+        const committed = this.commitState(settled.state);
+        if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+        if (settled.state.status === 'playing') await this.requestPresentationAfterCommit(epoch, signal);
+        return;
+      }
       const next = applyChoice(state, selected, state.rngState, this.scenario);
       const committed = this.commitState(next);
       if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
@@ -484,6 +505,42 @@ export class GameSession {
         }
       }
       const driver = this.createDriver(state.mode);
+      if (driver.mode === 'local' && state.life && this.deps.lifeRules) {
+        // 看海与手动同权:同一待选(含人生主动选项)、同一随机消耗,跳过 check 不可执行项。
+        const { presentation, nextRngState } = await driver.presentTurn(state, this.scenario, { signal });
+        if (epoch !== this.epoch) return;
+        this.noteDriver(driver);
+        const executable = presentation.choices.filter((choice) => {
+          if (!isLifeChoiceId(choice.id)) return true;
+          return this.deps.lifeRules!.check(state, {
+            runId: state.runId ?? '', turn: state.turn,
+            eventId: presentation.eventId ?? '', choiceId: choice.id,
+          }).ok;
+        });
+        const pool = executable.length > 0 ? executable : presentation.choices;
+        const { value, nextState } = nextRandom(nextRngState);
+        const choice = pool[Math.floor(value * pool.length)];
+        if (isLifeChoiceId(choice.id)) {
+          const settled = settleLifeCommand(state, this.deps.lifeRules, {
+            runId: state.runId ?? '', turn: state.turn,
+            eventId: presentation.eventId ?? '', choiceId: choice.id,
+          });
+          if (!settled.ok) throw new Error(settled.reason);
+          const committed = this.commitState(settled.state);
+          if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+          return;
+        }
+        const committed = this.commitState(applyAutoTurn(state, {
+          eventId: presentation.eventId,
+          title: presentation.title,
+          narration: presentation.narration,
+          label: choice.label,
+          outcome: choice.outcomeText,
+          effect: choice.effect,
+        }, nextState, this.scenario));
+        if (!committed.ok) throw new Error(committed.error ?? '存档写入失败，请重试。');
+        return;
+      }
       const { result, nextRngState } = await driver.presentAutoTurn(state, this.scenario, { signal });
       if (epoch !== this.epoch) return;
       this.noteDriver(driver);

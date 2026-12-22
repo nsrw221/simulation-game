@@ -1,0 +1,227 @@
+import { decodeLife } from './life-contract.js';
+import type {
+  LifeCommand, LifeGoal, LifeGoalStatus, LifeResult, LifeRules, LifeState,
+  TurnPresentation, WorldState,
+} from './types.js';
+
+type LifeWork = LifeState['work'];
+
+/**
+ * Phase 1 人生规则的运行时骨架(A)。目录(B)通过 LifeRules 注入世界规则:
+ * offers/check 只读不耗 RNG;resolve 在副本上一次结算。本模块负责
+ * 待选拼接、统一提交校验、资源原子结算、过劳/休整与经历防重,
+ * 不含任何具体世界剧情。
+ */
+
+/** 人生主动选项在待选里的保留 ID 前缀;目录 ID 只允许 [a-z0-9-],不会冲突。 */
+export const LIFE_CHOICE_PREFIX = 'life:';
+
+/** 精力耗尽进入过劳时恢复的最低精力;具体数值由 M2 测试确定,禁止无条件回血。 */
+export const OVERWORK_RECOVERY_HEALTH = 1;
+
+/** 过劳/休整/停职状态的持续回合数;到期再评估。 */
+export const WORK_RECOVERY_TURNS = 1;
+
+export function isLifeChoiceId(choiceId: string): boolean {
+  return choiceId.startsWith(LIFE_CHOICE_PREFIX);
+}
+
+export function lifeChoiceId(offerId: string): string {
+  return `${LIFE_CHOICE_PREFIX}${offerId}`;
+}
+
+/**
+ * 把 check 通过的人生机会追加进待选,不覆盖既有选项。
+ * 追加选项 effect 为空:结算只走 settleLifeCommand → rules.resolve,不发旧效果。
+ */
+export function withLifeOffers(
+  presentation: TurnPresentation,
+  state: Readonly<WorldState>,
+  rules: LifeRules,
+): TurnPresentation {
+  if (!state.life) return presentation;
+  const existing = new Set(presentation.choices.map((choice) => choice.id));
+  const extra = rules.offers(state)
+    .filter((offer) => !existing.has(lifeChoiceId(offer.id)))
+    .filter((offer) => rules.check(state, {
+      runId: state.runId ?? '',
+      turn: state.turn,
+      eventId: presentation.eventId ?? '',
+      choiceId: lifeChoiceId(offer.id),
+    }).ok)
+    .map((offer) => ({
+      id: lifeChoiceId(offer.id),
+      label: offer.label,
+      outcomeText: '',
+      effect: {} as const,
+      eventId: presentation.eventId,
+    }));
+  if (extra.length === 0) return presentation;
+  return { ...presentation, choices: [...presentation.choices, ...extra] };
+}
+
+/** 由待选中的人生选项构造命令;选项不存在或不是人生选项时返回 null。 */
+export function lifeCommandFrom(state: Readonly<WorldState>, choiceId: string): LifeCommand | null {
+  if (!state.life || !state.runId || !state.pending?.eventId) return null;
+  if (!state.pending.choices.some((choice) => choice.id === choiceId && isLifeChoiceId(choice.id))) {
+    return null;
+  }
+  return { runId: state.runId, turn: state.turn, eventId: state.pending.eventId, choiceId };
+}
+
+/**
+ * 统一提交入口:校验局身份、回合、待选与选项,再交给 rules.check/resolve。
+ * 全程不消耗 RNG、不扣资源;拒绝时返回原因,调用方保留原状态与原待选。
+ * 成功后在 resolve 副本上推进回合(清待选、月推、日志、到期再评估)。
+ */
+export function settleLifeCommand(
+  state: Readonly<WorldState>,
+  rules: LifeRules,
+  cmd: LifeCommand,
+): LifeResult {
+  if (!state.life) return { ok: false, reason: '本局未启用人生规则。' };
+  if (state.runId !== cmd.runId) return { ok: false, reason: '局身份不符,已拒绝结算。' };
+  if (state.turn !== cmd.turn) return { ok: false, reason: '待选已过期,已拒绝结算。' };
+  if (!state.pending || state.pending.eventId !== cmd.eventId) {
+    return { ok: false, reason: '待选事件不符,已拒绝结算。' };
+  }
+  const choice = state.pending.choices.find((item) => item.id === cmd.choiceId);
+  if (!choice || !isLifeChoiceId(choice.id)) return { ok: false, reason: '该选项不属于当前回合。' };
+  const gate = rules.check(state, cmd);
+  if (!gate.ok) return { ok: false, reason: gate.reason };
+  const result = rules.resolve(state, cmd);
+  if (!result.ok) return result;
+  return { ok: true, state: advanceLifeTurn(result.state, choice.label) };
+}
+
+/** 人生主动选项结算后的回合推进:清待选、月推进、写日志、work 到期再评估。 */
+export function advanceLifeTurn(state: WorldState, label: string): WorldState {
+  const next = state;
+  delete next.pending;
+  next.turn++;
+  let month = next.month ?? 1;
+  let year = next.year;
+  month += 1;
+  if (month > 12) {
+    month = 1;
+    year += 1;
+    next.characters[next.playerId].age += 1;
+  }
+  next.month = month;
+  next.year = year;
+  next.week = 1;
+  next.log.push({ turn: next.turn, year, month, text: `主动安排:${label}` });
+  tickLifeWork(next);
+  return next;
+}
+
+/**
+ * 目录交易的最小原子描述;B(真实目录)用它表达结算,不做任何剧情判断。
+ */
+export interface LifeTransaction {
+  cash?: number;
+  debt?: number;
+  /** 物品出入库:正数入库、负数消耗,归零自动删除。 */
+  items?: Record<string, number>;
+  commitments?: { add?: string[]; remove?: string[] };
+  goals?: { id: string; status: LifeGoalStatus; since?: number; due?: number; reason?: string }[];
+  work?: LifeWork;
+  until?: number;
+  history?: { eventId: string; choiceId: string }[];
+}
+
+/**
+ * 资源与目标的原子结算:任何一项不足、越界或重复都整体拒绝并返回 null,
+ * 源 life 不变。结果仍经 decodeLife 结构校验,防止目录写入非法状态。
+ */
+export function applyLifeTransaction(
+  life: LifeState,
+  turn: number,
+  tx: LifeTransaction,
+): LifeState | null {
+  const next: LifeState = structuredClone(life);
+  if (tx.cash !== undefined) {
+    if (!Number.isInteger(tx.cash)) return null;
+    next.cash += tx.cash;
+  }
+  if (tx.debt !== undefined) {
+    if (!Number.isInteger(tx.debt)) return null;
+    next.debt += tx.debt;
+  }
+  if (tx.items) {
+    for (const [id, delta] of Object.entries(tx.items)) {
+      if (!Number.isInteger(delta)) return null;
+      const count = (next.items[id] ?? 0) + delta;
+      if (count <= 0) delete next.items[id];
+      else next.items[id] = count;
+    }
+  }
+  if (tx.commitments?.add) {
+    for (const id of tx.commitments.add) {
+      if (next.commitments.includes(id)) return null;
+      next.commitments.push(id);
+    }
+  }
+  if (tx.commitments?.remove) {
+    for (const id of tx.commitments.remove) {
+      const index = next.commitments.indexOf(id);
+      if (index < 0) return null;
+      next.commitments.splice(index, 1);
+    }
+  }
+  if (tx.goals) {
+    for (const update of tx.goals) {
+      const index = next.goals.findIndex((goal) => goal.id === update.id);
+      if (index < 0) return null;
+      const current = next.goals[index];
+      next.goals[index] = {
+        id: current.id,
+        status: update.status,
+        since: update.since ?? current.since,
+        ...(update.due !== undefined ? { due: update.due } : {}),
+        ...(update.reason !== undefined ? { reason: update.reason } : {}),
+      } satisfies LifeGoal;
+    }
+  }
+  if (tx.work !== undefined) {
+    next.work = tx.work;
+    if (tx.until !== undefined) next.until = tx.until;
+    else delete next.until;
+  } else if (tx.until !== undefined) {
+    next.until = tx.until;
+  }
+  if (tx.history) {
+    for (const entry of tx.history) {
+      if (next.history.some((item) => item.eventId === entry.eventId && item.choiceId === entry.choiceId)) {
+        return null;
+      }
+      next.history.push({ turn, eventId: entry.eventId, choiceId: entry.choiceId });
+    }
+  }
+  return decodeLife(next, Math.max(turn, next.history.reduce((max, item) => Math.max(max, item.turn), 0)));
+}
+
+/** 结算回合推进后调用:work 到期且精力为正则回到 normal,否则延长恢复期。 */
+export function tickLifeWork(state: WorldState): void {
+  const life = state.life;
+  if (!life || life.work === 'normal' || life.until === undefined) return;
+  if (state.turn < life.until) return;
+  const player = state.characters[state.playerId];
+  if (player.stats.health > 0) {
+    life.work = 'normal';
+    delete life.until;
+  } else {
+    life.until = state.turn + WORK_RECOVERY_TURNS;
+  }
+}
+
+/** checkEnding 用:有 life 的局把精力耗尽改写为过劳,替代通用陨落;返回是否拦截。 */
+export function enterOverworkInsteadOfEnding(state: WorldState): boolean {
+  const life = state.life;
+  if (!life) return false;
+  life.work = 'overwork';
+  life.until = state.turn + WORK_RECOVERY_TURNS;
+  const player = state.characters[state.playerId];
+  player.stats.health = OVERWORK_RECOVERY_HEALTH;
+  return true;
+}

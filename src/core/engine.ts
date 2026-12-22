@@ -1,3 +1,6 @@
+import {
+  enterOverworkInsteadOfEnding, tickLifeWork,
+} from './life-runtime.js';
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { isCharacterDead } from './rules.js';
@@ -835,6 +838,8 @@ function settleYear(
   }
   applyEffects(state, result.effect, scenario);
   const social = applySocialImpact(state, scenario, result.effect.society);
+  // 有 life 的局先推进过劳/休整的到期再评估,再检查致命后果。
+  tickLifeWork(state);
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);
   let news: string[] = [];
@@ -887,6 +892,14 @@ export function checkEnding(state: WorldState, scenario: Scenario): void {
     if (!state.flags.includes(`secret:${hidden.id}`)) applyHiddenBranch(state, hidden, scenario);
     state.ending = `【${hidden.title}】${hidden.narration}`;
   } else if (player.stats.health <= 0) {
+    // 有 life 的局:精力耗尽先进入过劳并给出恢复期,由运行时拦截通用陨落。
+    if (enterOverworkInsteadOfEnding(state)) {
+      state.log.push({
+        turn: state.turn, year: state.year, month: state.month, week: state.week,
+        text: '精力耗尽,你被迫停下来休整。',
+      });
+      return;
+    }
     state.ending = `【陨落】${dateLabel(state)}，${player.name} 气血耗尽，旅途终止。`;
   } else if (player.age >= player.lifespan) {
     state.ending = `【寿终】${player.name} 享年 ${player.age} 岁，寿元耗尽，化为尘土。`;
