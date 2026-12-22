@@ -155,6 +155,15 @@ test('meta save and delete use the versioned store and return failures', () => {
   assert.match(result.error ?? '', /写入失败/);
 });
 
+test('[M2.2-C2] prepared 缺省保持旧行为:档位变化不改未领取准备(旧世界/v1)', () => {
+  let meta = emptyMeta();
+  const first = ensurePreparedReward(meta, 'S', 'modern', 'run-legacy', () => 0.2);
+  const after = ensurePreparedReward(first.meta, 'B', 'modern', 'run-legacy', () => 0.9);
+  assert.equal(after.created, false);
+  assert.equal(after.reward?.rank, 'S', '缺省不改档,保留旧预备档(原行为)');
+  assert.equal(after.meta.pendingRewards!.length, 1);
+});
+
 test('[M2.2-C2] prepared 同档重试不重抽,改档重建未领取准备,不碰 ready/已领', () => {
   let meta = emptyMeta();
   const first = ensurePreparedReward(meta, 'S', 'modern', 'run-x', () => 0.2);
@@ -165,7 +174,7 @@ test('[M2.2-C2] prepared 同档重试不重抽,改档重建未领取准备,不�
   assert.equal(retry.reward?.id, first.reward?.id);
   assert.equal(retry.meta.pendingRewards!.length, 1);
   // 写失败后玩家改选低档:prepared 按最终档重建,仍只有一条,旧预备档消失。
-  const rebuilt = ensurePreparedReward(first.meta, 'B', 'modern', 'run-x', () => 0.5);
+  const rebuilt = ensurePreparedReward(first.meta, 'B', 'modern', 'run-x', () => 0.5, true);
   assert.equal(rebuilt.created, true);
   assert.equal(rebuilt.reward?.rank, 'B');
   assert.equal(rebuilt.meta.pendingRewards!.length, 1);
@@ -210,7 +219,8 @@ test('[M2.2-C2] 结局写失败重试与改选走真实队列:重试不重抽,�
     lifeRules: urbanLifeRules, lifePriority: urbanLifePriority,
     onBeforeEndingCommit: (state: import('./core/types.js').WorldState) => {
       const meta = loadMetaResult(guarded, 'meta').value ?? emptyMeta();
-      const result = ensurePreparedReward(meta, state.endingRank?.rank ?? 'D', 'modern', state.runId ?? 'run', () => 0.3);
+      const structuredEval = state.life?.contract === 2 && Array.isArray(state.life.evaluations);
+      const result = ensurePreparedReward(meta, state.endingRank?.rank ?? 'D', 'modern', state.runId ?? 'run', () => 0.3, structuredEval);
       const saved = saveMeta(guarded, result.meta, 'meta');
       return saved.ok ? { ok: true as const } : { ok: false as const, error: saved.error ?? 'meta 失败' };
     },

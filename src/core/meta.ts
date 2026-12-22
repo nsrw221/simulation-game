@@ -244,6 +244,8 @@ export function ensurePreparedReward(
   scope: TalentScope,
   runId: string,
   random: () => number = trueRandom,
+  /** 仅都市人生 v6(结构化评价)显式启用改档重建;旧世界/v1 缺省保持原行为。 */
+  allowTierRebuild = false,
 ): EnsurePendingRewardResult {
   const base = normalizeMeta(meta);
   if (base.claimedRunIds?.includes(runId)) return { meta: base, created: false };
@@ -251,7 +253,7 @@ export function ensurePreparedReward(
   if (existing) {
     // 同档重试不重抽;档位变化且仍未领取(prepared)时按最终实际奖励重建,
     // 不重复入队、不覆盖 ready/已领,旧预备档不能冒领。
-    if (existing.status === 'prepared' && existing.rank !== rank) {
+    if (allowTierRebuild && existing.status === 'prepared' && existing.rank !== rank) {
       const rebuilt = generatePendingReward(rank, scope, runId, random, 'prepared');
       return {
         meta: { ...base, pendingRewards: (base.pendingRewards ?? []).map((reward) => reward.runId === runId ? rebuilt : reward) },

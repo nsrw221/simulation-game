@@ -556,7 +556,8 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     }
     const hadPending = getCurrentPendingReward(meta) !== undefined;
     try {
-      const ensured = ensurePreparedReward(meta, target.endingRank.rank, scopeForScenario(), target.runId);
+      const structuredEval = target.life?.contract === 2 && Array.isArray(target.life.evaluations);
+      const ensured = ensurePreparedReward(meta, target.endingRank.rank, scopeForScenario(), target.runId, undefined, structuredEval);
       if (!ensured.created) return { ok: true };
       const saved = commitMeta(ensured.meta);
       if (saved.ok && !hadPending) rewardSelection = [];
