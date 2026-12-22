@@ -145,6 +145,7 @@ test('[M2] GameSession.choose 走统一提交,resolve 一次结算并写档', as
   assert.equal(after.turn, before.turn + 1);
   assert.equal(after.life?.goals.find((goal) => goal.id === 'promotion')?.status, 'pursuing');
   assert.deepEqual(after.life?.history, [{ turn: before.turn, eventId: 'life-entry', choiceId: 'apply-review' }]);
+  assert.equal(after.timeline.at(-1)?.eventId, 'life-apply-review', '主动选择不能消耗未选的随机事件');
   const reloaded = loadRoundTrip(after);
   assert.deepEqual(reloaded, after);
 });
@@ -319,7 +320,7 @@ test('[M2] 资格满足时优先给机会:暂缓冷却后可重申由目录规�
 });
 
 test('[M2返修] 看海:多合法 offer 本地与模拟 API 同分支,隔离副本仅提交一次', async () => {
-  // 三个始终合法的 offer,保证多轮看海必然选中人生选项。
+  // 晋升里程碑只可结算一次，其他两个选项允许重复。
   const richRules: LifeRules = {
     ...testRules(),
     offers: (state) => (state.life ? [
@@ -328,6 +329,7 @@ test('[M2返修] 看海:多合法 offer 本地与模拟 API 同分支,隔离副�
       { id: 'networking', label: '约人喝茶', needs: [], costs: [], risks: [], goals: [] },
     ] : []),
     check: (state, cmd) => (state.life && cmd.choiceId.startsWith(LIFE_CHOICE_PREFIX)
+      && !(cmd.choiceId === 'life:apply-review' && state.life.history.some(e => e.choiceId === 'apply-review'))
       ? { ok: true } : { ok: false, reason: '未知' }),
     resolve: (state, cmd) => {
       const next: WorldState = structuredClone(state);
@@ -348,7 +350,7 @@ test('[M2返修] 看海:多合法 offer 本地与模拟 API 同分支,隔离副�
   for (const mode of ['local', 'api'] as const) {
     const storage = memoryStorage();
     const session = new GameSession(sessionDeps({ storage, lifeRules: richRules }));
-    const started = await session.start(mode, true, undefined, { phase1Rules: true, storyEvents: true });
+    const started = await session.start(mode, true, s => ({ ...s, seed: 5, rngState: 5 }), { phase1Rules: true, storyEvents: true });
     assert.equal(started.ok, true, `${mode} 开局失败:${started.error ?? ''}`);
     let pickedLife = false;
     for (let step = 0; step < 12; step += 1) {
@@ -440,4 +442,50 @@ test('[M2返修] 主动选项经引擎结算:生命耗尽同样进过劳,不写�
   assert.equal(next.turn, withPendingState.turn + 1);
   assert.equal(next.timeline.length, withPendingState.timeline.length + 1, '时间线必须经引擎写一条');
   assert.equal(next.pending, undefined);
+});
+
+test('[M2] v6 手动 API 由本地给出待选，规则拒绝不泄漏副本变更', async () => {
+  let requests = 0;
+  const rules = testRules();
+  rules.resolve = state => {
+    state.life!.cash = 888;
+    return { ok: false, reason: '拒绝' };
+  };
+  const session = new GameSession(sessionDeps({
+    lifeRules: rules,
+    createDriver: () => new ApiDriver({
+      baseUrl: 'http://127.0.0.1:9', apiKey: 'test', model: 'test',
+      fetchImpl: async () => { requests++; throw new Error('mock'); },
+    }),
+  }));
+  assert.ok((await session.start('api', false, undefined, { phase1Rules: true })).ok);
+  const before = structuredClone(session.getState());
+  assert.ok(before?.pending?.choices.some(c => c.id === 'life:apply-review'));
+  assert.equal((await session.choose('life:apply-review')).ok, false);
+  assert.deepEqual(session.getState(), before);
+  assert.equal(requests, 0);
+});
+
+test('[M2] 过劳提供独立的恢复回合，读档不重抽，恢复后再开放工作', async () => {
+  const deps = sessionDeps({ lifeRules: testRules() });
+  const session = new GameSession(deps);
+  const started = await session.start('local', false, state => {
+    state.life!.work = 'overwork';
+    state.life!.until = state.turn + 1;
+    state.characters[state.playerId].stats.health = 1;
+    return state;
+  }, { phase1Rules: true });
+  assert.ok(started.ok);
+  const before = structuredClone(session.getState()!);
+  assert.deepEqual(before.pending!.choices.map(c => c.id), ['recover']);
+  assert.equal((await session.submitAction('接项目')).ok, false);
+  const restored = new GameSession(deps);
+  assert.deepEqual(restored.getState()!.pending, before.pending);
+  assert.equal(restored.getState()!.rngState, before.rngState);
+  assert.ok((await restored.choose('recover')).ok);
+  const after = restored.getState()!;
+  assert.equal(after.turn, before.turn + 1);
+  assert.equal(after.life!.work, 'normal');
+  assert.ok(after.characters[after.playerId].stats.health > 1);
+  assert.ok(after.pending!.choices.some(c => c.id === 'life:apply-review'));
 });

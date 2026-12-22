@@ -92,13 +92,14 @@ export function settleLifeCommand(
   if (!choice || !isLifeChoiceId(choice.id)) return { ok: false, reason: '该选项不属于当前回合。' };
   const gate = rules.check(state, cmd);
   if (!gate.ok) return { ok: false, reason: gate.reason };
-  const result = rules.resolve(state, cmd);
+  const result = rules.resolve(structuredClone(state), cmd);
   if (!result.ok) return result;
   // 引擎共用回合结算:月推/跨年/时间线/过劳到期/结局检查,不在运行时私自实现。
   const settled = applyAutoTurn({ ...result.state, pending: state.pending }, {
-    eventId: state.pending.eventId,
-    title: state.pending.title,
-    narration: state.pending.narration,
+    // 时间线标记实际采取的行动，不能让未选中的一次性事件失效。
+    eventId: 'life-' + cmd.choiceId.slice(LIFE_CHOICE_PREFIX.length),
+    title: choice.label,
+    narration: '你选择主动安排这一回合。',
     label: choice.label,
     outcome: choice.outcomeText || choice.label,
     effect: {},
@@ -191,7 +192,7 @@ export function applyLifeTransaction(
       next.history.push({ turn, eventId: entry.eventId, choiceId: entry.choiceId });
     }
   }
-  return decodeLife(next, Math.max(turn, next.history.reduce((max, item) => Math.max(max, item.turn), 0)));
+  return decodeLife(next, turn);
 }
 
 /**

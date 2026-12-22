@@ -304,7 +304,8 @@ export class GameSession {
       if (!pending) throw new Error('当前没有待抉择事件。');
       const selected = pending.choices.find((choice) => choice.id === choiceId);
       if (!selected) throw new Error('该选项不属于当前回合。');
-      if (state.life && this.deps.lifeRules && isLifeChoiceId(selected.id)) {
+      if (state.life && isLifeChoiceId(selected.id)) {
+        if (!this.deps.lifeRules) throw new Error('人生规则未加载，保留当前待选。');
         const settled = settleLifeCommand(state, this.deps.lifeRules, {
           runId: state.runId ?? '', turn: state.turn,
           eventId: pending.eventId ?? '', choiceId: selected.id,
@@ -330,6 +331,7 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
+      if (state.life?.work === 'overwork') throw new Error('精力已耗尽，请先休整。');
       if (isGrowthRulesState(state)) {
         if (/突破/.test(text)) {
           // 自由行动里的突破只到只读预览；不改状态、不消耗随机数。
@@ -505,6 +507,7 @@ export class GameSession {
         }
       }
       const driver = this.createDriver(state.mode);
+      if (state.life && !this.deps.lifeRules) throw new Error('人生规则未加载，无法自动推进。');
       if (state.life && this.deps.lifeRules) {
         // v6 看海与手动同走权威本地待选(含人生主动选项),避免 API 原创绕过;
         // 在隔离副本上挂 presentation 校验,成功仅提交一次,拒绝不耗 RNG。

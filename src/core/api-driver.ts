@@ -790,7 +790,7 @@ export class ApiDriver implements ModeDriver {
     if (options?.signal?.aborted || this.config.signal?.aborted) {
       throw new ApiRequestError('请求已取消', { kind: 'aborted' });
     }
-    return !!state.pending || scenario.eventPool.some(usesEventModules) ||
+    return !!state.life || !!state.pending || scenario.eventPool.some(usesEventModules) ||
       !!scenario.buildDynamicEvents?.(state).some(usesEventModules);
   }
 

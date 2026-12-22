@@ -109,6 +109,18 @@ export class LocalDriver implements ModeDriver {
 
   async presentTurn(state: WorldState, scenario: Scenario, _options?: DriverOptions) {
     if (state.pending) return { presentation: state.pending, nextRngState: state.rngState };
+    if (state.life?.work === 'overwork') {
+      const eventId = 'life-recovery';
+      return {
+        nextRngState: state.rngState,
+        presentation: {
+          eventId, title: '精力耗尽', narration: '你需要暂停工作，留出时间恢复精力。',
+          source: 'local' as const,
+          choices: [{ id: 'recover', eventId, label: '休整一回合（精力 +6）',
+            outcomeText: '休整后，你重新有了精力。', effect: { stats: { health: 6 } } }],
+        },
+      };
+    }
     const { value, nextState } = nextRandom(state.rngState);
     const event = pickWeighted(eventPool(state, scenario), value);
     const resolved = scenario.resolveDynamicEvent?.(state, event, nextState);
