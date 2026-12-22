@@ -8,7 +8,7 @@
 - 仅新局 createGame 的显式 phase1Rules=true、内置 urban-life 创建钩子与 card 模块快照三者齐备才创建 v6。不得凭卡 ID、flags、模型输出、当前开关或存档缺字段推导权限。旧局无 life，禁止补写。v6 必须有 runId、完整开局快照、life，禁止 growth。缺项或非法组合拒绝读取，保留现有主备恢复和空档语义。未来版本不得回退旧备份覆盖。
 - WorldState.life?: LifeState。life.contract=1，life.catalog='urban-v1' 对应不可变本地规则、机会、文案及动态故事表，life.stories:boolean 固定开局选择。静态内容取 worldSnapshot.module，动态内容按 catalog 查随包保留的版本，禁止直接取最新 story-events-live。未知目录进入只读 unsupported。旧规则仍按原注册表路径走。
 - 本地规则用 (catalog,eventId,choiceId) 查找交易，禁止把新权限加入 ChoiceEffect、世界卡或 API。sanitizeEffect 和 decodeChoice 继续只处理旧效果。新局 pending 必须含本地生成的稳定事件与选择 ID，按冻结表及当前事实复核选项顺序和效果，缺失、重复、越权或清洗前后变化则拒绝。随机产生的选项保存抽取结果和抽后 rngState，恢复不重抽。模型只提供候选意图和叙事，不能自定 ID、效果、成本或奖励。API 失败回到同一本地待选。
-- save.ts 的 decodeState 读写均走 decodeLife，preservesSubmittedEventPayload 比较完整 life、pending、快照。严格校验类型、唯一 ID、上限与引用，拒绝未知键、危险对象键、数组冒充枚举、溢出和截断。失败不消耗 RNG、不扣款、不写成功文案。GameSession 延用串行、旧请求隔离及 meta-first 和 runId 防重。
+- save.ts 的 decodeState 读写均走 decodeLife，phase1PayloadConsistent 核对待选与快照，preservesSubmittedEventPayload 在写入前另比对 life、待选和时间线。严格校验类型、唯一 ID、上限与引用，拒绝未知键、危险对象键、数组冒充枚举、溢出和截断。失败不消耗 RNG、不扣款、不写成功文案。GameSession 沿用串行、旧请求隔离及 meta-first 和 runId 防重。
 
 ### M1 实施边界
 
@@ -55,12 +55,12 @@ interface LifeRules {
 
 ## 文件边界与验收
 
-M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实现 src/core/{save,life-contract,engine}.ts、src/scenarios/registry.ts 和 src/phase1-contract.test.ts。薄荷只读验收。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。签署 SHA 后才移交以下范围，未列文件先协调。
+M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实现 src/core/{save,life-contract,engine}.ts、src/scenarios/registry.ts 和 src/phase1-contract.test.ts。薄荷只读验收。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。以下为 M2 的文件归属预案，未派工。荔枝主开发，薄荷负责界面与独立验证，茉莉审核整合。任何人不得独自验收自己的实现。未列文件先协调。
 
 | M2 预案 | 允许修改 | 测试 |
 |---|---|---|
-| A 薄荷 | src/core/{engine,session,local-driver,api-driver,life-runtime}.ts | src/phase1-runtime.test.ts |
-| B 荔枝拟文并审核，茉莉接入 | src/scenarios/urban-life-v1.ts | src/phase1-urban.test.ts |
+| A 荔枝 | src/core/{engine,session,local-driver,api-driver,life-runtime}.ts | src/phase1-runtime.test.ts |
+| B 荔枝在 A 后接入，茉莉复核 | src/scenarios/urban-life-v1.ts | src/phase1-urban.test.ts |
 | C 薄荷在 A 后执行 | src/ui/{app.ts,style.css,timeline-view.ts} | src/phase1-ui.test.ts |
 
 禁止跨区改契约、旧故事库、世界卡协议或基准。M3 非作者复核，按 M0 配对种子和可见策略记录主动入口映射，分列达成、退场、进行中、意外死亡与过劳，测旧档、刷新、模拟 API、双宽度试玩。保留制作人验收，禁止直接发版。
