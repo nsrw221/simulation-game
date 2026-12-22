@@ -501,3 +501,9 @@ test('[M1返修] decodeLife 拒绝数组冒充 work 状态、超长 reason/commi
   controlChar.goals = [{ id: 'promo\ttion', status: 'available', since: 0 }];
   assert.equal(decodeLife(clone(controlChar), 0), null);
 });
+
+test('[M1] 带恢复回合时也拒绝数组伪装的工作状态', () => {
+  for (const work of [['normal'], ['resting'], { toString: null }]) {
+    assert.equal(decodeLife({ ...sampleLife(), work, until: 2 }, 0), null);
+  }
+});

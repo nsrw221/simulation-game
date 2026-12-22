@@ -129,7 +129,7 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     if (id === null || commitments.includes(id)) return null;
     commitments.push(id);
   }
-  if (!(WORK_STATES as readonly string[]).includes(String(raw.work))) return null;
+  if (typeof raw.work !== 'string' || !(WORK_STATES as readonly string[]).includes(raw.work)) return null;
   const work = raw.work as LifeState['work'];
   const until = raw.until === undefined ? undefined : integer(raw.until, 0, MAX_TURN);
   if (until === null) return null;
@@ -147,7 +147,7 @@ export function decodeLife(raw: unknown, turn: number): LifeState | null {
     if (entryTurn > turn) return null;
     if (entryTurn < previousTurn) return null;
     previousTurn = entryTurn;
-    const key = `${eventId}${choiceId}`;
+    const key = `${eventId}:${choiceId}`;
     if (seenHistory.has(key)) return null;
     seenHistory.add(key);
     history.push({ turn: entryTurn, eventId, choiceId });
