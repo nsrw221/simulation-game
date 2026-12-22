@@ -80,17 +80,136 @@ const LIFE_WORK_LABELS: Record<string, string> = {
   resting: '休整中',
   suspended: '停职中',
 };
+/** 只做展示层中文映射,不替 B 推导规则或提供默认目录。未知代码保留可读回退。 */
+const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
+  'no-life': '尚未开启人生规则',
+  resigned: '已离职',
+  'not-available': '当前不可申请',
+  'need-proven-skill': '需要专业证明或备好工具',
+  'need-skill-50': '专业能力不足（需 50）',
+  'cooldown-not-due': '暂缓期尚未结束',
+  'already-advanced': '已预支项目经费',
+  'no-debt': '没有项目债务',
+  'insufficient-balance': '余额不足',
+  'no-tool': '没有可用的专业工具',
+  'mutex-stay': '已选择留任，不能独家签约',
+  'already-signed': '已签独家协议',
+  'mutex-exclusive': '已签独家协议，不能留任',
+  'already-kept': '已选择留任',
+  'unknown-offer': '未识别的主动行动',
+};
+const LIFE_ITEM_LABELS: Record<string, string> = {
+  workstation: '专业工具',
+};
+const LIFE_COMMITMENT_LABELS: Record<string, string> = {
+  'project-sponsor': '已预支项目经费',
+  'tool-ready': '专业工具已备好',
+  'exclusive-signed': '已签独家协议',
+  'stay-kept': '已选择留任',
+};
+const LIFE_GOAL_REASON_LABELS: Record<string, string> = {
+  'lost-qualification': '失去评审资格',
+  resigned: '已离职',
+};
+const LIFE_INLINE_CODE_LABELS: Record<string, string> = {
+  'proven-skill': '专业能力证明',
+};
+const LIFE_ACTION_LABELS: Record<string, string> = {
+  'apply-review': '申请晋升评审',
+  'reapply-review': '重申晋升评审',
+  'project-advance': '预支项目经费',
+  'project-return': '项目回款',
+  'buy-tool': '购买专业工具',
+  'use-tool': '使用专业工具',
+  'sign-exclusive': '独家签约',
+  'keep-job': '选择留任',
+  resign: '主动离职',
+};
+
+function hasCjk(value: string): boolean {
+  return /[\u3400-\u9fff]/.test(value);
+}
+
+function lifeCodeFallback(code: string, kind: string): string {
+  return hasCjk(code) ? code : `${code}（未识别${kind}）`;
+}
 
 function lifeGoalLabel(id: string): string {
-  return LIFE_GOAL_LABELS[id] ?? id;
+  return LIFE_GOAL_LABELS[id] ?? lifeCodeFallback(id, '目标');
 }
 
 function lifeGoalStatusLabel(status: string): string {
-  return LIFE_GOAL_STATUS_LABELS[status] ?? status;
+  return LIFE_GOAL_STATUS_LABELS[status] ?? lifeCodeFallback(status, '状态');
 }
 
 function lifeWorkLabel(work: string): string {
-  return LIFE_WORK_LABELS[work] ?? work;
+  return LIFE_WORK_LABELS[work] ?? lifeCodeFallback(work, '工作状态');
+}
+
+function lifeBlockedReasonLabel(code: string): string {
+  return LIFE_BLOCKED_REASON_LABELS[code] ?? lifeCodeFallback(code, '原因');
+}
+
+function lifeCommitmentLabel(code: string): string {
+  return LIFE_COMMITMENT_LABELS[code] ?? lifeCodeFallback(code, '承诺');
+}
+
+function lifeGoalReasonLabel(code: string): string {
+  return LIFE_GOAL_REASON_LABELS[code] ?? lifeCodeFallback(code, '原因');
+}
+
+function lifeItemText(id: string, count: number): string {
+  const label = LIFE_ITEM_LABELS[id];
+  if (label) return `${label} ×${count}`;
+  if (hasCjk(id)) return `${id} ×${count}`;
+  return `${id} ×${count}（未识别物品）`;
+}
+
+/** proven-skill 等内部标记只可能在 B 的说明文本里出现,替换已知 token,其余中文原样保留。 */
+function localizeOfferText(text: string): string {
+  let localized = text;
+  for (const [code, label] of Object.entries(LIFE_INLINE_CODE_LABELS)) {
+    localized = localized.split(code).join(label);
+  }
+  return localized;
+}
+
+/** B 事实总结是逐行事实码;仅转换已知前缀,自定义中文或未知格式行原样保留。 */
+function localizeLifeSummaryLine(line: string): string {
+  const role = /^职级:(.+)$/.exec(line);
+  if (role) return `职级：${role[1]}`;
+  const cash = /^cash:(\d+)$/.exec(line);
+  if (cash) return `资金：${cash[1]}`;
+  const debt = /^debt:(\d+)$/.exec(line);
+  if (debt) return `债务：${debt[1]}`;
+  const work = /^work:([a-z][a-z0-9-]*)$/.exec(line);
+  if (work) return `工作状态：${lifeWorkLabel(work[1])}`;
+  const goal = /^goal:([a-z][a-z0-9-]*):([a-z]+)(?:\(([a-z][a-z0-9-]*)\))?$/.exec(line);
+  if (goal) {
+    const reason = goal[3] ? `（原因：${lifeGoalReasonLabel(goal[3])}）` : '';
+    return `目标：${lifeGoalLabel(goal[1])} ${lifeGoalStatusLabel(goal[2])}${reason}`;
+  }
+  const items = /^items:(.+)$/.exec(line);
+  if (items) {
+    const parsed = items[1].split(',').map((part) => /^([a-z][a-z0-9-]*)x(\d+)$/.exec(part));
+    if (parsed.every((part) => part !== null)) {
+      return `物品：${parsed.map((part) => lifeItemText(part![1], Number(part![2]))).join('、')}`;
+    }
+  }
+  const commitments = /^commitments:(.+)$/.exec(line);
+  if (commitments) {
+    const codes = commitments[1].split(',');
+    if (codes.every((code) => /^[a-z][a-z0-9-]*$/.test(code))) {
+      return `承诺：${codes.map(lifeCommitmentLabel).join('、')}`;
+    }
+  }
+  const milestones = /^milestones:(\d+):(.*)$/.exec(line);
+  if (milestones) {
+    const actions = milestones[2].split('>').filter(Boolean)
+      .map((id) => LIFE_ACTION_LABELS[id] ?? lifeCodeFallback(id, '行动'));
+    return `重要经历：${milestones[1]} 条${actions.length > 0 ? `（${actions.join('、')}）` : ''}`;
+  }
+  return line;
 }
 
 interface NarrativeTarget {
@@ -819,9 +938,9 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
 
   function renderOfferDetails(offer: LifeOffer): string {
     const groups: Array<[string, string[]]> = [
-      ['条件', offer.needs],
-      ['费用', offer.costs],
-      ['风险', offer.risks],
+      ['条件', offer.needs.map(localizeOfferText)],
+      ['费用', offer.costs.map(localizeOfferText)],
+      ['风险', offer.risks.map(localizeOfferText)],
       ['目标', offer.goals.map((id) => lifeGoalLabel(id))],
     ];
     return groups
@@ -838,19 +957,25 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     const warning = life.work === 'normal'
       ? ''
       : `<div class="life-work-warning" data-life-work-warning>${esc(workName)}：${life.work === 'overwork' ? '精力耗尽，下一回合先休整。' : '恢复前按当前状态受限。'}${life.until !== undefined ? `第 ${life.until} 回合恢复。` : ''}</div>`;
+    const restPending = life.work !== 'normal'
+      && (currentState.pending?.choices.some((choice) => choice.id === REST_CHOICE_ID) ?? false);
+    const restCallout = restPending
+      ? '<div class="life-rest-callout" data-life-rest-callout>当前必须先完成休整，其他行动暂不可用。</div>'
+      : '';
     const goals = life.goals.length === 0
       ? '<span class="life-empty">暂无目标</span>'
       : `<ul class="life-goals" data-life-goals>${life.goals.map((goal) => {
           const due = goal.due !== undefined ? `<span class="life-goal-due">第 ${goal.due} 回合</span>` : '';
-          const reason = goal.reason !== undefined ? `<span class="life-goal-reason">原因：${esc(goal.reason)}</span>` : '';
+          const reason = goal.reason !== undefined ? `<span class="life-goal-reason">原因：${esc(lifeGoalReasonLabel(goal.reason))}</span>` : '';
           return `<li class="life-goal" data-goal-id="${esc(goal.id)}" data-goal-status="${esc(goal.status)}"><span class="life-goal-label">${esc(lifeGoalLabel(goal.id))}</span><span class="life-goal-status">${esc(lifeGoalStatusLabel(goal.status))}</span>${due}${reason}</li>`;
         }).join('')}</ul>`;
     const items = Object.entries(life.items)
-      .map(([id, count]) => `${id} ×${count}`)
+      .map(([id, count]) => lifeItemText(id, count))
       .join('、');
-    const commitments = life.commitments.length > 0 ? life.commitments.join('、') : '无';
+    const commitments = life.commitments.length > 0 ? life.commitments.map(lifeCommitmentLabel).join('、') : '无';
     return `<section class="panel life-panel" data-life-panel aria-label="人生状态">
       <div class="life-panel-head"><strong class="life-title">人生</strong>${warning}</div>
+      ${restCallout}
       ${goals}
       <div class="life-facts">
         <span class="life-fact">资金 ${esc(life.cash)}</span>
@@ -866,28 +991,42 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     const offers = lifeOffersFor(currentState);
     if (offers.length === 0) return '';
     const pendingIds = new Set((currentState.pending?.choices ?? []).map((choice) => choice.id));
-    const available = offers.filter((offer) => !offer.blocked && pendingIds.has(`${LIFE_CHOICE_PREFIX}${offer.id}`)).length;
-    const cards = offers.map((offer) => {
+    const isAvailable = (offer: LifeOffer) => !offer.blocked && pendingIds.has(`${LIFE_CHOICE_PREFIX}${offer.id}`);
+    const availableOffers = offers.filter(isAvailable);
+    const unavailableOffers = offers.filter((offer) => !isAvailable(offer));
+    const renderCard = (offer: LifeOffer, available: boolean): string => {
       const choiceId = `${LIFE_CHOICE_PREFIX}${offer.id}`;
-      const blocked = offer.blocked;
-      const enabled = currentState.status === 'playing' && !currentState.autoPlay && !busy
-        && !blocked && pendingIds.has(choiceId);
-      const reason = blocked ?? (!pendingIds.has(choiceId) ? '当前回合不可选择' : undefined);
-      return `<div class="life-offer${blocked ? ' is-blocked' : ''}" data-offer-id="${esc(offer.id)}">
-        <button class="choice life-offer-button" type="button"${enabled ? ` data-choice="${esc(choiceId)}"` : ''}${enabled ? '' : ' disabled'}>${esc(offer.label)}</button>
-        ${reason ? `<div class="life-offer-blocked">${blocked ? '不可用：' : ''}${esc(reason)}</div>` : ''}
+      const blockedReason = offer.blocked ? lifeBlockedReasonLabel(offer.blocked) : undefined;
+      const reason = blockedReason ?? (!available ? '当前回合不可选择' : undefined);
+      const enabled = available && currentState.status === 'playing' && !currentState.autoPlay && !busy;
+      const reasonId = reason ? `life-offer-reason-${esc(offer.id)}` : '';
+      return `<div class="life-offer${offer.blocked ? ' is-blocked' : ''}${available ? '' : ' is-unavailable'}" data-offer-id="${esc(offer.id)}">
+        <button class="choice life-offer-button" type="button"${enabled ? ` data-choice="${esc(choiceId)}"` : ''}${enabled ? '' : ' disabled'}${reasonId ? ` aria-describedby="${reasonId}"` : ''}>${esc(localizeOfferText(offer.label))}</button>
+        ${reason ? `<div class="life-offer-blocked" id="${reasonId}">${offer.blocked ? '不可用：' : ''}${esc(reason)}</div>` : ''}
         <div class="life-offer-details">${renderOfferDetails(offer)}</div>
       </div>`;
-    }).join('');
+    };
+    const availableCards = availableOffers.map((offer) => renderCard(offer, true)).join('');
+    const unavailableCards = unavailableOffers.map((offer) => renderCard(offer, false)).join('');
+    const availableList = availableCards
+      ? `<div class="life-offer-list">${availableCards}</div>`
+      : '<div class="life-offer-empty">当前没有可执行的主动行动。</div>';
+    const unavailable = unavailableCards
+      ? `<details class="life-unavailable" data-life-unavailable>
+          <summary>当前不可用（${unavailableOffers.length} 项）</summary>
+          <div class="life-offer-list">${unavailableCards}</div>
+        </details>`
+      : '';
     return `<section class="panel life-offers" data-life-offers aria-label="主动行动">
-      <div class="life-offers-head"><strong class="life-title">主动行动</strong><span class="life-offers-hint">${available} 项可执行</span></div>
-      <div class="life-offer-list">${cards}</div>
+      <div class="life-offers-head"><strong class="life-title">主动行动</strong><span class="life-offers-hint">${availableOffers.length} 项可执行</span></div>
+      ${availableList}
+      ${unavailable}
     </section>`;
   }
 
   function renderLifeSummary(currentState: WorldState): string {
     if (!lifeRules || !currentState.life) return '';
-    const facts = lifeRules.summary(currentState).filter((entry) => typeof entry === 'string' && entry.trim().length > 0);
+    const facts = lifeRules.summary(currentState).map(localizeLifeSummaryLine).filter((entry) => typeof entry === 'string' && entry.trim().length > 0);
     if (facts.length === 0) return '';
     return `<section class="life-summary" data-life-summary aria-label="人生总结">
       <h3>人生总结</h3>
@@ -927,7 +1066,10 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
           </div>
           ${!busy ? renderNarrativeEnhancementControl(narrativeTarget) : ''}
           <div class="choices">
-            ${displayedChoices.map((choice) => `<button class="choice" data-choice="${esc(choice.id)}" ${busy ? 'disabled' : ''}>${esc(choice.label)}</button>`).join('')}
+            ${displayedChoices.map((choice) => {
+              const rest = choice.id === REST_CHOICE_ID;
+              return `<button class="choice${rest ? ' rest-choice' : ''}" data-choice="${esc(choice.id)}"${rest ? ' data-rest-choice="true"' : ''} ${busy ? 'disabled' : ''}>${esc(choice.label)}</button>`;
+            }).join('')}
           </div>
         </div>
       </details>`;

@@ -683,3 +683,16 @@ body.game-active { overflow: hidden; }
   .life-panel, .life-offers { padding: 7px 9px; }
   .life-fact { white-space: normal; }
 }
+.life-unavailable { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #232c37; }
+.life-unavailable > summary { cursor: pointer; list-style: none; color: #9aa4b2; font-size: 0.76rem; padding: 4px 0; }
+.life-unavailable > summary::-webkit-details-marker { display: none; }
+.life-unavailable > summary::before { content: "▸"; display: inline-block; margin-right: 4px; }
+.life-unavailable[open] > summary::before { content: "▾"; }
+.life-offer-empty { margin-top: 6px; color: #7f8b99; font-size: 0.74rem; }
+.life-offer.is-unavailable .life-offer-button { opacity: 0.7; }
+.life-rest-callout {
+  margin: 6px 0 0; padding: 6px 8px; border: 1px solid #6d532b; border-radius: 8px;
+  background: #282116; color: #f0cc86; font-size: 0.76rem; line-height: 1.55;
+}
+.choice.rest-choice { border-color: #b08a4d; background: #2f281b; color: #fff1d6; }
+.choice.rest-choice:active { background: #3d3221; }
