@@ -1014,6 +1014,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
         <span class="life-fact">物品 ${esc(items || '无')}</span>
         <span class="life-fact">承诺 ${esc(commitments)}</span>
         <span class="life-fact life-work-${esc(life.work)}">工作状态：${esc(workName)}${esc(recovery)}</span>
+        ${renderLifeEvaluations(life)}
       </div>
     </section>`;
   }
@@ -1026,6 +1027,15 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
   const OPPORTUNITY_STAGE_LABELS: Record<string, string> = {
     review: '评审', lead: '带队', partner: '合伙', independent: '独立',
   };
+
+  const ROUTE_LABELS: Record<string, string> = { career: '事业', stable: '安稳', independent: '独立' };
+
+  function renderLifeEvaluations(life: NonNullable<WorldState['life']>): string {
+    if (!Array.isArray(life.evaluations) || life.evaluations.length === 0) return '';
+    const lines = life.evaluations.map((item) =>
+      `<span class="life-fact">评价·${ROUTE_LABELS[item.routeId] ?? item.routeId}:${esc(item.rank)}(${item.completion}%)`);
+    return `<div class="life-evaluations">${lines.join('')}</div>`;
+  }
 
   function renderLifeOffers(currentState: WorldState): string {
     const offers = lifeOffersFor(currentState);

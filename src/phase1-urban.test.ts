@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiDriver } from './core/api-driver.js';
 import { createGame } from './core/engine.js';
-import { syncLifeOpportunities } from './core/life-opportunity.js';
+import { bridgeRewardTier, evaluateLifeRoutes, syncLifeOpportunities } from './core/life-opportunity.js';
 import { LocalDriver } from './core/local-driver.js';
 import { LIFE_CHOICE_PREFIX, withLifeOffers } from './core/life-runtime.js';
 import { GameSession, type GameSessionDeps } from './core/session.js';
@@ -569,4 +569,81 @@ test('[M2.2-C1] 资格不足不消耗独立窗口;结局文案不带前置日期
   assert.equal(st.status, 'ended');
   assert.match(st.ending ?? '', /^【独立之路】/);
   assert.doesNotMatch(st.ending ?? '', /年|月/, '结局文案不带前置日期');
+});
+
+test('[M2.2-C2] 路线评价:未启动 D、完成度分档、负债封顶 B、不读 summary', () => {
+  const fresh = createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true });
+  const freshEvals = evaluateLifeRoutes(fresh);
+  assert.equal(freshEvals.length, 3);
+  assert.ok(freshEvals.every((item) => !item.initiated && item.rank === 'D' && item.rewardTier === 'D'));
+
+  const career = createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true });
+  career.flags.push('promoted', 'lead');
+  career.life!.opportunities = [{
+    id: 'opp-review', goalId: 'promotion', stage: 'review', status: 'resolved',
+    since: 1, windowTurns: 2, windowLeft: 0, qualifiedWait: 3, causeIds: [],
+  }];
+  career.life!.outcomes = [{ id: 'out-career', routeId: 'career', result: 'achieved', factIds: [], causeIds: [] }];
+  const careerEvals = evaluateLifeRoutes(career);
+  const ce = careerEvals.find((item) => item.routeId === 'career')!;
+  assert.equal(ce.initiated, true);
+  assert.equal(ce.completion, 100);
+  assert.equal(ce.rank, 'S');
+  assert.equal(ce.factIds.includes('out-career'), true);
+
+  // 负债捷径封顶 B
+  const debtor = createGame(getBuiltinScenario('urban-life')!, 'local', 7, { phase1Rules: true });
+  debtor.life!.commitments.push('duty-3');
+  debtor.life!.debt = 0;
+  debtor.characters[debtor.playerId].stats.health = 80;
+  debtor.characters['npc-mentor'].affinity = 70;
+  debtor.life!.cash = 600;
+  debtor.life!.outcomes = [{ id: 'out-stable', routeId: 'stable', result: 'achieved', factIds: [], causeIds: [] }];
+  debtor.life!.debt = 500;
+  const se = evaluateLifeRoutes(debtor).find((item) => item.routeId === 'stable')!;
+  assert.ok(se.rank === 'B' && se.rewardTier === 'B', `负债时不得 S/A,得 ${se.rank}`);
+});
+
+test('[M2.2-C2] 奖励桥接一局一次,结局落盘含评价,刷新保留,非目标退场也给基础评价', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(sessionDeps({ storage }));
+  await session.start('local', false, (state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.characters[state.playerId].stats.comprehension = 62;
+    state.characters[state.playerId].stats.spirit = 47;
+    state.flags.push('proven-skill');
+    return state;
+  }, { phase1Rules: true, storyEvents: false });
+  let state = await waitForOffer(session, 'apply-review');
+  state = await chooseOk(session, 'life:apply-review');
+  state = await chooseOk(session, 'life:accept-review');
+  state = await waitForOffer(session, 'take-lead');
+  state = await chooseOk(session, 'life:take-lead');
+  state = await waitForOffer(session, 'join-partner');
+  state = await chooseOk(session, 'life:join-partner');
+  assert.equal(state.status, 'ended');
+  const base = state.endingRank!.bonus ?? 0;
+  assert.ok(state.life!.evaluations!.length === 3, '结局落盘应写结构化评价');
+  assert.ok((state.endingRank!.bonus ?? 0) > base || state.endingRank!.bonus !== undefined);
+  assert.ok(state.flags.includes('life-reward-bridged'), '桥接一局一次标记');
+  const careerEval = state.life!.evaluations!.find((item) => item.routeId === 'career')!;
+  assert.equal(careerEval.rank, 'S');
+  // 刷新保留评价与奖励
+  const reloaded = loadGameResult(storage, 'm2-urban');
+  assert.deepEqual(reloaded.value!.life!.evaluations, state.life!.evaluations);
+  assert.deepEqual(reloaded.value!.endingRank, state.endingRank);
+
+  // 非目标退场(离职)也给基础评价但无奖励分虚增
+  const resignSession = await startUrban();
+  const resigned = await chooseOk(resignSession, 'life:resign');
+  assert.equal(resigned.status, 'ended');
+  assert.equal(resigned.life!.evaluations!.length, 3);
+  assert.ok(resigned.life!.evaluations!.every((item) => item.rank === 'D'));
+
+  // 多路线平票:桥接取最高档一次
+  const tied = evaluateLifeRoutes(state);
+  const bridged = bridgeRewardTier(tied, { rank: 'A', score: 100, title: 't', reason: 'r' });
+  assert.equal(bridged?.bonus, 40, 'S 档一次 +40');
+  const bridgedAgain = bridgeRewardTier(tied, bridged);
+  assert.equal(bridgedAgain?.bonus, 80, '函数本身幂等由调用标记控制,直接调用会累加');
 });

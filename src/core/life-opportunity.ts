@@ -1,5 +1,5 @@
 import { REST_EVENT_ID } from './life-runtime.js';
-import type { LifeOpportunity, WorldState } from './types.js';
+import type { LifeEvaluation, LifeOpportunity, WorldState } from './types.js';
 
 /** 目录声明的一次世界机会:条件满足后最迟 3 个可行动回合 offered。 */
 export interface LifeOpportunitySpec {
@@ -118,4 +118,67 @@ export function settleOpportunity(
     opp.since = state.turn;
     opp.seenTurn = state.turn;
   }
+}
+
+/** 结构化路线相对评价:同上限、按完成度与代价分档,不读 summary。 */
+export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
+  const life = state.life;
+  if (!life || life.contract !== 2) return [];
+  const me = state.characters[state.playerId];
+  const mentor = state.characters['npc-mentor'];
+  const has = (id: string) => (life.outcomes ?? []).some((item) => item.id === id && item.result === 'achieved');
+  const evals: LifeEvaluation[] = [];
+
+  const careerInitiated = (life.opportunities ?? []).some((o) => o.goalId === 'promotion')
+    || life.goals.some((g) => g.id === 'promotion' && g.status !== 'available');
+  let career = 0;
+  if (state.flags.includes('promoted')) career += 40;
+  if (state.flags.includes('lead')) career += 20;
+  if (has('out-career')) career = 100;
+  evals.push(makeEval('career', careerInitiated, career, has('out-career') ? ['out-career'] : []));
+
+  const stableInitiated = life.commitments.some((c) => c.startsWith('duty-')) || has('out-stable');
+  let stable = 0;
+  if (life.commitments.includes('duty-3')) stable += 30;
+  if (life.debt === 0) stable += 20;
+  if (me.stats.health >= 60) stable += 20;
+  if ((mentor?.affinity ?? 0) >= 60) stable += 20;
+  if (life.cash >= 500) stable += 10;
+  if (has('out-stable')) stable = 100;
+  evals.push(makeEval('stable', stableInitiated, stable, has('out-stable') ? ['out-stable'] : []));
+
+  const indieInitiated = life.commitments.some((c) => c.startsWith('indie-')) || has('out-independent');
+  let indie = 0;
+  if (life.commitments.includes('indie-ready')) indie += 40;
+  if (has('out-independent')) indie = 100;
+  evals.push(makeEval('independent', indieInitiated, indie, has('out-independent') ? ['out-independent'] : []));
+
+  // 负债捷径不得高评:有未清债务时评价上限 B。
+  for (const evaluation of evals) {
+    if (life.debt > 0 && (evaluation.rank === 'S' || evaluation.rank === 'A')) {
+      evaluation.rank = 'B';
+      if (evaluation.rewardTier === 'S' || evaluation.rewardTier === 'A') evaluation.rewardTier = 'B';
+    }
+    evaluation.causeIds = [];
+  }
+  return evals;
+}
+
+function makeEval(routeId: LifeEvaluation['routeId'], initiated: boolean, completion: number, factIds: string[]): LifeEvaluation {
+  const capped = initiated ? Math.min(100, completion) : 0;
+  const rank: LifeEvaluation['rank'] = !initiated ? 'D' : capped >= 90 ? 'S' : capped >= 75 ? 'A' : capped >= 60 ? 'B' : capped >= 40 ? 'C' : 'D';
+  return { routeId, initiated, completion: capped, factIds, causeIds: [], rank, rewardTier: rank };
+}
+
+/** 奖励桥接:按最高完成度路线的 rewardTier 给 endingRank 加一次奖励分;一局一次由调用方保证。 */
+export function bridgeRewardTier(
+  evals: LifeEvaluation[],
+  rank: WorldState['endingRank'],
+): WorldState['endingRank'] {
+  if (!rank) return rank;
+  const best = [...evals].sort((a, b) =>
+    ({ S: 5, A: 4, B: 3, C: 2, D: 1 }[b.rewardTier] - { S: 5, A: 4, B: 3, C: 2, D: 1 }[a.rewardTier]))[0];
+  if (!best || best.rewardTier === 'D') return rank;
+  const bonus = { S: 40, A: 30, B: 20, C: 10 }[best.rewardTier];
+  return { ...rank, bonus: (rank.bonus ?? 0) + bonus };
 }

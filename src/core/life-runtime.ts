@@ -1,5 +1,6 @@
 import { applyAutoTurn, changes } from './engine.js';
 import { evaluateEnding } from './ranking.js';
+import { bridgeRewardTier, evaluateLifeRoutes } from './life-opportunity.js';
 import { decodeLife } from './life-contract.js';
 import type {
   LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeOutcome, LifeResult, LifeRules, LifeState,
@@ -163,6 +164,11 @@ export function settleLifeCommand(
     settled.ending = result.state.ending;
     delete settled.pending;
     settled.endingRank = evaluateEnding(settled, scenario);
+    if (settled.life?.contract === 2 && !settled.flags.includes('life-reward-bridged')) {
+      settled.life.evaluations = evaluateLifeRoutes(settled);
+      if (settled.endingRank) settled.endingRank = bridgeRewardTier(settled.life.evaluations, settled.endingRank);
+      settled.flags.push('life-reward-bridged');
+    }
     for (const opp of settled.life?.opportunities ?? []) {
       if (opp.status === 'offered' || opp.status === 'qualifying') opp.status = 'expired';
       else if (opp.status === 'accepted') opp.status = 'missed';

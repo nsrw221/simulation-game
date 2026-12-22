@@ -1,7 +1,7 @@
 import {
   enterOverworkInsteadOfEnding, tickLifeWork,
 } from './life-runtime.js';
-import { syncLifeOpportunities } from './life-opportunity.js';
+import { bridgeRewardTier, evaluateLifeRoutes, syncLifeOpportunities } from './life-opportunity.js';
 import { REST_EVENT_ID } from './life-runtime.js';
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
@@ -890,6 +890,13 @@ function settleYear(
   });
   const text = [`${title}：${outcome ?? narration}`, ...news, ...(social ? [social.summary] : [])].join(' ');
   state.log.push({ turn: state.turn, year: state.year, month: state.month, week: state.week, text });
+  // 都市人生 v6(contract=2)结局落盘前:写结构化评价并按最高路线桥接一次奖励分(runId 防重由存档承担)。
+  if (state.status === 'ended' && state.life?.contract === 2
+    && !state.flags.includes('life-reward-bridged')) {
+    state.life.evaluations = evaluateLifeRoutes(state);
+    if (state.endingRank) state.endingRank = bridgeRewardTier(state.life.evaluations, state.endingRank);
+    state.flags.push('life-reward-bridged');
+  }
   return state;
 }
 
