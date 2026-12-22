@@ -131,12 +131,12 @@ type LifeOpportunity = {
   id: string,              // opp-<slug>,ID 语法,≤60
   goalId: string,          // 引用 LifeGoal.id,必须存在
   stage: string,           // review|lead|partner|stable|independent
-  status: 'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved',
+  status: 'qualifying'|'declined'|'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved',
   since: number,           // 出现回合,≤1000000
   windowTurns: number,     // 1–3,可行动回合窗口;出现非期限,只保 offered 不保底完成
   windowLeft: number,      // 剩余可行动回合,持久化;强制休整回合不计入,读档不漂移
   qualifiedWait: number,   // 条件已满足但窗口未开放的等待回合数(持久化)
-  seenTurn: number,        // 最近展示回合;拒绝终止不再推送;再展示间隔≥2
+  seenTurn?: number,       // 最近展示回合,未展示可缺;拒绝终止不再推送;再展示间隔≥2
   causeIds: string[],      // ≤8,引用 LifeCauseRecord.id,解码校验存在且 turn 不晚于本对象
 }
 // 竞争:一次机会的参与与裁决。上限 16。public(含公开原因)。
@@ -205,9 +205,9 @@ type LifeNpcPlan = {
 
 ### 机会状态补充
 
-- 新增等待态 qualifying:条件满足但出现窗口未开放(qualifiedWait 从 0 开始计数);seenTurn 在未展示前可缺席。
+- 新增等待态 qualifying:条件满足但出现窗口未开放(qualifiedWait 从 0 开始计数);等待态 since 记资格回合,转 offered 重置为出现回合,windowLeft 在等待态为 0;seenTurn 在未展示前可缺席。
 - offered 窗口初始化:windowTurns 1–3、windowLeft=windowTurns;主动拒绝记 declined 并终止(不再推送);到期/条件消失记 expired,错失记 missed——三者不混用。
-- 容量过载处理(不死锁):causes 满 128 时,保留仍被引用与待触发链的记录,优先淘汰无引用且 visibility 非 hidden 的旧记录并写淘汰 cause;禁止运行时自写满载 cause 造成永久拒绝;opportunities/competitions/outcomes/evaluations/npcPlans 满时 createOpportunity 等返回 null 并写 cause,不卡局、不产生悬空引用。
+- 容量过载处理(不死锁):causes 满 128 时,保留仍被引用与待触发链的记录,优先淘汰无引用且 visibility 非 hidden 的旧记录,淘汰本身不新增 cause;无可回收槽则保留已有链,暂停非必要新链,必要链在创建前预留结算空间;禁止运行时自写满载 cause 造成永久拒绝;opportunities/competitions/outcomes/evaluations/npcPlans 满时,先释放足够已结束无引用记录,无可回收槽则 createOpportunity 等返回 null 并写 cause,不卡局、不产生悬空引用。
 
 ### 三名固定 NPC(urban-v2 目录内置,行为不依赖玩家)
 

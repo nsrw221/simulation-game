@@ -66,7 +66,7 @@
 ## 八、M2.2 / M2.3 / M2.4 顺序与测试映射
 
 1. **M2.2 三路线与相对评价**:types.ts(LifeOpportunity/Competition/Evaluation/CauseRecord 类型)、life-contract.ts(contract=2 解码)、life-runtime.ts(机会→待选分流)、urban-life-v1.ts(三路线承诺)。测试:phase1-urban.test.ts 增事业/安稳/独立各一条原生新局链 + 评价档位;复用既有 v6 存读/拒绝测试。
-2. **M2.3 NPC 与竞争、因果**:urban-life-v1.ts + 新 scenarios/urban-npc.ts(文件归属待茉莉确认)。测试:机会生命周期(offered/deferred/missed/不反复推送)、竞争失败与补救、NPC 离线推进与读档一致、visibility 边界。
+2. **M2.3 NPC 与竞争、因果**:urban-life-v1.ts + 新 scenarios/urban-npc.ts(已确认归荔枝)。测试:机会生命周期(offered/deferred/missed/不反复推送)、竞争失败与补救、NPC 离线推进与读档一致、visibility 边界。
 3. **M2.4 十二组事件深度改造与平衡冻结**:薄荷主导事件改造,口径为 12 组事件中 ≥6 组含延迟后果、≥4 组含机会互斥;九策略 100 回合观察跑测,冻结理想完成区间。之后 M3 非作者双口径验收 → 制作人试玩。
 三路线中期决策与失败补救(M2.2/M2.3 实现):事业线中期在深耕专业与经营人脉间取舍,评审失败可补救重申;安稳线中期在健康与工作强度间取舍,失败(过劳/停职)进入恢复期而非路线终结;独立线中期在积累资源与维持现职间取舍,主动离职须先达成独立条件,失败可回归安稳线。
 
