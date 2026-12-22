@@ -1,37 +1,43 @@
-# 都市人生闭环契约草案
+# 都市人生闭环契约
 
-依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md) 和 [M0](phase1/m0-method.md)。tm78ue 续 tlauah，基准 f33614b。以下为设计，接口尚未锁定，不开放 M2。
+依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md) 和 [M0](phase1/m0-method.md)。tm78ue 续 tlauah，基准 f33614b。tovnsh 从 49cc4e5 锁定类型。M1 限内部开局与存读边界，M2 负责规则执行和 UI，验收前不开启。
 
 ## 开局、快照与兼容
 
-- 提案使用内部存档 version 6。现有 v1 仍按原路径读成 v2，v2 保持原规则，v4 仅修仙，3、5 和其他未知版本继续保护原档并拒绝覆盖（growth-mechanics.test.ts 已明确保护 5）。新格式让旧客户端走 unsupported，避免 v2 附加字段被旧客户端清洗。实施前核对协议授权，不升级外部世界卡。
-- 仅新局 createGame 的显式 phase1Rules=true、内置 urban-life 创建钩子与 builtin 内容快照三者齐备才创建 v6。不得凭卡 ID、flags、模型输出、当前开关或存档缺字段推导权限。旧局无 life，禁止补写。v6 必须有 runId、完整开局快照、life，禁止 growth。缺项或非法组合拒绝读取，保留现有主备恢复和空档语义。未来版本不得回退旧备份覆盖。
-- WorldState.life?: LifeState。life.contract=1，life.catalog='urban-v1' 对应不可变本地规则、机会、文案及动态故事表，life.stories:boolean 固定开局选择。静态内容取 worldSnapshot.content，动态内容按 catalog 查随包保留的版本，禁止直接取最新 story-events-live。未知目录进入只读 unsupported。旧规则仍按原注册表路径走。
+- 使用内部存档 version 6。现有 v1 仍按原路径读成 v2，v2 保持原规则，v4 仅修仙，3、5 和其他未知版本继续保护原档并拒绝覆盖（growth-mechanics.test.ts 已明确保护 5）。新格式让旧客户端走 unsupported，避免 v2 附加字段被旧客户端清洗。不升级外部世界卡。
+- 仅新局 createGame 的显式 phase1Rules=true、内置 urban-life 创建钩子与 card 模块快照三者齐备才创建 v6。不得凭卡 ID、flags、模型输出、当前开关或存档缺字段推导权限。旧局无 life，禁止补写。v6 必须有 runId、完整开局快照、life，禁止 growth。缺项或非法组合拒绝读取，保留现有主备恢复和空档语义。未来版本不得回退旧备份覆盖。
+- WorldState.life?: LifeState。life.contract=1，life.catalog='urban-v1' 对应不可变本地规则、机会、文案及动态故事表，life.stories:boolean 固定开局选择。静态内容取 worldSnapshot.module，动态内容按 catalog 查随包保留的版本，禁止直接取最新 story-events-live。未知目录进入只读 unsupported。旧规则仍按原注册表路径走。
 - 本地规则用 (catalog,eventId,choiceId) 查找交易，禁止把新权限加入 ChoiceEffect、世界卡或 API。sanitizeEffect 和 decodeChoice 继续只处理旧效果。新局 pending 必须含本地生成的稳定事件与选择 ID，按冻结表及当前事实复核选项顺序和效果，缺失、重复、越权或清洗前后变化则拒绝。随机产生的选项保存抽取结果和抽后 rngState，恢复不重抽。模型只提供候选意图和叙事，不能自定 ID、效果、成本或奖励。API 失败回到同一本地待选。
 - save.ts 的 decodeState 读写均走 decodeLife，preservesSubmittedEventPayload 比较完整 life、pending、快照。严格校验类型、唯一 ID、上限与引用，拒绝未知键、危险对象键、数组冒充枚举、溢出和截断。失败不消耗 RNG、不扣款、不写成功文案。GameSession 延用串行、旧请求隔离及 meta-first 和 runId 防重。
+
+### M1 实施边界
+
+- src/core/types.ts 为共享类型。仅 src/scenarios/registry.ts 内置都市实例安装 Scenario.createLifeState(stories:boolean):LifeState，不在 withBuiltinScenarioExtensions 安装。compileWorldModule(urbanWorld) 即使同名也没有此能力。createGame 在显式 phase1Rules 且具备钩子时写 v6，禁止与 urbanProjectLive 混开。默认入口不切换。无 life 的旧局行为原样；其他版本携带 life 拒绝。
+- src/core/life-contract.ts 导出 createLifeState(stories:boolean):LifeState 和 decodeLife(raw:unknown,turn:number):LifeState|null。初始目标 promotion、project，均为 available。ID 语法为小写英文字母起首，后接小写字母、数字或连字符，总长 1–60，拒绝原型键。解码负责结构，M2 规则表负责业务 ID 映射。since 不晚于当前回合，cooldown、pursuing 必填 due 且不早于 since，其他状态不得带 due。history 按 eventId 与 choiceId 组合防重。
+- M1 在保存与恢复时核对 v6 的 card 模块、版本、局身份、待选原值与唯一 ID。未知目录和未来契约只读保护。M2 接入前没有交易执行入口。M2 必须先以 urban-v1 固定当前故事数据与生成算法，分发按 life.catalog 和 life.stories，老局仍走原逻辑，再开放 UI。禁止在未核对目录效果的待选上执行交易。
 
 ## 数据与本地接口
 
 所有对象均为 JSON 纯数据。ID 为目录登记的短 ASCII 标识，最长 60 字符。计数为安全整数。未列为可选的字段不可缺省。默认值仅用于创建。
 
 ```ts
-type Status = 'available'|'pursuing'|'cooldown'|'expired'|'locked'|'achieved'
-type Goal = { id:string, status:Status, since:number, due?:number, reason?:string }
+type LifeGoalStatus = 'available'|'pursuing'|'cooldown'|'expired'|'locked'|'achieved'
+type LifeGoal = { id:string, status:LifeGoalStatus, since:number, due?:number, reason?:string }
 type LifeState = {
-  contract:1, catalog:'urban-v1', stories:boolean, goals:Goal[],
+  contract:1, catalog:'urban-v1', stories:boolean, goals:LifeGoal[],
   cash:number, debt:number, items:Record<string,number>, commitments:string[],
   work:'normal'|'overwork'|'resting'|'suspended', until?:number,
   history:{turn:number,eventId:string,choiceId:string}[]
 }
-type Command = {runId:string,turn:number,eventId:string,choiceId:string}
-type Offer = {id:string,label:string,needs:string[],costs:string[],risks:string[],goals:string[],blocked?:string}
-type Check = {ok:true}|{ok:false,reason:string}
-type Result = {ok:true,state:WorldState}|{ok:false,reason:string}
+type LifeCommand = {runId:string,turn:number,eventId:string,choiceId:string}
+type LifeOffer = {id:string,label:string,needs:string[],costs:string[],risks:string[],goals:string[],blocked?:string}
+type LifeCheck = {ok:true}|{ok:false,reason:string}
+type LifeResult = {ok:true,state:WorldState}|{ok:false,reason:string}
 interface LifeRules {
   decodeLife(raw:unknown,turn:number):LifeState|null
-  offers(state:Readonly<WorldState>):Offer[]
-  check(state:Readonly<WorldState>,cmd:Command):Check
-  resolve(state:Readonly<WorldState>,cmd:Command):Result
+  offers(state:Readonly<WorldState>):LifeOffer[]
+  check(state:Readonly<WorldState>,cmd:LifeCommand):LifeCheck
+  resolve(state:Readonly<WorldState>,cmd:LifeCommand):LifeResult
   summary(state:Readonly<WorldState>):string[]
 }
 ```
@@ -49,7 +55,7 @@ interface LifeRules {
 
 ## 文件边界与验收
 
-M1 茉莉独占本文件、src/core/{types,save,life-contract}.ts、引擎开局入口、src/phase1-contract.test.ts 和 NEXT.md。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。签署 SHA 后才移交以下范围，未列文件先协调。
+M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实现 src/core/{save,life-contract,engine}.ts、src/scenarios/registry.ts 和 src/phase1-contract.test.ts。薄荷只读验收。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。签署 SHA 后才移交以下范围，未列文件先协调。
 
 | M2 预案 | 允许修改 | 测试 |
 |---|---|---|

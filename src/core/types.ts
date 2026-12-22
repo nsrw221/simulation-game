@@ -140,7 +140,57 @@ export interface Character {
 }
 
 /** 单局存档结构版本：1/2 旧结构，3 预留日级时钟分支，4 成长新规则；读档层另拒绝未知版本。 */
-export type WorldStateVersion = 2 | 4;
+export type WorldStateVersion = 2 | 4 | 6;
+
+export type LifeGoalStatus = 'available' | 'pursuing' | 'cooldown' | 'expired' | 'locked' | 'achieved';
+export interface LifeGoal {
+  id: string;
+  status: LifeGoalStatus;
+  since: number;
+  due?: number;
+  reason?: string;
+}
+
+/** v6 内部存档。禁止把资源指令作为世界卡或模型效果导入。 */
+export interface LifeState {
+  contract: 1;
+  catalog: 'urban-v1';
+  stories: boolean;
+  goals: LifeGoal[];
+  cash: number;
+  debt: number;
+  items: Record<string, number>;
+  commitments: string[];
+  work: 'normal' | 'overwork' | 'resting' | 'suspended';
+  until?: number;
+  history: { turn: number; eventId: string; choiceId: string }[];
+}
+
+export interface LifeCommand {
+  runId: string;
+  turn: number;
+  eventId: string;
+  choiceId: string;
+}
+export interface LifeOffer {
+  id: string;
+  label: string;
+  needs: string[];
+  costs: string[];
+  risks: string[];
+  goals: string[];
+  blocked?: string;
+}
+export type LifeCheck = { ok: true } | { ok: false; reason: string };
+export type LifeResult = { ok: true; state: WorldState } | { ok: false; reason: string };
+
+export interface LifeRules {
+  decodeLife(raw: unknown, turn: number): LifeState | null;
+  offers(state: Readonly<WorldState>): LifeOffer[];
+  check(state: Readonly<WorldState>, cmd: LifeCommand): LifeCheck;
+  resolve(state: Readonly<WorldState>, cmd: LifeCommand): LifeResult;
+  summary(state: Readonly<WorldState>): string[];
+}
 
 /** 成长规则显式标记；规则分支只认此标记，不靠存档版本数字猜测。 */
 export type GrowthRulesVersion = 'v2';
@@ -303,6 +353,7 @@ export interface TimelineEntry {
 
 export interface WorldState {
   version: WorldStateVersion;
+  life?: LifeState;
   /** 成长新规则显式标记；仅 version=4 的内置修仙新局写入。 */
   growthRules?: GrowthRulesVersion;
   /** 成长新规则状态；仅带 growthRules 标记的新局存在。 */
@@ -357,6 +408,8 @@ export interface Scenario {
   /** 社会层级名称，与领域阶段一一对应；缺省沿用 realms。 */
   socialRanks?: string[];
   createInitialState(mode: GameMode, seed: number): WorldState;
+  /** 只在内置都市注册表安装，导入卡与快照恢复不安装。 */
+  createLifeState?(stories: boolean): LifeState;
   /**
    * 代码侧成长新规则开局钩子（不进入世界卡、快照或存档）。
    * 仅无自定义 worldSnapshot 的内置修仙局提供；需显式 options.growthRules 才启用。
