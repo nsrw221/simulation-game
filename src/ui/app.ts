@@ -112,6 +112,14 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'lead-not-open': '带队机会尚未开放：通过评审后最迟三个可行动回合出现',
   'partner-not-open': '合伙机会尚未开放：带队且人脉 45、专业 60 后开放',
   'opportunity-declined': '已放弃该机会,不再开放',
+  'not-working': '需要先恢复到正常工作状态',
+  'need-health-60': '精力不足（需 60）',
+  'need-cash-500': '现金不足（需 500）',
+  'need-affinity-60': '周主管好感不足（需 60）',
+  'already-settled': '已安顿下来',
+  'indie-not-ready': '需要先完成三次独立项目准备',
+  'indie-ready-done': '独立准备已完成',
+  'already-independent': '已走独立',
   'unknown-offer': '未识别的主动行动',
 };
 const LIFE_ITEM_LABELS: Record<string, string> = {

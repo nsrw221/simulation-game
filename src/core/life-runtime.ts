@@ -1,7 +1,7 @@
 import { applyAutoTurn, changes } from './engine.js';
 import { decodeLife } from './life-contract.js';
 import type {
-  LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeResult, LifeRules, LifeState,
+  LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeOutcome, LifeResult, LifeRules, LifeState,
   Scenario, TurnPresentation, WorldState,
 } from './types.js';
 
@@ -171,6 +171,8 @@ export interface LifeTransaction {
   work?: LifeWork;
   until?: number;
   history?: { eventId: string; choiceId: string }[];
+  /** 追加路线结构化结果(C1);按 id 防重,复用 decodeLife 复核。 */
+  outcomes?: (Omit<LifeOutcome, 'causeIds'> & { causeIds?: string[] })[];
 }
 
 /**
@@ -234,6 +236,12 @@ export function applyLifeTransaction(
     else delete next.until;
   } else if (tx.until !== undefined) {
     next.until = tx.until;
+  }
+  if (tx.outcomes) {
+    for (const outcome of tx.outcomes) {
+      if ((next.outcomes ?? []).some((item) => item.id === outcome.id)) return null;
+      (next.outcomes ?? []).push({ ...outcome, causeIds: outcome.causeIds ?? [] });
+    }
   }
   if (tx.history) {
     for (const entry of tx.history) {

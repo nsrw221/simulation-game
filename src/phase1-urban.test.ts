@@ -394,3 +394,96 @@ test('[M2.2-B] 错失已提交评审后不可直接接受,须重新申请;强制
   assert.deepEqual(rested.life!.opportunities, before, '休整回合机会窗口倒计时不推进');
   assert.equal(rested.life!.work, 'overwork', '引擎路径不自动恢复,恢复由休整选项结算负责');
 });
+
+test('[M2.2-C1] 安稳路线真实闭环:取舍→安顿→结构化结果,刷新保留', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(sessionDeps({ storage }));
+  await session.start('local', false, (state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.life!.cash = 400;
+    return state;
+  }, { phase1Rules: true, storyEvents: false });
+  // 取舍:履职攒钱、维护关系,互不免费。
+  await chooseOk(session, 'life:steady-work');
+  await chooseOk(session, 'life:steady-work');
+  let state = session.getState()!;
+  for (let step = 0; step < 6 && state.characters['npc-mentor'].affinity! < 60; step += 1) {
+    state = await chooseOk(session, 'life:care-relation');
+  }
+  assert.ok(state.characters['npc-mentor'].affinity! >= 60, `关系需经营到 60,当前 ${state.characters['npc-mentor'].affinity}`);
+  state = await chooseOk(session, 'life:settle-down');
+  const outcome = state.life!.outcomes!.find((item) => item.id === 'out-stable');
+  assert.ok(outcome, '安顿后应写安稳结构化结果');
+  assert.equal(outcome!.routeId, 'stable');
+  assert.equal(outcome!.result, 'achieved');
+  assert.match(urbanLifeRules.summary(state).join('\n'), /路线:安稳:已达成/);
+  // 刷新后结果保留。
+  const restored = new GameSession(sessionDeps({ storage }));
+  assert.equal(restored.getState()!.life!.outcomes!.find((item) => item.id === 'out-stable')!.result, 'achieved');
+  // 失败可补救:未达标给出具体原因。
+  const session2 = await startUrban();
+  assert.equal(blockedOf(session2.getState()!, 'settle-down'), 'need-cash-500');
+});
+
+test('[M2.2-C1] 独立路线真实闭环:准备→窗口→主动转型,不冒充离职,失败拒绝', async () => {
+  const session = await startUrban((state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.life!.cash = 1400;
+    return state;
+  });
+  assert.equal(blockedOf(session.getState()!, 'go-independent'), 'indie-not-ready');
+  for (let index = 0; index < 3; index += 1) {
+    await chooseOk(session, 'life:indie-prep');
+  }
+  let state = session.getState()!;
+  assert.ok(state.life!.commitments.includes('indie-ready'));
+  assert.equal(blockedOf(state, 'indie-prep'), 'indie-ready-done');
+  // 等独立机会窗口
+  for (let step = 0; step < 4 && blockedOf(session.getState()!, 'go-independent') !== undefined; step += 1) {
+    state = await chooseOk(session, 'life:steady-work');
+  }
+  assert.equal(blockedOf(state, 'go-independent'), undefined, '独立窗口应开放');
+  state = await chooseOk(session, 'life:go-independent');
+  const outcome = state.life!.outcomes!.find((item) => item.id === 'out-independent');
+  assert.ok(outcome && outcome.routeId === 'independent' && outcome.result === 'achieved');
+  assert.ok(!state.flags.includes('laid-off'), '独立转型不得冒充离职退场');
+  assert.equal(state.status, 'playing');
+  assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.reason, 'independent');
+  assert.equal(blockedOf(state, 'go-independent'), 'already-independent');
+
+  // 失败路径:资金不足拒绝且不扣款。
+  const session2 = await startUrban((s) => {
+    s.characters[s.playerId].stats.health = 100;
+    s.life!.cash = 700;
+    return s;
+  });
+  for (let index = 0; index < 3; index += 1) await chooseOk(session2, 'life:indie-prep');
+  const st2 = session2.getState()!;
+  assert.equal(st2.life!.cash, 100);
+  assert.equal(blockedOf(st2, 'go-independent'), 'insufficient-balance');
+  const rejected = await session2.choose('life:go-independent');
+  assert.equal(rejected.ok, false);
+  assert.equal(session2.getState()!.life!.cash, 100, '拒绝不得扣款');
+});
+
+test('[M2.2-C1] 事业路线写结构化结果且本地与模拟 API 同权', async () => {
+  const session = await startUrban((state) => {
+    state.characters[state.playerId].stats.health = 100;
+    state.characters[state.playerId].stats.comprehension = 62;
+    state.characters[state.playerId].stats.spirit = 47;
+    state.flags.push('proven-skill');
+    return state;
+  });
+  let state = await waitForOffer(session, 'apply-review');
+  state = await chooseOk(session, 'life:apply-review');
+  state = await chooseOk(session, 'life:accept-review');
+  assert.ok(state.flags.includes('promoted'));
+  state = await waitForOffer(session, 'take-lead');
+  state = await chooseOk(session, 'life:take-lead');
+  state = await waitForOffer(session, 'join-partner');
+  state = await chooseOk(session, 'life:join-partner');
+  assert.equal(state.status, 'ended');
+  assert.match(state.ending ?? '', /合伙人之路/);
+  const outcome = state.life!.outcomes!.find((item) => item.id === 'out-career');
+  assert.ok(outcome && outcome.routeId === 'career' && outcome.result === 'achieved', '事业线应写结构化结果');
+});

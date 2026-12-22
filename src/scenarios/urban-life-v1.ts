@@ -30,6 +30,8 @@ export const URBAN_REVIEW_COOLDOWN = 2;
 type OfferId =
   | 'apply-review' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
   | 'take-lead' | 'join-partner'
+  | 'steady-work' | 'maintain-health' | 'care-relation' | 'settle-down'
+  | 'indie-prep' | 'go-independent'
   | 'project-return' | 'project-advance' | 'project-work'
   | 'prepare-skill' | 'socialize' | 'use-tool' | 'buy-tool'
   | 'sign-exclusive' | 'keep-job' | 'resign';
@@ -83,10 +85,13 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
   const OPPORTUNITY_OF: Partial<Record<OfferId, string>> = {
     'apply-review': 'opp-review', 'reapply-review': 'opp-review',
     'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
-    'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
+    'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
   };
   const oppId = OPPORTUNITY_OF[id];
-  if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)) {
+  if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)
+    && !(id === 'go-independent'
+      && (!life.commitments.includes('indie-ready') || life.cash < 800
+        || life.commitments.includes('independent')))) {
     const opp = (life.opportunities ?? []).find((item) => item.id === oppId);
     if (opp?.status === 'declined') return 'opportunity-declined';
     if (oppId === 'opp-lead') return 'lead-not-open';
@@ -164,6 +169,30 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
       return life.commitments.includes('stay-kept') ? 'already-kept' : undefined;
     case 'resign':
       return hasFlag(state, 'laid-off') ? 'resigned' : undefined;
+    case 'steady-work':
+      return life.work === 'normal' ? undefined : 'not-working';
+    case 'maintain-health':
+      return life.cash < 50 ? 'insufficient-balance' : undefined;
+    case 'care-relation':
+      return undefined;
+    case 'settle-down': {
+      if (life.commitments.includes('settled')) return 'already-settled';
+      if (me.stats.health < 60) return 'need-health-60';
+      if (life.cash < 500) return 'need-cash-500';
+      const mentor = state.characters['npc-mentor'];
+      if (!mentor || (mentor.affinity ?? 0) < 60) return 'need-affinity-60';
+      return undefined;
+    }
+    case 'indie-prep': {
+      const steps = life.commitments.filter((item) => item.startsWith('indie-step')).length;
+      if (life.commitments.includes('indie-ready')) return 'indie-ready-done';
+      return life.cash < 200 ? 'insufficient-balance' : undefined;
+    }
+    case 'go-independent': {
+      if (life.commitments.includes('independent')) return 'already-independent';
+      if (!life.commitments.includes('indie-ready')) return 'indie-not-ready';
+      return life.cash < 800 ? 'insufficient-balance' : undefined;
+    }
     default:
       return 'unknown-offer';
   }
@@ -241,6 +270,30 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       id, label: '主动离职', needs: [],
       costs: ['放弃未完成的晋升与项目'], risks: ['就此离开公司'], goals: ['promotion', 'project'],
     },
+    'steady-work': {
+      id, label: '稳健履职', needs: ['工作状态正常'],
+      costs: ['精力 2'], risks: [], goals: [],
+    },
+    'maintain-health': {
+      id, label: '规律作息', needs: [],
+      costs: ['现金 50'], risks: [], goals: [],
+    },
+    'care-relation': {
+      id, label: '维护关系', needs: [],
+      costs: ['精力 2'], risks: [], goals: [],
+    },
+    'settle-down': {
+      id, label: '安顿下来', needs: ['精力 60', '现金 500', '周主管好感 60', '工作状态正常'],
+      costs: ['投入一回合'], risks: [], goals: [],
+    },
+    'indie-prep': {
+      id, label: '独立项目准备', needs: [],
+      costs: ['现金 200'], risks: ['占用积蓄'], goals: [],
+    },
+    'go-independent': {
+      id, label: '走独立', needs: ['完成三次独立准备', '现金 800'],
+      costs: ['投入启动资金 800'], risks: ['离开公司体系'], goals: [],
+    },
   };
   return { ...base[id], blocked: blockedReason(state, id) };
 }
@@ -251,6 +304,8 @@ const OFFER_ORDER: OfferId[] = [
   'prepare-skill', 'socialize',
   'project-return', 'project-advance', 'project-work',
   'use-tool', 'buy-tool', 'sign-exclusive', 'keep-job', 'resign',
+  'steady-work', 'maintain-health', 'care-relation', 'settle-down',
+  'indie-prep', 'go-independent',
 ];
 
 function offerIdFrom(cmd: LifeCommand): OfferId | null {
@@ -298,6 +353,11 @@ export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOppo
       when: (s) => s.flags.includes('promoted') && me.stats.comprehension >= URBAN_LEAD_SKILL && !s.flags.includes('lead'),
     },
     {
+      id: 'opp-independent', goalId: 'project', stage: 'independent', windowTurns: 2, repeatable: true,
+      when: (s) => (s.life?.commitments.includes('indie-ready') ?? false) && (s.life?.cash ?? 0) >= 800
+        && !(s.life?.commitments.includes('independent') ?? false),
+    },
+    {
       id: 'opp-partner', goalId: 'promotion', stage: 'partner', windowTurns: 2, repeatable: true,
       when: (s) => s.flags.includes('lead') && me.stats.spirit >= URBAN_PARTNER_NETWORK
         && me.stats.comprehension >= URBAN_PARTNER_SKILL && !s.flags.includes('partner'),
@@ -311,15 +371,20 @@ export const urbanLifeRules: LifeRules = {
 
   offers(state) {
     if (!state.life) return [];
-    // v1 旧档不提供 contract=2 新增的拒绝选项,职业命令行为原样。
+    // v1 旧档保持原选项集(无拒绝与三路线行动),职业命令行为原样。
+    const V2_ONLY: OfferId[] = ['decline-review', 'steady-work', 'maintain-health', 'care-relation',
+      'settle-down', 'indie-prep', 'go-independent'];
     return OFFER_ORDER
-      .filter((id) => state.life!.contract === 2 || id !== 'decline-review')
+      .filter((id) => state.life!.contract === 2 || !V2_ONLY.includes(id))
       .map((id) => offerOf(state, id));
   },
 
   check(state, cmd) {
     const id = offerIdFrom(cmd);
     if (!id) return { ok: false, reason: '未知的人生选择。' };
+    const V2_ONLY: OfferId[] = ['decline-review', 'steady-work', 'maintain-health', 'care-relation',
+      'settle-down', 'indie-prep', 'go-independent'];
+    if (state.life?.contract !== 2 && V2_ONLY.includes(id)) return { ok: false, reason: 'unknown-offer' };
     const blocked = blockedReason(state, id);
     return blocked ? { ok: false, reason: blocked } : { ok: true };
   },
@@ -413,6 +478,7 @@ export const urbanLifeRules: LifeRules = {
         me.realmIndex = Math.max(me.realmIndex, 3);
         setFlag(next, 'partner');
         tx = applyLifeTransaction(life, turn, {
+          outcomes: [{ id: 'out-career', routeId: 'career', result: 'achieved', factIds: [] }],
           history,
         });
         break;
@@ -463,6 +529,53 @@ export const urbanLifeRules: LifeRules = {
       case 'keep-job':
         tx = applyLifeTransaction(life, turn, {
           commitments: { add: ['stay-kept'] },
+          history,
+        });
+        break;
+      case 'steady-work':
+        me.stats.health -= 2;
+        tx = applyLifeTransaction(life, turn, { cash: 100, history });
+        break;
+      case 'maintain-health':
+        me.stats.health = Math.min(100, me.stats.health + 8);
+        tx = applyLifeTransaction(life, turn, { cash: -50, history });
+        break;
+      case 'care-relation': {
+        me.stats.health -= 2;
+        const mentor = next.characters['npc-mentor'];
+        if (mentor) mentor.affinity = Math.min(100, (mentor.affinity ?? 0) + 3);
+        tx = applyLifeTransaction(life, turn, { history });
+        break;
+      }
+      case 'settle-down':
+        tx = applyLifeTransaction(life, turn, {
+          cash: -100,
+          commitments: { add: ['settled'] },
+          outcomes: [{ id: 'out-stable', routeId: 'stable', result: 'achieved', factIds: [] }],
+          history,
+        });
+        break;
+      case 'indie-prep': {
+        const steps = life.commitments.filter((item) => item.startsWith('indie-step')).length;
+        const nextStep = `indie-step-${steps + 1}`;
+        tx = applyLifeTransaction(life, turn, {
+          cash: -200,
+          commitments: { add: [nextStep, ...(steps + 1 >= 3 ? ['indie-ready' as const] : [])] },
+          history,
+        });
+        break;
+      }
+      case 'go-independent':
+        setFlag(next, 'independent');
+        me.realmIndex = Math.max(me.realmIndex, 1);
+        tx = applyLifeTransaction(life, turn, {
+          cash: -800,
+          commitments: { add: ['independent'] },
+          goals: [
+            { id: 'promotion', status: 'expired', reason: 'independent' },
+            { id: 'project', status: 'expired', reason: 'independent' },
+          ],
+          outcomes: [{ id: 'out-independent', routeId: 'independent', result: 'achieved', factIds: [] }],
           history,
         });
         break;
@@ -523,6 +636,10 @@ export const urbanLifeRules: LifeRules = {
       lines.push(`关系:${relations.map((character) => `${character.name}(${character.affinity})`).join('、')}`);
     }
     if (life.debt > 0) lines.push(`影响:债务 ${life.debt} 未清,回款前影响项目目标`);
+    const RESULT_LABEL: Record<string, string> = { achieved: '已达成', partial: '部分达成', failed: '未达成', abandoned: '已放弃' };
+    for (const outcome of life.outcomes ?? []) {
+      lines.push(`路线:${outcome.routeId === 'career' ? '事业' : outcome.routeId === 'stable' ? '安稳' : '独立'}:${RESULT_LABEL[outcome.result] ?? outcome.result}`);
+    }
     return lines;
   },
 };
