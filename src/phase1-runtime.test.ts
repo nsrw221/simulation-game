@@ -4,7 +4,8 @@ import { ApiDriver } from './core/api-driver.js';
 import { applyChoice, createGame } from './core/engine.js';
 import { LocalDriver } from './core/local-driver.js';
 import {
-  LIFE_CHOICE_PREFIX, applyLifeTransaction, lifeCommandFrom, settleLifeCommand, withLifeOffers,
+  LIFE_CHOICE_PREFIX, REST_CHOICE_ID, REST_EVENT_ID, REST_RECOVERY_HEALTH,
+  applyLifeTransaction, lifeCommandFrom, settleLifeCommand, withLifeOffers,
   type LifeTransaction,
 } from './core/life-runtime.js';
 import { saveGame, loadGameResult } from './core/save.js';
@@ -222,7 +223,7 @@ test('[M2] 资源原子结算:不足或越界整体拒绝,源状态不变', () =
   assert.equal(dup, null, '重复经历必须拒绝');
 });
 
-test('[M2] 精力耗尽进入过劳而非陨落;普通行动不能绕过,休整回合才恢复', () => {
+test('[M2] 精力耗尽进过劳;到期强制休整待选花一回合恢复,普通行动不得绕过', async () => {
   const scenario = urban();
   const state = newLifeGame(9);
   state.characters[state.playerId].stats.health = 1;
@@ -233,21 +234,29 @@ test('[M2] 精力耗尽进入过劳而非陨落;普通行动不能绕过,休整�
   assert.equal(tired.status, 'playing', '有 life 的局精力耗尽不得直接陨落');
   assert.equal(tired.life?.work, 'overwork');
   assert.equal(tired.life?.until, tired.turn + 1);
-  assert.ok(tired.characters[tired.playerId].stats.health > 0);
-  // 到期但本回合没有休整(效果不加精力):不得自动回 normal,且恢复期顺延。
-  const plain = applyChoice({ ...tired, pending: undefined }, {
-    id: 'drift', label: '随便应付', outcomeText: '一天过去了。',
-    effect: { stats: { health: 0 } }, eventId: 'custom',
-  }, tired.rngState, scenario);
-  assert.equal(plain.life?.work, 'overwork', '普通选择不得绕过恢复期');
-  assert.equal(plain.life?.until, plain.turn + 1);
-  // 付出休整回合(效果恢复精力)且到期:回到 normal。
-  const rested = applyChoice({ ...tired, pending: undefined }, {
-    id: 'rest', label: '认真休整', outcomeText: '你好好歇了一个月。',
-    effect: { stats: { health: 6 } }, eventId: 'custom',
-  }, tired.rngState, scenario);
-  assert.equal(rested.life?.work, 'normal', '休整回合到期才恢复');
-  assert.equal(rested.life?.until, undefined);
+  const driver = new LocalDriver();
+  driver.setLifeRules(testRules());
+  // 到期前仍是普通待选。
+  const early = await driver.presentTurn({ ...tired, turn: tired.turn - 1 }, scenario);
+  assert.notEqual(early.presentation.eventId, REST_EVENT_ID);
+  // 到期(下一回合):强制休整待选替换普通抽取,稳定 ID,不消耗事件随机步。
+  const due: WorldState = { ...tired, turn: tired.turn + 1 };
+  const forced = await driver.presentTurn(due, scenario);
+  assert.equal(forced.presentation.eventId, REST_EVENT_ID);
+  assert.deepEqual(forced.presentation.choices.map((choice) => choice.id), [REST_CHOICE_ID]);
+  assert.equal(forced.nextRngState, due.rngState, '强制休整不消耗事件随机步');
+  const pendingState: WorldState = { ...due, pending: forced.presentation };
+  const cmd = lifeCommandFrom(pendingState, REST_CHOICE_ID);
+  assert.ok(cmd);
+  const settled = settleLifeCommand(pendingState, testRules(), cmd, scenario);
+  assert.equal(settled.ok, true);
+  const next = (settled as { state: WorldState }).state;
+  assert.equal(next.life?.work, 'normal', '休整一回合后恢复');
+  assert.equal(next.life?.until, undefined);
+  assert.ok(next.characters[next.playerId].stats.health >= REST_RECOVERY_HEALTH);
+  assert.equal(next.turn, due.turn + 1);
+  assert.equal(next.timeline.length, tired.timeline.length + 1);
+  assert.equal(next.pending, undefined);
 });
 
 test('[M2] 看海与手动同权:同种子同抽取,人生选项参与随机选取', async () => {
@@ -340,7 +349,7 @@ test('[M2返修] 看海:多合法 offer 本地与模拟 API 同分支,隔离副�
         goals: offerId === 'apply-review'
           ? [{ id: 'promotion', status: 'pursuing', due: next.turn + 2 }] : [],
         ...(offerId === 'apply-review'
-          ? { history: [{ eventId: 'life-entry', choiceId: offerId }] } : {}),
+          ? { history: [{ eventId: 'life-entry', choiceId: `apply-review-t${next.turn}` }] } : {}),
       });
       if (!settled) return { ok: false, reason: '结算被拒绝' };
       next.life = settled;
@@ -477,15 +486,51 @@ test('[M2] 过劳提供独立的恢复回合，读档不重抽，恢复后再开
   }, { phase1Rules: true });
   assert.ok(started.ok);
   const before = structuredClone(session.getState()!);
-  assert.deepEqual(before.pending!.choices.map(c => c.id), ['recover']);
+  assert.deepEqual(before.pending!.choices.map(c => c.id), [REST_CHOICE_ID]);
   assert.equal((await session.submitAction('接项目')).ok, false);
   const restored = new GameSession(deps);
   assert.deepEqual(restored.getState()!.pending, before.pending);
   assert.equal(restored.getState()!.rngState, before.rngState);
-  assert.ok((await restored.choose('recover')).ok);
+  assert.ok((await restored.choose(REST_CHOICE_ID)).ok);
   const after = restored.getState()!;
   assert.equal(after.turn, before.turn + 1);
   assert.equal(after.life!.work, 'normal');
   assert.ok(after.characters[after.playerId].stats.health > 1);
   assert.ok(after.pending!.choices.some(c => c.id === 'life:apply-review'));
+});
+
+test('[M2] 机会优先路径可注入:目录策略决定追加顺序', async () => {
+  const state = newLifeGame(3);
+  const presentation: import('./core/types.js').TurnPresentation = {
+    eventId: 'urban-overtime', title: '加班夜', narration: 'n',
+    choices: [{ id: 'stay', label: '留下', outcomeText: 'o', effect: {} }],
+    source: 'local',
+  };
+  state.life!.cash = 100;
+  const rules = testRules();
+  const defaultOrder = withLifeOffers(presentation, state, rules);
+  const prioritized = withLifeOffers(presentation, state, rules, (_state, offers) =>
+    [...offers].reverse());
+  const ids = (p: typeof presentation) => p.choices.filter((c) => c.id.startsWith(LIFE_CHOICE_PREFIX)).map((c) => c.id);
+  assert.deepEqual(ids(defaultOrder), ['life:apply-review', 'life:buy-tool']);
+  assert.deepEqual(ids(prioritized), ['life:buy-tool', 'life:apply-review']);
+  let called = 0;
+  withLifeOffers(presentation, state, rules, (_state, offers) => { called += 1; return offers; });
+  assert.equal(called, 1, '优先回调必须被调用');
+});
+
+test('[M2] 模拟 API 看海在过劳后立即完成恢复，不依赖目录提供休整选项', async () => {
+  const session = new GameSession(sessionDeps({lifeRules: testRules()}));
+  assert.ok((await session.start('api', true, state => {
+    state.life!.work = 'overwork';
+    state.life!.until = state.turn + 1;
+    state.characters[state.playerId].stats.health = 1;
+    return state;
+  }, {phase1Rules:true})).ok);
+  assert.ok((await session.stepAuto()).ok);
+  const after = session.getState()!;
+  assert.equal(after.timeline.at(-1)?.eventId, REST_EVENT_ID);
+  assert.equal(after.turn, 1);
+  assert.equal(after.life!.work, 'normal');
+  assert.equal(after.characters[after.playerId].stats.health, REST_RECOVERY_HEALTH);
 });

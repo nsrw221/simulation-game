@@ -1,7 +1,7 @@
 import { applyAutoTurn } from './engine.js';
 import { decodeLife } from './life-contract.js';
 import type {
-  LifeCommand, LifeGoal, LifeGoalStatus, LifeResult, LifeRules, LifeState,
+  LifeCommand, LifeGoal, LifeGoalStatus, LifeOffer, LifeResult, LifeRules, LifeState,
   Scenario, TurnPresentation, WorldState,
 } from './types.js';
 
@@ -17,8 +17,15 @@ type LifeWork = LifeState['work'];
 /** 人生主动选项在待选里的保留 ID 前缀;目录 ID 只允许 [a-z0-9-],不会冲突。 */
 export const LIFE_CHOICE_PREFIX = 'life:';
 
+/** 强制休整待选的稳定事件 ID 与选项 ID;花一回合恢复,不经目录交易。 */
+export const REST_EVENT_ID = 'life-rest';
+export const REST_CHOICE_ID = 'life:rest';
+
 /** 精力耗尽进入过劳时恢复的最低精力;具体数值由 M2 测试确定,禁止无条件回血。 */
 export const OVERWORK_RECOVERY_HEALTH = 1;
+
+/** 强制休整回合恢复到的精力下限;数值在 M2 通过测试确定。 */
+export const REST_RECOVERY_HEALTH = 20;
 
 /** 过劳/休整/停职状态的持续回合数;到期再评估。 */
 export const WORK_RECOVERY_TURNS = 1;
@@ -34,15 +41,19 @@ export function lifeChoiceId(offerId: string): string {
 /**
  * 把 check 通过的人生机会追加进待选,不覆盖既有选项。
  * 追加选项 effect 为空:结算只走 settleLifeCommand → rules.resolve,不发旧效果。
+ * prioritize 是 B 目录的可注入优先路径(如资格连续满足优先),缺省按 offers 顺序。
  */
 export function withLifeOffers(
   presentation: TurnPresentation,
   state: Readonly<WorldState>,
   rules: LifeRules,
+  prioritize?: (state: Readonly<WorldState>, offers: LifeOffer[]) => LifeOffer[],
 ): TurnPresentation {
   if (!state.life) return presentation;
   const existing = new Set(presentation.choices.map((choice) => choice.id));
-  const extra = rules.offers(state)
+  const listed = rules.offers(state);
+  const ordered = prioritize ? prioritize(state, listed) : listed;
+  const extra = ordered
     .filter((offer) => !existing.has(lifeChoiceId(offer.id)))
     .filter((offer) => rules.check(state, {
       runId: state.runId ?? '',
@@ -59,6 +70,25 @@ export function withLifeOffers(
     }));
   if (extra.length === 0) return presentation;
   return { ...presentation, choices: [...presentation.choices, ...extra] };
+}
+
+/** 过劳/休整/停职到恢复回合时的强制休整待选:独立稳定 ID,花一回合恢复。 */
+export function forcedRestPresentation(state: Readonly<WorldState>): TurnPresentation | null {
+  const life = state.life;
+  if (!life || life.work === 'normal' || life.until === undefined) return null;
+  if (state.turn + 1 < life.until) return null;
+  return {
+    eventId: REST_EVENT_ID,
+    title: '强制休整',
+    narration: '身体和状态都到了极限,你不得不停下来,先把生活调回正轨。',
+    choices: [{
+      id: REST_CHOICE_ID,
+      label: '休整一回合，精力至少恢复至 20',
+      outcomeText: '休整后，你重新打起精神。',
+      effect: {},
+    }],
+    source: 'local',
+  };
 }
 
 /** 由待选中的人生选项构造命令;选项不存在或不是人生选项时返回 null。 */
@@ -90,6 +120,25 @@ export function settleLifeCommand(
   }
   const choice = state.pending.choices.find((item) => item.id === cmd.choiceId);
   if (!choice || !isLifeChoiceId(choice.id)) return { ok: false, reason: '该选项不属于当前回合。' };
+  // 强制休整是核心机制,不经目录交易:花一回合恢复工作态与精力下限。
+  if (choice.id === REST_CHOICE_ID) {
+    if (!forcedRestPresentation(state) || state.pending.eventId !== REST_EVENT_ID) return { ok: false, reason: '休整选项不属于当前回合。' };
+    const next: WorldState = structuredClone(state);
+    if (!next.life) return { ok: false, reason: '本局未启用人生规则。' };
+    next.life.work = 'normal';
+    delete next.life.until;
+    const player = next.characters[next.playerId];
+    player.stats.health = Math.max(player.stats.health, REST_RECOVERY_HEALTH);
+    const settled = applyAutoTurn({ ...next, pending: state.pending }, {
+      eventId: REST_EVENT_ID,
+      title: state.pending.title,
+      narration: state.pending.narration,
+      label: choice.label,
+      outcome: choice.outcomeText,
+      effect: {},
+    }, state.rngState, scenario);
+    return { ok: true, state: settled };
+  }
   const gate = rules.check(state, cmd);
   if (!gate.ok) return { ok: false, reason: gate.reason };
   const result = rules.resolve(structuredClone(state), cmd);
@@ -196,18 +245,15 @@ export function applyLifeTransaction(
 }
 
 /**
- * 结算回合推进后调用:只有付出休整回合(本回合效果恢复精力)才回到 normal;
- * 精力仍耗尽则延长恢复期。普通选择不能把状态自动刷回 normal。
+ * 结算回合推进后调用:非 normal 工作态到恢复回合仍未恢复精力(强制休整被绕过)
+ * 时顺延恢复期;恢复只由强制休整待选完成,普通行动不得自动恢复。
  */
-export function tickLifeWork(state: WorldState, recoveredThisTurn: boolean): void {
+export function tickLifeWork(state: WorldState): void {
   const life = state.life;
   if (!life || life.work === 'normal' || life.until === undefined) return;
   if (state.turn < life.until) return;
   const player = state.characters[state.playerId];
-  if (player.stats.health > 0 && recoveredThisTurn) {
-    life.work = 'normal';
-    delete life.until;
-  } else {
+  if (player.stats.health <= 0) {
     life.until = state.turn + WORK_RECOVERY_TURNS;
   }
 }

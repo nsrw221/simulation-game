@@ -11,14 +11,14 @@ import {
 import { adjudicateAction } from './free-action.js';
 import { LocalDriver } from './local-driver.js';
 import {
-  isLifeChoiceId, settleLifeCommand, withLifeOffers,
+  isLifeChoiceId, settleLifeCommand, forcedRestPresentation, REST_CHOICE_ID, REST_EVENT_ID,
 } from './life-runtime.js';
 import { nextRandom } from './rng.js';
 import { snapshotForScenario } from './world-module.js';
 import type { KeyValueStorage, StorageReadStatus, StorageWriteResult } from './storage.js';
 import type { GrowthBreakthroughPreview } from './growth-rules.js';
 import type {
-  ActionCheck, ActionRecord, ActionResolution, AutoTurnResult, GameMode, LifeRules, Scenario, WorldSnapshot, WorldState,
+  ActionCheck, ActionRecord, ActionResolution, AutoTurnResult, GameMode, LifeOffer, LifeRules, Scenario, WorldSnapshot, WorldState,
 } from './types.js';
 
 export type SessionActivity = 'idle' | 'turn' | 'action' | 'auto';
@@ -61,6 +61,7 @@ export interface GameSessionDeps {
   onBeforeEndingCommit?: (state: WorldState) => StorageWriteResult;
   /** 人生规则注入:v6 待选追加主动选项,choose/看海统一走 settleLifeCommand 结算。 */
   lifeRules?: LifeRules;
+  lifePriority?: (state: Readonly<WorldState>, offers: LifeOffer[]) => LifeOffer[];
 }
 
 /**
@@ -126,8 +127,8 @@ export class GameSession {
 
   private createDriver(mode: GameMode): ModeDriver {
     const driver = this.bindApiDriver(this.deps.createDriver(mode));
-    const lifeAware = driver as { setLifeRules?: (rules: LifeRules | undefined) => void };
-    if (typeof lifeAware.setLifeRules === 'function') lifeAware.setLifeRules(this.deps.lifeRules);
+    const lifeAware = driver as { setLifeRules?: LocalDriver['setLifeRules'] };
+    if (typeof lifeAware.setLifeRules === 'function') lifeAware.setLifeRules(this.deps.lifeRules, this.deps.lifePriority);
     return driver;
   }
 
@@ -331,7 +332,7 @@ export class GameSession {
       const state = this.state;
       if (!state || state.status === 'ended') throw new Error('本局已结束。');
       if (state.autoPlay) throw new Error('看海模式请先回到手动抉择。');
-      if (state.life?.work === 'overwork') throw new Error('精力已耗尽，请先休整。');
+      if (forcedRestPresentation(state)) throw new Error('精力已耗尽，请先休整。');
       if (isGrowthRulesState(state)) {
         if (/突破/.test(text)) {
           // 自由行动里的突破只到只读预览；不改状态、不消耗随机数。
@@ -512,11 +513,12 @@ export class GameSession {
         // v6 看海与手动同走权威本地待选(含人生主动选项),避免 API 原创绕过;
         // 在隔离副本上挂 presentation 校验,成功仅提交一次,拒绝不耗 RNG。
         const local = new LocalDriver();
-        local.setLifeRules(this.deps.lifeRules);
+        local.setLifeRules(this.deps.lifeRules, this.deps.lifePriority);
         const { presentation, nextRngState } = await local.presentTurn(state, this.scenario, { signal });
         if (epoch !== this.epoch) return;
         const working: WorldState = { ...state, pending: presentation, rngState: nextRngState };
         const executable = presentation.choices.filter((choice) => {
+          if (choice.id === REST_CHOICE_ID) return presentation.eventId === REST_EVENT_ID && !!forcedRestPresentation(working);
           if (!isLifeChoiceId(choice.id)) return true;
           return this.deps.lifeRules!.check(working, {
             runId: working.runId ?? '', turn: working.turn,
