@@ -53,14 +53,15 @@
 ## 六、NPC、因果记录与信息可见性
 
 - 三名 NPC(直属领导/同事/老朋友)最小自主:目标、计划、进度、行为条件、两种以上不依赖玩家的归宿;固定种子按回合推进,读档从结构化状态恢复不重推;玩家介入改变结果但非唯一条件。
-- 接口(待 M2.3 冻结字段):`LifeNpcPlan {npcId, goalId, planId, stage, progress, dueTurn, outcome?}`。
+- 接口与三名 NPC 目标/归宿/推进/防重/投影已在 CONTRACT M2.1 节冻结,本节不再重复。
 - 因果记录:`LifeCauseRecord {id, turn, eventId?, choiceId?, actorId?, kind, causeIds[], visibility:'public'|'rumor'|'hidden'}`;还原"选择→状态变化→NPC/环境响应→结果";history 继续只做里程碑防重,不扩成全量日志。
 - 可见边界:UI/API 只得 public/rumor;hidden 不进玩家上下文;结算可核验全链。
 
-## 七、life.contract 版本方案
+## 七、life.contract 版本方案(已冻结,见 CONTRACT M2.1 节)
 
 - WorldState.version=6(容器)与 life.contract(人生契约)分开管理,保持。
-- 建议:M2.2 提升 **life.contract=2 且 catalog='urban-v2' 唯一配对**:新增 opportunities/competitions/evaluations/npcPlans/causes 五个数组字段(默认空)。旧 (1,urban-v1) 读取为空集合并升级 (2,urban-v2) 写回;混配 (2,urban-v1)/(1,urban-v2) 与未来 contract≥3 继续只读保护(已有测试锁定,补 3 测试);不改 contract=1 既有键语义;不动外部世界卡。rewardTier 须经冻结的桥接写入 endingRank,供既有奖励队列读取,旧世界不受影响。
+- **旧 (1,urban-v1) 档原样读写,不自动升级;仅显式新局创建 (2,urban-v2)**;混配与未来 contract≥3 只读保护(补 contract=3 测试);不改 contract=1 键语义;不动外部世界卡。
+- 字段级冻结(名/型/默认/上限/公开性/解码拒绝)与函数签名、NPC 三人规格、rewardTier 桥接,以 CONTRACT「M2.1 审计冻结」节为唯一权威。
 - 若 M2.2 只加单字段且空默认无损,可退回 contract=1+可选字段;由 M2.2 开工前在 CONTRACT 中最终冻结。
 
 ## 八、M2.2 / M2.3 / M2.4 顺序与测试映射

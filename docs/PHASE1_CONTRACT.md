@@ -113,14 +113,110 @@ type LifeEvaluation = {
 - **部分实现**：职业目标与优先出现、暂缓／重申、承诺互斥、非晋升命令、主动行动面板。它们不等于机会竞争、三主动路线或完整人生评价。
 - **待开发**：独立机会对象、竞争与失败补救、三路线闭环、结构化路线评价、三名 NPC 自主计划、完整因果记录、12 组事件深度改造及双口径验收。
 
-## M2.1 审计冻结(2026-12-23,详见 [PHASE1_M2_1_AUDIT.md](PHASE1_M2_1_AUDIT.md))
+## M2.1 审计冻结(2026-12-23,差异与根因见 [PHASE1_M2_1_AUDIT.md](PHASE1_M2_1_AUDIT.md);本节为唯一权威冻结,取代此前未定稿)
 
-- 确认已实现可复用:v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、交易原子结算、目标状态、过劳与强制休整、待选恢复、事实 summary、旧规则隔离。确认部分实现:优先出现、暂缓/重申、承诺互斥、非晋升命令——均不等于机会竞争或三路线。
-- 确认根因:13 回合速通源于 withLifeOffers 无条件常驻追加、确定性评审、无机会对象;修复走机会窗口与竞争,不提高门槛或加冷却。
-- 冻结分流原则:可重复行动常驻 LifeOffer;评审/带队/合伙等须经 LifeOpportunity 窗口;机会保底只保障 offered,最迟 3 个可行动回合。
-- 冻结版本方案(待 M2.2 实现):life.contract=2 与 catalog='urban-v2' 唯一配对,增 opportunities/competitions/evaluations/npcPlans/causes 五数组(默认空);contract=1/urban-v1 读为空集合并升级写回;混配与未来版本只读保护;v6 容器版本不变;外部卡不动。rewardTier 经冻结桥接写入 endingRank 供既有奖励读取。若只加单字段可退回 contract=1+可选字段,由 M2.2 开工前最终确认。
-- 冻结接口边界:LifeGoalStatus 不再扩展机会/竞争语义;summary 只展示;路线评价走结构化 LifeEvaluation;因果记录 LifeCauseRecord 带 visibility。
-- 文件归属:阶段负责人/唯一整合 Kimi;Codex 独立架构审查;urban-life-v1.ts 与 phase1-urban.test.ts 延续 B 区(荔枝);ui/* 延续 C 区(薄荷);新增 core/life-opportunity.ts 待 Codex 确认。
+### 复用与根因(确认)
+
+已实现可复用:v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、applyLifeTransaction 原子结算、LifeGoal 状态机、过劳与强制休整、待选恢复(唯一选项 ID/RNG 冻结)、事实 summary(仅展示)、旧规则显式隔离、混配/未来契约只读保护、API 回退同权。部分实现(不等于新要求):优先出现、暂缓/重申、承诺互斥、非晋升命令。13 回合速通根因:withLifeOffers 无条件常驻追加、确定性评审、无机会对象、无竞争;修复走机会窗口与竞争,不抬门槛、不加冷却。现有评审失败已扣精力 4 并暂缓 2 回合,保留该代价。
+
+### 版本(唯一确定,两种版本不并列待定)
+
+- `WorldState.version=6` 容器与 `life.contract` 分开。旧 `(1,urban-v1)` 档**原样读写,不自动升级**;仅显式新局创建 `(2,urban-v2)`。混配 `(2,urban-v1)`、`(1,urban-v2)` 与 contract≥3 继续只读保护(补 contract=3 测试)。v6 pending/RNG/主备恢复语义不变;非 life 旧局完全隔离。
+
+### contract=2 / urban-v2 新增对象(全部 JSON 纯数据;字段名、类型、默认、上限、公开性、解码拒绝如下)
+
+```ts
+// 机会:有时效的世界窗口。上限 16。public。
+type LifeOpportunity = {
+  id: string,              // opp-<slug>,ID 语法,≤60
+  goalId: string,          // 引用 LifeGoal.id,必须存在
+  stage: string,           // review|lead|partner|stable|independent
+  status: 'offered'|'accepted'|'deferred'|'expired'|'missed'|'resolved',
+  since: number,           // 出现回合,≤1000000
+  windowTurns: number,     // 1–3,可行动回合窗口;出现非期限,只保 offered 不保底完成
+  seenTurn: number,        // 最近展示回合;同机会再展示间隔≥2,拒绝后不反复推送
+  causeIds: string[],      // ≤16,引用 LifeCauseRecord.id,解码校验存在性
+}
+// 竞争:一次机会的参与与裁决。上限 16。public(含公开原因)。
+type LifeCompetition = {
+  id: string, opportunityId: string,   // 引用机会,必须存在
+  actorIds: string[],                   // player+NPC,1–8
+  criteria: string[],                   // 评价维度 ID,≤8
+  outcome?: 'player'|'other-actor'|'failed'|'abandoned',
+  reason?: string,                      // 公开原因 ID;非 player 结果必填
+  causeIds: string[],
+}
+// 路线结果(含独立路线,与 forced laid-off 区分)。上限 16。public。
+type LifeOutcome = {
+  id: string, routeId: 'career'|'stable'|'independent',
+  competitionId?: string,               // 引用竞争,可缺(无竞争结果)
+  result: 'achieved'|'partial'|'failed'|'abandoned',
+  factIds: string[], causeIds: string[],
+}
+// 路线评价:三条路线各一条。上限 3。public;rewardTier 供桥接。
+type LifeEvaluation = {
+  routeId: 'career'|'stable'|'independent',
+  initiated: boolean, completion: number,   // 0–100
+  factIds: string[], causeIds: string[],
+  rank: 'S'|'A'|'B'|'C'|'D', rewardTier: string,
+}
+// 因果记录:实际变更载荷+结果载荷,引用完整。上限 128,按 turn 升序。
+type LifeCauseRecord = {
+  id: string,              // cause-<turn>-<seq>,ID 语法
+  turn: number,
+  actorId?: string,        // player 或 NPC id
+  kind: 'choice'|'state'|'npc'|'opportunity'|'outcome',
+  change: { path: string, before: number|string|boolean, after: number|string|boolean }[],
+  result?: string,         // 结果载荷:状态/评价/结局引用
+  causeIds: string[],      // 父因,解码校验存在且 turn 不晚于本记录
+  visibility: 'public'|'rumor'|'hidden',
+}
+// NPC 最小自主计划。上限 3(固定三名)。公开投影见下。
+type LifeNpcPlan = {
+  npcId: string, goalId: string, planId: string,
+  stage: number,           // 0–3
+  progress: number,        // 0–100
+  dueTurn: number,         // 下次推进回合
+  outcome?: 'achieved'|'settled'|'drifted',
+  causeIds: string[],
+}
+```
+
+解码:缺字段、类型不符、越上限、未知枚举、父因/opportunity/goal 引用缺失、乱序一律整档拒绝(fail-closed);旧 contract=1 键集合与语义不变。
+
+### 三名固定 NPC(urban-v2 目录内置,行为不依赖玩家)
+
+- **直属领导(现 npc-mentor 周主管)**:目标稳住部门业绩;计划培养提拔对象;每 4 回合按固定种子 progress+25;归宿二选一:提拔玩家或培养出竞对同事(部门平庸为第三归宿);投影:公开 lastAction/好感与传闻。
+- **同事(npc-peer)**:目标完成项目晋升;与玩家同池竞争同一机会;归宿:晋升或离职;玩家不参与照常推进,部门资源影响裁决。
+- **老朋友(npc-friend)**:目标维持旧谊;玩家多回合不互动则 progress 降;归宿:情谊保持或逐渐疏远。
+无人推进规则:回合结算后对 dueTurn 到期者按 `state.rngState` 确定性推进,写 cause(kind:'npc');读档从结构化 plan 续推,不补推错过回合,planId+stage 幂等防重。可见投影:UI/API 只得 public/rumor(lastAction、传闻),hidden 计划不进玩家上下文。
+
+### 主动行动与世界机会分流
+
+可重复行动(学习/休息/经营关系/偿债)常驻 LifeOffer;评审/带队/合伙/独立创业须经 LifeOpportunity(offered)进入待选,`withLifeOffers` 不得再无条件追加职业命令。机会保底:条件满足后最迟 3 个可行动回合 offered;拒绝(missed)/暂缓(deferred)/过期(expired)分开;竞争失败输出公开原因,进入补救、下一窗口或路线转向。独家/留任保持承诺互斥,不冒充时间窗互斥。
+
+### 评价与奖励桥接(冻结接口)
+
+```ts
+// core/life-opportunity.ts(荔枝)
+createOpportunity(state, spec): LifeOpportunity | null
+resolveCompetition(state, opp, actors): { competition, causes }
+evaluateLifeRoutes(life): LifeEvaluation[]          // 三条路线各一条,同级上限
+// 奖励桥接:rewardTier → endingRank(供 app ensurePreparedReward 与既有奖励队列)
+bridgeRewardTier(evals: LifeEvaluation[], rank: WorldState['endingRank']): WorldState['endingRank']
+```
+
+评价读取路线承诺、完成度、关系、资源、健康与未偿代价;三路线同评级上限、非无条件同酬;meta-first 与 runId 防重不变;旧世界评分与继承不动。
+
+### 文件归属
+
+荔枝(实现):core/life-opportunity.ts、scenarios/urban-npc.ts、urban-life-v1.ts 及 phase1 测试;核心存读(save.ts/engine.ts/life-contract.ts)修改荔枝实现;评价奖励桥接荔枝实现。Codex:独立架构审查与回归验证,核心存读与桥接必审。薄荷:api-driver 及 UI/双宽度。types.ts、CONTRACT、AUDIT、NEXT 由荔枝统稿。
+
+### 三阶段测试映射(12/6/4)
+
+- M2.2(12 项):机会生命周期(offered/deferred/missed/expired 四分)、出现≤3 可行动回合与拒绝不反复推送、行动/机会待选分流、三路线原生新局各一链、混配/contract=3 只读、v1 原样读写、存读/RNG/主备、评价→rewardTier 桥接、旧档隔离。
+- M2.3(6 项):竞争裁决与失败补救、三名 NPC 无人推进与读档防重、因果记录引用完整与可见性投影、竞对上位改变机会。
+- M2.4(4 项):九策略 100 回合观察口径、理想区间冻结、十二组事件回归、双口径与 M0 对照一致。
 
 ## 文件边界与验收
 
