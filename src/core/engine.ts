@@ -1,6 +1,7 @@
 import {
   enterOverworkInsteadOfEnding, tickLifeWork,
 } from './life-runtime.js';
+import { syncLifeOpportunities } from './life-opportunity.js';
 import { nextRandom } from './rng.js';
 import { evaluateEnding } from './ranking.js';
 import { isCharacterDead } from './rules.js';
@@ -74,13 +75,17 @@ export function createGame(
     && scenario.id === 'urban-life'
     && scenario.worldCard !== undefined;
   if (phase1Eligible) {
-    return {
+    const withLife: WorldState = {
       ...state,
       version: 6,
       life: scenario.createLifeState!(options?.storyEvents === true),
       runId: state.runId ?? createRandomId('run'),
       worldSnapshot: state.worldSnapshot ?? snapshotForScenario(scenario),
     };
+    if (scenario.lifeOpportunitySpecs) {
+      syncLifeOpportunities(withLife, scenario.lifeOpportunitySpecs(withLife));
+    }
+    return withLife;
   }
   return {
     ...state,
@@ -840,6 +845,9 @@ function settleYear(
   const social = applySocialImpact(state, scenario, result.effect.society);
   // 有 life 的局先推进过劳/休整的到期顺延,恢复只由强制休整待选完成。
   tickLifeWork(state);
+  if (state.life?.contract === 2 && scenario.lifeOpportunitySpecs) {
+    syncLifeOpportunities(state, scenario.lifeOpportunitySpecs(state));
+  }
   // 先检查致命后果，不能靠同年援助或突破使角色死而复生。
   checkEnding(state, scenario);
   let news: string[] = [];

@@ -1,6 +1,7 @@
 import { clampGrowthStat } from '../core/stat-capacity.js';
 import { decodeLife } from '../core/life-contract.js';
 import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
+import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
 import type { GameSessionDeps } from '../core/session.js';
 import type {
   LifeCommand, LifeOffer, LifeResult, LifeRules, LifeState, WorldState,
@@ -78,6 +79,14 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
   if (!life) return 'no-life';
   const promotion = goalOf(life, 'promotion');
   const me = player(state);
+  // 世界机会门控:职业命令须经对应 offered 机会,可重复行动不受限。
+  const OPPORTUNITY_OF: Partial<Record<OfferId, string>> = {
+    'apply-review': 'opp-review', 'reapply-review': 'opp-review',
+    'accept-review': 'opp-review', 'defer-review': 'opp-review',
+    'take-lead': 'opp-lead', 'join-partner': 'opp-partner',
+  };
+  const oppId = OPPORTUNITY_OF[id];
+  if (oppId && !opportunityOpen(state, oppId)) return 'opportunity-not-open';
   switch (id) {
     case 'prepare-skill':
     case 'socialize':
@@ -243,6 +252,29 @@ export const urbanLifePriority: NonNullable<GameSessionDeps['lifePriority']> = (
     (rank.get(left.id) ?? OFFER_ORDER.length) - (rank.get(right.id) ?? OFFER_ORDER.length));
 };
 
+/** 三阶段职业机会:条件满足后最迟 3 个可行动回合 offered,暂缓/过期可重申。 */
+export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOpportunitySpec[] {
+  const life = state.life;
+  if (!life) return [];
+  const me = player(state);
+  const promotion = goalOf(life, 'promotion');
+  return [
+    {
+      id: 'opp-review', goalId: 'promotion', stage: 'review', windowTurns: 2, repeatable: true,
+      when: (s) => qualifiedForReview(s) && promotion?.status !== 'achieved',
+    },
+    {
+      id: 'opp-lead', goalId: 'promotion', stage: 'lead', windowTurns: 2, repeatable: true,
+      when: (s) => s.flags.includes('promoted') && me.stats.comprehension >= URBAN_LEAD_SKILL && !s.flags.includes('lead'),
+    },
+    {
+      id: 'opp-partner', goalId: 'promotion', stage: 'partner', windowTurns: 2, repeatable: true,
+      when: (s) => s.flags.includes('lead') && me.stats.spirit >= URBAN_PARTNER_NETWORK
+        && me.stats.comprehension >= URBAN_PARTNER_SKILL && !s.flags.includes('partner'),
+    },
+  ];
+}
+
 export const urbanLifeRules: LifeRules = {
   decodeLife,
   afterTurn: sweepGoals,
@@ -286,6 +318,7 @@ export const urbanLifeRules: LifeRules = {
         break;
       case 'apply-review':
       case 'reapply-review':
+        settleOpportunity(next, 'opp-review', 'accepted');
         tx = applyLifeTransaction(life, turn, {
           goals: [{
             id: 'promotion', status: 'pursuing', since: turn,
@@ -295,6 +328,7 @@ export const urbanLifeRules: LifeRules = {
         });
         break;
       case 'defer-review':
+        settleOpportunity(next, 'opp-review', 'deferred');
         tx = applyLifeTransaction(life, turn, {
           goals: [{
             id: 'promotion', status: 'cooldown', since: turn,
@@ -306,6 +340,7 @@ export const urbanLifeRules: LifeRules = {
       case 'accept-review': {
         const passed = me.stats.comprehension >= URBAN_REVIEW_PASS_SKILL;
         me.stats.health -= 4;
+        settleOpportunity(next, 'opp-review', passed ? 'resolved' : 'deferred');
         if (passed) {
           me.realmIndex = Math.max(me.realmIndex, 1);
           setFlag(next, 'promoted');
@@ -325,6 +360,7 @@ export const urbanLifeRules: LifeRules = {
         break;
       }
       case 'take-lead':
+        settleOpportunity(next, 'opp-lead', 'resolved');
         me.stats.health -= 4;
         me.realmIndex = Math.max(me.realmIndex, 2);
         setFlag(next, 'lead');
@@ -333,6 +369,7 @@ export const urbanLifeRules: LifeRules = {
         });
         break;
       case 'join-partner':
+        settleOpportunity(next, 'opp-partner', 'resolved');
         me.stats.health -= 6;
         me.realmIndex = Math.max(me.realmIndex, 3);
         setFlag(next, 'partner');

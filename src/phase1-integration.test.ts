@@ -5,7 +5,8 @@ import {JSDOM} from 'jsdom';
 import {createGame} from './core/engine.js';
 import {ApiDriver} from './core/api-driver.js';
 import {GameSession} from './core/session.js';
-import {urbanLifeRules, urbanLifePriority} from './scenarios/urban-life-v1.js';
+import {urbanLifeOpportunitySpecs, urbanLifePriority, urbanLifeRules} from './scenarios/urban-life-v1.js';
+import {syncLifeOpportunities} from './core/life-opportunity.js';
 import {isEventEligible, LocalDriver} from './core/local-driver.js';
 import {getBuiltinScenario} from './scenarios/registry.js';
 import {mountApp} from './ui/app.js';
@@ -168,13 +169,22 @@ test('已完成目标不重开，重复劳作只记首次经历，离职保留�
   };
   const first = await choose('prepare-skill');
   assert.ok(first.timeline.at(-1)!.deltas?.some(d => d.key === 'health' && d.delta === -6));
-  for (const id of ['prepare-skill','prepare-skill','prepare-skill','apply-review','accept-review',
-    'project-advance','project-work','project-work','project-return','project-return']) await choose(id);
+  for (const id of ['prepare-skill','prepare-skill']) await choose(id);
+  // 职业命令须经世界机会:资格等待≤3 可行动回合后出现。
+  for (let step = 0; step < 4
+    && urbanLifeRules.offers(session.getState()!).find((o) => o.id === 'apply-review')!.blocked; step += 1) {
+    await choose('socialize');
+  }
+  await choose('apply-review');
+  await choose('accept-review');
+  for (const id of ['project-advance','project-work','project-work','project-return','project-return']) await choose(id);
   const state = session.getState()!;
   assert.equal(state.life!.history.filter(h => h.choiceId === 'project-work').length, 1);
   assert.ok(!state.pending!.choices.some(c => ['life:project-advance','life:reapply-review'].includes(c.id)));
   assert.doesNotMatch(urbanLifeRules.summary(state).join(''), /[a-z]+-[a-z]+/);
-  assert.ok((await choose('resign')).life!.goals.every(g => g.status === 'achieved'));
+  const resigned = (await choose('resign')).life!.goals;
+  assert.equal(resigned.find((g) => g.id === 'promotion')!.status, 'expired', '未达成的晋升随离职结束');
+  assert.equal(resigned.find((g) => g.id === 'project')!.status, 'achieved', '已达成事实保留');
 });
 
 test('申请期间失去资格后过期，补足专业才能重申', () => {
@@ -189,6 +199,12 @@ test('申请期间失去资格后过期，补足专业才能重申', () => {
   const available = () => urbanLifeRules.offers(state).filter(o => !o.blocked).map(o => o.id);
   assert.ok(!available().includes('reapply-review'));
   state.characters[state.playerId].stats.comprehension = 50;
+  // 资格满足后机会最迟 3 个可行动回合内出现(单元路径直接同步机会)
+  for (let i = 0; i < 3 && !available().includes('reapply-review'); i += 1) {
+    state.turn += 1;
+    syncLifeOpportunities(state, urbanLifeOpportunitySpecs(state));
+    urbanLifeRules.afterTurn!(state);
+  }
   assert.ok(available().includes('reapply-review'));
   assert.ok(!available().includes('accept-review'));
 });

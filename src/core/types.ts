@@ -527,6 +527,8 @@ export interface Scenario {
   allowBreakthrough?: boolean;
   /** 通过世界卡编译时保留的规范化定义快照。 */
   worldCard?: WorldModule;
+  /** 代码侧机会规格(不进入世界卡/快照):每回合结算后同步机会生命周期。 */
+  lifeOpportunitySpecs?(state: Readonly<WorldState>): import('./life-opportunity.js').LifeOpportunitySpec[];
 }
 
 /** 自动演化一年的结果：无需玩家选择，直接结算效果 */

@@ -62,27 +62,44 @@ async function repeat(session: GameSession, choiceId: string, times: number): Pr
   return state;
 }
 
+/** 等待世界机会进入 offered(资格等待≤3 可行动回合),用经营人脉度过等待。 */
+async function waitForOffer(session: GameSession, offerId: string, maxTurns = 4): Promise<WorldState> {
+  let state = session.getState()!;
+  for (let step = 0; step < maxTurns && blockedOf(state, offerId) !== undefined; step += 1) {
+    const choices = state.pending!.choices.map((choice) => choice.id);
+    const via = choices.includes('life:socialize') ? 'life:socialize' : 'life:rest';
+    state = await chooseOk(session, via);
+  }
+  assert.equal(blockedOf(state, offerId), undefined, `${offerId} 应在 ${maxTurns} 回合内出现机会`);
+  return state;
+}
+
 test('[M2-B] 原生新局完整链:准备→申请→多次暂缓→通过→带队→合伙触发原生结局', async () => {
-  const session = await startUrban();
+  const session = await startUrban((state) => {
+    state.characters[state.playerId].stats.health = 100;
+    return state;
+  });
   // 准备:付出精力积累专业与实绩。
   let state = session.getState()!;
-  assert.equal(blockedOf(state, 'apply-review'), 'need-skill-50');
+  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-not-open', '职业命令先经机会门控');
   state = await repeat(session, 'life:prepare-skill', 2);
   assert.equal(state.characters[state.playerId].stats.comprehension, 53);
   assert.ok(state.flags.includes('proven-skill'));
-  assert.equal(state.characters[state.playerId].stats.health, 58, '准备须付出精力');
+  assert.equal(state.characters[state.playerId].stats.health, 88, '准备须付出精力');
 
-  // 申请后同回合不可评审,下个可行动回合可接受或暂缓。
+  // 资格满足后等待机会窗口(≤3 可行动回合),未开放时职业命令不可见。
+  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-not-open', '机会未开放时申请不可见');
+  state = await waitForOffer(session, 'apply-review');
   state = await chooseOk(session, 'life:apply-review');
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
   assert.equal(blockedOf(state, 'accept-review'), undefined, '申请后的下一可行动回合即可评审');
   state = await chooseOk(session, 'life:defer-review');
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'cooldown');
 
-  // 第一次重申:未满两回合被拒,到期后可重申;接受评审未过(专业<60)回暂缓。
-  assert.equal(blockedOf(state, 'reapply-review'), 'cooldown-not-due');
+  // 第一次重申:暂缓后机会重新进入资格等待,窗口未开时不可重申。
+  assert.equal(blockedOf(state, 'reapply-review'), 'opportunity-not-open');
   state = await repeat(session, 'life:prepare-skill', 1);
-  assert.equal(blockedOf(state, 'reapply-review'), undefined, '暂缓两回合后可重申');
+  state = await waitForOffer(session, 'reapply-review');
   state = await chooseOk(session, 'life:reapply-review');
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
   state = await chooseOk(session, 'life:accept-review');
@@ -92,6 +109,7 @@ test('[M2-B] 原生新局完整链:准备→申请→多次暂缓→通过→带
   // 第二次重申:补齐专业后通过评审。
   state = await repeat(session, 'life:prepare-skill', 2);
   assert.ok(state.characters[state.playerId].stats.comprehension >= URBAN_REVIEW_PASS_SKILL);
+  state = await waitForOffer(session, 'reapply-review');
   state = await chooseOk(session, 'life:reapply-review');
   state = await chooseOk(session, 'life:accept-review');
   assert.equal(state.flags.includes('promoted'), true);
@@ -99,14 +117,14 @@ test('[M2-B] 原生新局完整链:准备→申请→多次暂缓→通过→带
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'achieved');
 
   // 带队 → 合伙:补足人脉,逐级推进至 partner,触发原生结局。
-  assert.equal(blockedOf(state, 'take-lead'), undefined);
+  state = await waitForOffer(session, 'take-lead');
   state = await chooseOk(session, 'life:take-lead');
   assert.equal(state.characters[state.playerId].realmIndex, 2);
   assert.ok(state.flags.includes('lead'));
-  assert.equal(blockedOf(state, 'join-partner'), 'need-spirit-45');
+  assert.equal(blockedOf(state, 'join-partner'), 'opportunity-not-open', '机会未开放时合伙不可见');
   state = await repeat(session, 'life:socialize', 3);
-  assert.equal(state.characters[state.playerId].stats.spirit, 47);
-  assert.equal(blockedOf(state, 'join-partner'), undefined);
+  assert.ok(state.characters[state.playerId].stats.spirit >= 47, '人脉已补足');
+  state = await waitForOffer(session, 'join-partner');
   state = await chooseOk(session, 'life:join-partner');
   assert.equal(state.status, 'ended', 'partner 应触发原生结局');
   assert.match(state.ending ?? '', /合伙人之路/);
@@ -165,13 +183,16 @@ test('[M2-B] 工具:购买并使用改变准备条件,重复按 blocked 拒绝�
     state.characters[state.playerId].stats.comprehension = 55;
     return state;
   });
-  assert.equal(blockedOf(session.getState()!, 'apply-review'), 'need-proven-skill');
+  assert.equal(blockedOf(session.getState()!, 'apply-review'), 'opportunity-not-open');
   let state = await chooseOk(session, 'life:buy-tool');
   assert.equal(state.life!.items.workstation, 1);
   state = await chooseOk(session, 'life:use-tool');
   assert.equal(state.life!.items.workstation, undefined, '恰好用尽删除');
+  assert.equal(blockedOf(state, 'apply-review'), 'opportunity-not-open', 'tool-ready 已满足申请条件,只欠机会窗口');
+  state = await waitForOffer(session, 'apply-review');
   assert.equal(blockedOf(state, 'apply-review'), undefined, 'tool-ready 代替 proven-skill');
   assert.equal(blockedOf(state, 'use-tool'), 'already-prepared', '重复按 blocked 一致拒绝');
+  state = await waitForOffer(session, 'apply-review');
   state = await chooseOk(session, 'life:apply-review');
   assert.equal(state.life!.goals.find((goal) => goal.id === 'promotion')!.status, 'pursuing');
 });
