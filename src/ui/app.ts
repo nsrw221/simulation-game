@@ -2,12 +2,13 @@ import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from 
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { isCharacterDead } from '../core/rules.js';
+import { LIFE_CHOICE_PREFIX, REST_CHOICE_ID } from '../core/life-runtime.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
 import {
   breakthroughChance, cultivationRequirementUnits, formatCultivationWeeks, growthCapacityForRealm, isGrowthRulesState,
   RECOVERY_LABELS,
 } from '../core/growth-rules.js';
-import type { GameMode, TimeUnit, WorldState } from '../core/types.js';
+import type { GameMode, LifeOffer, LifeRules, TimeUnit, WorldState } from '../core/types.js';
 import { rankStyleName, resolveRankStyle } from '../core/ranking.js';
 import { getSociety, getSocialStanding } from '../core/society.js';
 import { lifespanLabel, scenarioAttributes } from '../core/attributes.js';
@@ -50,6 +51,45 @@ interface ApiSettings {
 
 function normalizeNarrativeMode(value: unknown): NarrativeMode {
   return value === 'off' || value === 'auto' ? value : 'manual';
+}
+
+/** C 可注入 A 的人生规则;B 接入后由茉莉在主入口接线,默认旧入口不变。 */
+export interface MountAppOptions {
+  lifeRules?: LifeRules;
+  lifePriority?: (state: Readonly<WorldState>, offers: LifeOffer[]) => LifeOffer[];
+}
+
+const LIFE_GOAL_LABELS: Record<string, string> = {
+  promotion: '晋升',
+  project: '项目',
+  wealth: '财富',
+  custom: '自定义',
+};
+const LIFE_GOAL_STATUS_LABELS: Record<string, string> = {
+  available: '可争取',
+  pursuing: '进行中',
+  cooldown: '冷却中',
+  expired: '已过期',
+  locked: '已锁定',
+  achieved: '已达成',
+};
+const LIFE_WORK_LABELS: Record<string, string> = {
+  normal: '正常',
+  overwork: '过劳',
+  resting: '休整中',
+  suspended: '停职中',
+};
+
+function lifeGoalLabel(id: string): string {
+  return LIFE_GOAL_LABELS[id] ?? id;
+}
+
+function lifeGoalStatusLabel(status: string): string {
+  return LIFE_GOAL_STATUS_LABELS[status] ?? status;
+}
+
+function lifeWorkLabel(work: string): string {
+  return LIFE_WORK_LABELS[work] ?? work;
 }
 
 interface NarrativeTarget {
@@ -105,7 +145,8 @@ function esc(value: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-export function mountApp(root: HTMLElement): void {
+export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
+  const lifeRules = options?.lifeRules;
   const initialWorldId = localStorage.getItem('simulation-game:active-world') ?? 'cultivation';
   let session!: GameSession;
   let snapshot!: SessionSnapshot;
@@ -446,6 +487,8 @@ export function mountApp(root: HTMLElement): void {
     resolveScenario,
     initialWorldId,
     createDriver: getDriver,
+    lifeRules,
+    lifePriority: options?.lifePriority,
     onBeforeEndingCommit: (ended) => prepareEndingReward(ended),
     onStateCommitted: (committed) => {
       if (committed?.status === 'ended' && metaStorageStatus !== 'corrupted') finalizeEndingReward(committed);
@@ -738,14 +781,114 @@ export function mountApp(root: HTMLElement): void {
         </footer>`;
     }
     const actionBusy = snapshot.activity === 'action';
+    const forcedRestPending = currentState.pending?.choices.some((choice) => choice.id === REST_CHOICE_ID) ?? false;
+    const inputLocked = busy || forcedRestPending;
     return `
       <footer class="input-dock manual-dock" aria-label="自由行动">
         <div class="free-action-input">
-          <textarea data-free-action rows="1" maxlength="300" placeholder="自由行动，例如：夜探城主府偷兵符" aria-label="自由行动" ${busy ? 'disabled' : ''}>${esc(actionDraft)}</textarea>
-          <button class="btn primary" data-action="submit-action" ${busy ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行'}</button>
+          <textarea data-free-action rows="1" maxlength="300" placeholder="${forcedRestPending ? '精力耗尽，请先完成休整' : '自由行动，例如：夜探城主府偷兵符'}" aria-label="自由行动" ${inputLocked ? 'disabled' : ''}>${esc(actionDraft)}</textarea>
+          <button class="btn primary" data-action="submit-action" ${inputLocked ? 'disabled' : ''}>${actionBusy ? '判定中…' : '执行'}</button>
         </div>
-        <div class="input-hint">行动消耗${TIME_UNIT_COSTS[currentState.timeUnit ?? 'month']}，规则裁决；AI 只负责理解与叙述。</div>
+        <div class="input-hint${forcedRestPending ? ' rest-hint' : ''}">${forcedRestPending ? '精力耗尽：需先完成强制休整，再安排自由行动。' : `行动消耗${TIME_UNIT_COSTS[currentState.timeUnit ?? 'month']}，规则裁决；AI 只负责理解与叙述。`}</div>
       </footer>`;
+  }
+
+  function lifeOffersFor(currentState: WorldState): LifeOffer[] {
+    if (!lifeRules || !currentState.life) return [];
+    const listed = lifeRules.offers(currentState);
+    const byId = new Map(listed.map((offer) => [offer.id, offer]));
+    const ordered: LifeOffer[] = [];
+    const seen = new Set<string>();
+    for (const choice of currentState.pending?.choices ?? []) {
+      if (!choice.id.startsWith(LIFE_CHOICE_PREFIX)) continue;
+      const offer = byId.get(choice.id.slice(LIFE_CHOICE_PREFIX.length));
+      if (offer && !seen.has(offer.id)) {
+        ordered.push(offer);
+        seen.add(offer.id);
+      }
+    }
+    for (const offer of listed) {
+      if (!seen.has(offer.id)) ordered.push(offer);
+    }
+    return ordered;
+  }
+
+  function renderOfferDetails(offer: LifeOffer): string {
+    const groups: Array<[string, string[]]> = [
+      ['条件', offer.needs],
+      ['费用', offer.costs],
+      ['风险', offer.risks],
+      ['目标', offer.goals.map((id) => lifeGoalLabel(id))],
+    ];
+    return groups
+      .filter(([, values]) => values.length > 0)
+      .map(([label, values]) => `<div class="life-offer-detail"><span class="life-offer-detail-key">${esc(label)}</span>：${esc(values.join('、'))}</div>`)
+      .join('');
+  }
+
+  function renderLifePanel(currentState: WorldState): string {
+    const life = currentState.life;
+    if (!life) return '';
+    const workName = lifeWorkLabel(life.work);
+    const recovery = life.until !== undefined ? `（第 ${life.until} 回合恢复）` : '';
+    const warning = life.work === 'normal'
+      ? ''
+      : `<div class="life-work-warning" data-life-work-warning>${esc(workName)}：${life.work === 'overwork' ? '精力耗尽，下一回合先休整。' : '恢复前按当前状态受限。'}${life.until !== undefined ? `第 ${life.until} 回合恢复。` : ''}</div>`;
+    const goals = life.goals.length === 0
+      ? '<span class="life-empty">暂无目标</span>'
+      : `<ul class="life-goals" data-life-goals>${life.goals.map((goal) => {
+          const due = goal.due !== undefined ? `<span class="life-goal-due">第 ${goal.due} 回合</span>` : '';
+          const reason = goal.reason !== undefined ? `<span class="life-goal-reason">原因：${esc(goal.reason)}</span>` : '';
+          return `<li class="life-goal" data-goal-id="${esc(goal.id)}" data-goal-status="${esc(goal.status)}"><span class="life-goal-label">${esc(lifeGoalLabel(goal.id))}</span><span class="life-goal-status">${esc(lifeGoalStatusLabel(goal.status))}</span>${due}${reason}</li>`;
+        }).join('')}</ul>`;
+    const items = Object.entries(life.items)
+      .map(([id, count]) => `${id} ×${count}`)
+      .join('、');
+    const commitments = life.commitments.length > 0 ? life.commitments.join('、') : '无';
+    return `<section class="panel life-panel" data-life-panel aria-label="人生状态">
+      <div class="life-panel-head"><strong class="life-title">人生</strong>${warning}</div>
+      ${goals}
+      <div class="life-facts">
+        <span class="life-fact">资金 ${esc(life.cash)}</span>
+        <span class="life-fact">债务 ${esc(life.debt)}</span>
+        <span class="life-fact">物品 ${esc(items || '无')}</span>
+        <span class="life-fact">承诺 ${esc(commitments)}</span>
+        <span class="life-fact life-work-${esc(life.work)}">工作状态：${esc(workName)}${esc(recovery)}</span>
+      </div>
+    </section>`;
+  }
+
+  function renderLifeOffers(currentState: WorldState): string {
+    const offers = lifeOffersFor(currentState);
+    if (offers.length === 0) return '';
+    const pendingIds = new Set((currentState.pending?.choices ?? []).map((choice) => choice.id));
+    const available = offers.filter((offer) => !offer.blocked && pendingIds.has(`${LIFE_CHOICE_PREFIX}${offer.id}`)).length;
+    const cards = offers.map((offer) => {
+      const choiceId = `${LIFE_CHOICE_PREFIX}${offer.id}`;
+      const blocked = offer.blocked;
+      const enabled = currentState.status === 'playing' && !currentState.autoPlay && !busy
+        && !blocked && pendingIds.has(choiceId);
+      const reason = blocked ?? (!pendingIds.has(choiceId) ? '当前回合不可选择' : undefined);
+      return `<div class="life-offer${blocked ? ' is-blocked' : ''}" data-offer-id="${esc(offer.id)}">
+        <button class="choice life-offer-button" type="button"${enabled ? ` data-choice="${esc(choiceId)}"` : ''}${enabled ? '' : ' disabled'}>${esc(offer.label)}</button>
+        ${reason ? `<div class="life-offer-blocked">${blocked ? '不可用：' : ''}${esc(reason)}</div>` : ''}
+        <div class="life-offer-details">${renderOfferDetails(offer)}</div>
+      </div>`;
+    }).join('');
+    return `<section class="panel life-offers" data-life-offers aria-label="主动行动">
+      <div class="life-offers-head"><strong class="life-title">主动行动</strong><span class="life-offers-hint">${available} 项可执行</span></div>
+      <div class="life-offer-list">${cards}</div>
+    </section>`;
+  }
+
+  function renderLifeSummary(currentState: WorldState): string {
+    if (!lifeRules || !currentState.life) return '';
+    const facts = lifeRules.summary(currentState).filter((entry) => typeof entry === 'string' && entry.trim().length > 0);
+    if (facts.length === 0) return '';
+    return `<section class="life-summary" data-life-summary aria-label="人生总结">
+      <h3>人生总结</h3>
+      <ul>${facts.map((entry) => `<li>${esc(entry)}</li>`).join('')}</ul>
+    </section>`;
   }
 
   function renderCurrentEventCard(currentState: WorldState): string {
@@ -761,7 +904,11 @@ export function mountApp(root: HTMLElement): void {
     const manualTitle = activity === 'action' ? '行动判定中…' : '推演天机中…';
     const manualText = activity === 'action' ? '正在裁定这次行动的后果……' : '正在读取你的命数……';
     const title = busy ? manualTitle : (presentation?.title ?? '等待命运');
-    const choiceCount = presentation?.choices.length ?? 0;
+    const offerChoiceIds = new Set(lifeOffersFor(currentState)
+      .map((offer) => `${LIFE_CHOICE_PREFIX}${offer.id}`));
+    const displayedChoices = (presentation?.choices ?? []).filter((choice) =>
+      choice.id === REST_CHOICE_ID || !offerChoiceIds.has(choice.id));
+    const choiceCount = displayedChoices.length;
     return `
       <details class="decision-card current-event" ${decisionOpen ? 'open' : ''}>
         <summary class="decision-summary">
@@ -776,7 +923,7 @@ export function mountApp(root: HTMLElement): void {
           </div>
           ${!busy ? renderNarrativeEnhancementControl(narrativeTarget) : ''}
           <div class="choices">
-            ${(presentation?.choices ?? []).map((choice) => `<button class="choice" data-choice="${esc(choice.id)}" ${busy ? 'disabled' : ''}>${esc(choice.label)}</button>`).join('')}
+            ${displayedChoices.map((choice) => `<button class="choice" data-choice="${esc(choice.id)}" ${busy ? 'disabled' : ''}>${esc(choice.label)}</button>`).join('')}
           </div>
         </div>
       </details>`;
@@ -785,11 +932,13 @@ export function mountApp(root: HTMLElement): void {
   function renderDecisionPane(currentState: WorldState): string {
     const growthBar = renderGrowthBar(currentState);
     const growthPreview = growthPreviewOpen ? renderGrowthPreviewCard(currentState) : '';
+    const lifePanel = renderLifePanel(currentState);
     if (currentState.status === 'ended') {
-      return `${renderEndingCard(currentState)}${renderNpcPanel(currentState)}${growthBar}${renderActionRow(currentState)}`;
+      return `${renderEndingCard(currentState)}${lifePanel}${renderNpcPanel(currentState)}${growthBar}${renderActionRow(currentState)}`;
     }
     const currentCard = currentState.autoPlay ? '' : renderCurrentEventCard(currentState);
-    return `${currentCard}${renderNpcPanel(currentState)}${growthBar}${growthPreview}${renderActionRow(currentState)}`;
+    const lifeOffers = currentState.autoPlay ? '' : renderLifeOffers(currentState);
+    return `${lifePanel}${currentCard}${lifeOffers}${renderNpcPanel(currentState)}${growthBar}${growthPreview}${renderActionRow(currentState)}`;
   }
 
   function renderTimelinePane(currentState: WorldState): string {
@@ -945,8 +1094,8 @@ export function mountApp(root: HTMLElement): void {
       const pendingKey = state.pending ? `${state.turn}:${state.pending.eventId ?? state.pending.title}` : '';
       if (pendingKey !== decisionKey) {
         decisionKey = pendingKey;
-        // 手机端有历史时默认收起当前事件，把阅读空间留给时间线；无历史时直接展开。
-        decisionOpen = totalTimeline === 0 || isWideLayout();
+        // 旧入口手机端有历史时继续默认收起；M2 人生新事件在手机端直接展开。
+        decisionOpen = totalTimeline === 0 || isWideLayout() || Boolean(state?.life);
       }
       if (!previousTimelineEl) timelineInitialized = false;
       timelineScrollPlan = { mode: 'preserve', oldTop: previousScrollTop, oldHeight: previousScrollHeight };
@@ -1130,7 +1279,7 @@ export function mountApp(root: HTMLElement): void {
       details.addEventListener('toggle', () => {
         const wasOpen = decisionOpen;
         decisionOpen = details.open;
-        if (!wasOpen && details.open && !isWideLayout()) {
+        if (!wasOpen && details.open && !isWideLayout() && !state?.life) {
           const feed = root.querySelector<HTMLElement>('[data-timeline-scroll]');
           if (feed) {
             feed.scrollTop = feed.scrollHeight;
@@ -1266,6 +1415,7 @@ export function mountApp(root: HTMLElement): void {
         <p class="ending">${esc(currentState.ending ?? '本局已结束')}</p>
         <div class="ending-society">天下局势：秩序 ${society.stability} · 民生 ${society.prosperity}</div>
         ${rank ? `<div class="ending-reason">评定：${esc(rank.reason)}</div>` : ''}
+        ${renderLifeSummary(currentState)}
       </div>
       ${renderRewardPanel(currentState)}`;
   }

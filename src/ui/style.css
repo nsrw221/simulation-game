@@ -643,3 +643,43 @@ body.game-active { overflow: hidden; }
   .free-action-input textarea { height: 42px; min-height: 42px; font-size: 0.9rem; }
   .free-action-input .btn { min-height: 42px; }
 }
+
+/* M2 人生状态与主动行动：只呈现已保存的事实和 rules.offers 已知信息。 */
+.life-panel { padding: 8px 10px; margin-bottom: 8px; background: #151b22; }
+.life-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.life-title { color: #e8d5b0; font-size: 0.84rem; letter-spacing: 0.06em; }
+.life-goals { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.life-goal {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px;
+  padding: 2px 7px; border: 1px solid #2b3644; border-radius: 6px;
+  background: #11161d; color: #c3ccd6; font-size: 0.72rem;
+}
+.life-goal-label { color: #d8c39a; }
+.life-goal-status { color: #9fc3e8; }
+.life-goal-due, .life-goal-reason { color: #8b96a4; font-size: 0.68rem; }
+.life-facts { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 6px; font-size: 0.72rem; line-height: 1.55; color: #aeb8c4; }
+.life-fact { white-space: nowrap; }
+.life-work-overwork, .life-work-resting, .life-work-suspended { color: #e0b36a; }
+.life-work-warning { flex-basis: 100%; color: #e0b36a; font-size: 0.74rem; line-height: 1.5; }
+.life-offers { padding: 8px 10px; margin-bottom: 8px; }
+.life-offers-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.life-offers-hint { color: #7f8b99; font-size: 0.68rem; }
+.life-offer { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #232c37; }
+.life-offer:first-child { margin-top: 6px; border-top: 0; padding-top: 0; }
+.life-offer-button { display: block; width: 100%; }
+.life-offer .life-offer-button { padding: 9px 11px; font-size: 0.88rem; }
+.life-offer.is-blocked .life-offer-button { opacity: 0.6; }
+.life-offer-blocked { margin-top: 3px; color: #e0b36a; font-size: 0.72rem; }
+.life-offer-details { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; color: #9aa7b6; font-size: 0.72rem; line-height: 1.55; overflow-wrap: anywhere; }
+.life-offer-detail-key { color: #7f8b99; }
+.life-summary { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #2b3644; text-align: left; }
+.life-summary h3 { margin: 0 0 6px; color: #e8d5b0; font-size: 0.86rem; letter-spacing: 0.06em; }
+.life-summary ul { margin: 0; padding-left: 18px; color: #c3ccd6; font-size: 0.8rem; line-height: 1.75; }
+.life-summary li { margin: 2px 0; }
+.life-empty { color: #7f8b99; font-size: 0.72rem; }
+.input-hint.rest-hint { display: block; color: #e0b36a; }
+
+@media (max-width: 480px) {
+  .life-panel, .life-offers { padding: 7px 9px; }
+  .life-fact { white-space: normal; }
+}
