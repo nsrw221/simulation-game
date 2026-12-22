@@ -1,4 +1,12 @@
 # simulation-game 开发续接
+## 2026-12-23 r38 M2.2-A contract=2/urban-v2 存读与隔离(荔枝,phase1/m2-contract2)
+
+- 阶段负责人/唯一整合:荔枝(默认 K2.8,余额未知,零付费,无限流)。基线 de15139 → 4c12313;Codex 独审通过(阶段 73/73、两批 17 非法输入、边界探针、b4992b2 真实旧档 70 步跨版对照、12 项混配/未来主备保护全过)。
+- 范围:types.ts(LifeState contract 1|2、catalog 双值、六数组及完整类型);life-contract.ts(契约目录唯一配对解码,六数组严格校验——严格键集合、枚举禁强转、上限 16/16/16/3/128/3、评价父因 16、qualifiedWait≤3、since≤seenTurn≤turn、引用逐项与原因时序、因果 DFS 禁环、结果防自证);save.ts(混配/未来契约按配对表只读保护);urban-catalog-v1.ts(urban-v2 同版本故事);新局 createLifeState 建 (2,urban-v2) 空六数组,旧 (1,urban-v1) 原样读写不升级。
+- 验证:荔枝本端 npm test 534/534(0 失败/取消/跳过/TODO)、npm run build、tsc --noEmit、git diff --check、三个探针(/tmp/tbd9q22probe/more/bounds)全退出 0,工作区干净。
+- 风险/遗留:M2.2-B(机会分流、withLifeOffers 不再无条件追加职业命令)未开工;评价/竞争/NPC(M2.2-C/2.3)未实现,六数组当前仅解码与图谱校验,业务写入待后续批次。未发主线,未动 M0。
+- 下一步:M2.2-B 机会分流,先测试后实现,固定 SHA 交独审。
+
 ## 2026-12-23 r37 M2.1 返修冻结(荔枝,docs only)
 
 - 独审退回 cdeda99(风险高),本轮按退回意见只返修三文档,不开 M2.2。CONTRACT 的 M2.1 节重写为唯一权威冻结:六类新对象(机会/竞争/路线结果/评价/因果/NPC)字段、类型、默认、上限、公开性、解码拒绝、引用完整性全部写清;版本唯一确定——旧 (1,urban-v1) 原样读写不自动升级、新局显式 (2,urban-v2)、混配/未来只读;三 NPC 目标/两归宿/无人推进/读档防重/可见投影;评价→rewardTier→endingRank 桥接与 meta-first/runId 防重;机会出现≤3 可行动回合、拒绝/错失/过期分开;三阶段测试映射 12/6/4。文件归属:life-opportunity.ts、urban-npc.ts 归荔枝;核心存读与桥接荔枝实现、Codex 必审;api-driver/UI 归薄荷。
