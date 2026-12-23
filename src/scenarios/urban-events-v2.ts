@@ -484,8 +484,8 @@ export function advanceUrbanV2Events(next: WorldState): void {
     removeMarker(life, stray);
   }
 
-  // 3) 开启新窗口:严格限定在触发回合(可容忍顺延 1 可行动回合),每回合最多开 1 组、
-  //    同时在开窗口数不超过 3;晚入场旧局绝不补开已过期触发窗口。
+  // 3) 开启新窗口:默认限定在触发回合(可容忍顺延 1 可行动回合),每回合最多开 1 组、
+  //    同时在开窗口数不超过 4;晚入场旧局绝不补开已过期触发窗口。
   if (!isRest) {
     const units: string[][] = [];
     for (const group of URBAN_EVENT_GROUPS) {
@@ -501,7 +501,12 @@ export function advanceUrbanV2Events(next: WorldState): void {
         const g = GROUP_MAP.get(id)!;
         return turn >= g.triggerTurn && turn <= g.triggerTurn + 1;
       });
-      if (!inTrigger) continue;
+      // 带队后领到足够办理小额理财的工资，可提前面对理财与人情的取舍。
+      // 未触发者保留原窗口；已有机会或关闭标记时沿用上面的防重规则。
+      const earlyFinance = unit[0] === 'g07' && turn < GROUP_MAP.get('g07')!.triggerTurn
+        && work.flags.includes('lead') && work.timeline.at(-1)?.eventId === 'life-steady-work'
+        && life.cash >= 60;
+      if (!inTrigger && !earlyFinance) continue;
       const openSoFar = (life.opportunities ?? []).filter((o) => o.id.startsWith('opp-ev-') && o.status === 'offered').length;
       if (openSoFar + unit.length > 4) continue;
       const created: typeof life.opportunities = [];
