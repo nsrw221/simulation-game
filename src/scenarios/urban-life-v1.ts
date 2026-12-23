@@ -560,6 +560,8 @@ export const urbanLifeRules: LifeRules = {
         me.stats.health -= 2;
         const mentor = next.characters['npc-mentor'];
         if (mentor) mentor.affinity = Math.min(100, (mentor.affinity ?? 0) + 3);
+        const friend = next.characters['npc-friend'];
+        if (friend) friend.affinity = Math.min(100, (friend.affinity ?? 0) + 5);
         tx = applyLifeTransaction(life, turn, { history });
         break;
       }

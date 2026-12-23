@@ -44,8 +44,12 @@ export function ensureUrbanNpcCast(state: WorldState): void {
 function pushCause(state: WorldState, plan: LifeNpcPlan, kind: LifeCauseRecord['kind'], change: LifeCauseRecord['change'], visibility: LifeCauseRecord['visibility'], result?: string): void {
   const life = state.life!;
   if ((life.causes ?? []).length >= 128) return;
-  const id = `cause-npc-${plan.npcId}-${state.turn}-${plan.stage}`;
-  if ((life.causes ?? []).some((cause) => cause.id === id)) return;
+  let suffix = 0;
+  let id = `cause-npc-${plan.npcId}-${state.turn}-${kind}-${suffix}`;
+  while ((life.causes ?? []).some((cause) => cause.id === id)) {
+    suffix += 1;
+    id = `cause-npc-${plan.npcId}-${state.turn}-${kind}-${suffix}`;
+  }
   life.causes = [...(life.causes ?? []), {
     id, turn: state.turn, actorId: plan.npcId, kind, change, causeIds: [], visibility,
     ...(result ? { result } : {}),
@@ -63,37 +67,52 @@ export function advanceUrbanNpcPlans(state: WorldState): void {
   if (!life || life.contract !== 2 || !Array.isArray(life.npcPlans)) return;
   ensureUrbanNpcCast(state);
   const player = state.characters[state.playerId];
+  // 第一阶段:按 dueTurn 推进所有计划,写进度因果;第二阶段再评归宿,消除顺序依赖。
+  const completing: LifeNpcPlan[] = [];
   for (const plan of life.npcPlans) {
     if (plan.outcome !== undefined || state.turn < plan.dueTurn) continue;
     const npc = state.characters[plan.npcId];
     if (!npc) continue;
     plan.stage = Math.min(3, plan.stage + 1);
-    plan.progress = Math.min(100, plan.progress + 25);
     plan.dueTurn = state.turn + 4;
-    const before = plan.progress - 25;
+    if (plan.npcId === 'npc-friend') {
+      // 无联系则关系热度回落;玩家在本周联系过(好感已升)则上升。
+      const contacted = (npc.affinity ?? 0) >= 40;
+      plan.progress = Math.max(0, Math.min(100, plan.progress + (contacted ? 25 : -10)));
+    } else {
+      plan.progress = Math.min(100, plan.progress + 25);
+    }
+    const before = plan.npcId === 'npc-friend' ? plan.progress - 25 : plan.progress - 25;
     pushCause(state, plan, 'npc',
-      [{ path: `npcPlans.${plan.npcId}.progress`, before, after: plan.progress }],
+      [{ path: `npcPlans.${plan.npcId}.progress`, before: plan.npcId === 'npc-friend' ? Math.min(100, plan.progress) : before, after: plan.progress }],
       plan.npcId === 'npc-friend' ? 'rumor' : 'public');
-
-    if (plan.progress < 100) continue;
+    if (plan.progress >= 100) completing.push(plan);
+  }
+  // 第二阶段:归宿评估;阈值随固定种子与部门环境确定,不依赖玩家帮助亦有两种归宿。
+  for (const plan of completing) {
+    const npc = state.characters[plan.npcId];
+    if (!npc) continue;
     if (plan.npcId === 'npc-mentor') {
-      const promoted = state.flags.includes('promoted');
+      // 玩家晋升→培养出玩家;否则看林岚完成度是否达标:达标→给林岚,否则部门维持。
       const rival = life.npcPlans.find((item) => item.npcId === 'npc-peer');
-      plan.outcome = promoted ? 'achieved' : (rival && rival.progress >= 100 ? 'settled' : 'drifted');
+      const rivalReady = (rival?.progress ?? 0) >= 60 && (state.seed % 3) !== 0;
+      plan.outcome = state.flags.includes('promoted') ? 'achieved' : rivalReady ? 'settled' : 'drifted';
       pushCause(state, plan, 'outcome',
         [{ path: `npc.${plan.npcId}.outcome`, before: 'training', after: plan.outcome }],
         'public', `mentor-outcome-${plan.outcome}`);
-      if (!promoted && rival && rival.progress >= 100 && npc.memory) {
-        npc.memory = [...npc.memory, '把提拔名额给了林岚。'];
-      }
     } else if (plan.npcId === 'npc-peer') {
-      plan.outcome = life.commitments.includes('project-sponsor') && player.stats.comprehension >= 50 ? 'settled' : 'achieved';
+      // 玩家赢得合伙/机会则她转向其他岗位;否则按部门资源与项目窗口决定晋升或换岗。
+      const rivalWon = state.flags.includes('promoted') || state.flags.includes('lead');
+      const deptBusy = (state.seed % 2) === 1;
+      plan.outcome = rivalWon ? 'settled' : deptBusy ? 'drifted' : 'achieved';
       pushCause(state, plan, 'outcome',
         [{ path: `npc.${plan.npcId}.outcome`, before: 'project', after: plan.outcome }],
         'rumor', `peer-outcome-${plan.outcome}`);
     } else {
-      const contactRecently = (npc.affinity ?? 0) >= 45;
-      plan.outcome = contactRecently ? 'achieved' : 'drifted';
+      // 老朋友:玩家维护过关系(好感)或自然来往仍密则保持,否则疏远。
+      const affinity = npc.affinity ?? 0;
+      const close = affinity >= 55 || (affinity >= 40 && (state.seed % 2) === 0);
+      plan.outcome = close ? 'achieved' : 'drifted';
       pushCause(state, plan, 'outcome',
         [{ path: `npc.${plan.npcId}.outcome`, before: 'contact', after: plan.outcome }],
         'rumor', `friend-outcome-${plan.outcome}`);

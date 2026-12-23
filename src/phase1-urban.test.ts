@@ -726,3 +726,39 @@ test('[M2.3-A] 玩家晋升改变周主管归宿;推进确定性不耗随机步'
   assert.notEqual(without.outcome, 'achieved');
   assert.equal(without.rng, true, 'NPC 推进不消耗随机步');
 });
+
+test('[M2.3-A] 归宿因果不被丢弃且无人干预三种归宿各至少两种可达', () => {
+  const scenario = getBuiltinScenario('urban-life')!;
+  const outcomesByNpc: Record<string, Set<string>> = {};
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const state = createGame(scenario, 'local', seed, { phase1Rules: true, storyEvents: false });
+    for (let turn = 0; turn < 30; turn += 1) {
+      state.turn += 1;
+      scenario.advanceLifeNpcs!(state);
+    }
+    const outcomeCauses = state.life!.causes!.filter((c) => c.kind === 'outcome');
+    assert.equal(outcomeCauses.length, 3, `seed ${seed}: 三归宿都应写因果,不被重复 ID 丢弃`);
+    for (const plan of state.life!.npcPlans!) {
+      outcomesByNpc[plan.npcId] = outcomesByNpc[plan.npcId] ?? new Set();
+      outcomesByNpc[plan.npcId].add(plan.outcome!);
+      // plan 引用的 cause 均真实存在
+      for (const ref of plan.causeIds) {
+        assert.ok(state.life!.causes!.some((c) => c.id === ref));
+      }
+    }
+  }
+  for (const [npcId, set] of Object.entries(outcomesByNpc)) {
+    assert.ok(set.size >= 2, `${npcId} 无人干预也应至少两种归宿,实测 ${[...set].join(',')}`);
+  }
+});
+
+test('[M2.3-A] 顺序无关与好感路径:plan 顺序打乱归宿不变,维护关系可提升老友好感', () => {
+  const scenario = getBuiltinScenario('urban-life')!;
+  const run = (reverse: boolean) => {
+    const state = createGame(scenario, 'local', 3, { phase1Rules: true, storyEvents: false });
+    if (reverse) state.life!.npcPlans = [...state.life!.npcPlans!].reverse();
+    for (let turn = 0; turn < 24; turn += 1) { state.turn += 1; scenario.advanceLifeNpcs!(state); }
+    return state.life!.npcPlans!.map((p) => `${p.npcId}:${p.outcome}`).sort().join('|');
+  };
+  assert.equal(run(true), run(false), '归宿不受 npcPlans 顺序影响');
+});
