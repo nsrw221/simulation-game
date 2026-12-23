@@ -333,23 +333,39 @@ test('[M2.2-B] 窗口剩 1 申请:下回合仍可评审,不卡死;模拟 API 与
       '申请后的下一可行动回合必须可评审');
     const settled = await session.choose('life:accept-review');
     assert.equal(settled.ok, true, `${mode} 评审应可结算:${settled.error ?? ''}`);
-    // 看海同权:同分支能完成评审
+    // 看海同权:同分支能完成评审。
+    // 固定种子 268:simulation-m24-balance @61afdab 编译产物与 observe @552a0ce 的
+    // 只读探针均显示第 12 回合经 life:accept-review 真实评审晋升;不再由 Date.now 随机开局。
+    const AUTO_REVIEW_SEED = 268;
+    const AUTO_REVIEW_TURN = 12;
     const session2 = new GameSession(sessionDeps({ storage: memoryStorage() }));
-    await session2.start('local', true, (s) => {
-      s.characters[s.playerId].stats.health = 100;
-      s.characters[s.playerId].stats.comprehension = 62;
-      s.flags.push('proven-skill');
-      return s;
+    await session2.start('local', true, () => {
+      const fixed = createGame(getBuiltinScenario('urban-life')!, 'local', AUTO_REVIEW_SEED, {
+        phase1Rules: true, storyEvents: true,
+      });
+      fixed.characters[fixed.playerId].stats.health = 100;
+      fixed.characters[fixed.playerId].stats.comprehension = 62;
+      fixed.flags.push('proven-skill');
+      return fixed;
     }, { phase1Rules: true, storyEvents: true });
     let auto = session2.getState()!;
+    let reviewTurn: number | null = null;
     for (let step = 0; step < 48 && auto.status === 'playing' && !auto.flags.includes('promoted'); step += 1) {
       const stepped = await session2.stepAuto();
       assert.equal(stepped.ok, true, `stepAuto: ${stepped.error ?? ''}`);
       auto = session2.getState()!;
+      if (reviewTurn === null && auto.life!.history.some((entry) => entry.choiceId === 'accept-review')) {
+        reviewTurn = auto.turn;
+      }
     }
     assert.ok(auto.flags.includes('promoted') || /合伙人之路|离开写字楼/.test(auto.ending ?? ''),
       `看海应完成申请与评审或走完整事业线(结局:${auto.ending ?? '进行中'})`);
     assert.ok(!auto.flags.includes('laid-off') || auto.status === 'ended', '离职只能是正常退场');
+    assert.ok(auto.flags.includes('promoted'), '固定种子看海必须实际晋升,不能靠离职结束');
+    assert.ok(auto.life!.history.some((entry) => entry.choiceId === 'accept-review'),
+      '固定种子看海必须经 life:accept-review 完成真实评审');
+    assert.equal(reviewTurn, AUTO_REVIEW_TURN,
+      `固定种子 ${AUTO_REVIEW_SEED} 应在第 ${AUTO_REVIEW_TURN} 回合评审成功`);
   }
 });
 

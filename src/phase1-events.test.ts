@@ -11,7 +11,7 @@ import { getBuiltinScenario } from './scenarios/registry.js';
 import { urbanLifeRules, urbanLifePriority } from './scenarios/urban-life-v1.js';
 import {
   URBAN_EVENT_GROUPS, URBAN_EVENT_PAIR_IDS, URBAN_EVENT_REVISION_DELAY,
-  advanceUrbanV2Events,
+  advanceUrbanV2Events, getUrbanEventFeedbackLines,
 } from './scenarios/urban-events-v2.js';
 
 function memStorage(): KeyValueStorage {
@@ -285,4 +285,160 @@ test('[M2.4] b 分支同样触发互斥关闭;exit 只关闭本组且留有退�
     assert.equal(partner?.status, 'offered', '拒绝本组不等于替玩家拒绝另一方');
     assert.ok(exited.state.life!.causes!.some((c) => c.result === 'ev-g01-x-chosen'), '拒绝本身写因果');
   }
+});
+
+test('[M2.4返修] 成本文案与实际结算一致:定存/借款利息、回血不加钱、通用生成文案', () => {
+  // g07-a 定存 150 → 回访 +165(净 +15)
+  const s7 = openGroup('g07', 2000);
+  const r7 = resolveEvent(s7, 'ev-g07-a');
+  assert.equal(r7.ok, true);
+  const l7 = r7.ok ? r7.state.life!.cash : 0;
+  const after7 = driveAfterTurn(r7.ok ? r7.state : s7, 4);
+  assert.equal(after7.life!.cash, l7 + 165, '定存回访本息 165');
+
+  const s8 = openGroup('g08', 2000);
+  const r8 = resolveEvent(s8, 'ev-g08-a');
+  assert.ok(r8.ok);
+  const after8 = driveAfterTurn(r8.ok ? r8.state : s8, 4);
+  assert.equal(after8.life!.cash, 2000 - 120 + 138, '借款回访本息 138');
+
+  // g03-a 标注居住回血 → 回访加精力不加现金
+  const s3 = openGroup('g03', 2000);
+  const cash0 = s3.life!.cash;
+  const r3 = resolveEvent(s3, 'ev-g03-a');
+  assert.ok(r3.ok);
+  const after3 = driveAfterTurn(r3.ok ? r3.state : s3, 4);
+  assert.equal(after3.life!.cash, cash0 - 120, '整租回血组回访不得加现金');
+  assert.ok(after3.characters[after3.playerId].stats.health >= 70, '精力确实增加回血');
+
+  // 通用:所有 offer 文案不出现无实际支撑的 item 名称,risks 含效果数值或明确后果
+  const all = openGroup('g09', 5000);
+  for (const offer of urbanLifeRules.offers(all).filter((o) => o.id.startsWith('ev-'))) {
+    assert.ok(offer.risks.some((r) => /现金|精力|人脉|收益|后果|回访|无/.test(r)));
+  }
+});
+
+test('[M2.4返修] 过窗双方 windowLeft 清零,已拒绝伙伴不被改写也不写假关闭', () => {
+  // 先拒绝 g01,再让 g02 过窗:g01 保持 declined 且不产生 g01 的 missed 因果
+  const state = openGroup('g01', 2000);
+  const exited = resolveEvent(state, 'ev-g01-x');
+  assert.ok(exited.ok);
+  const after = driveAfterTurn(exited.ok ? exited.state : state, 5);
+  const o1 = after.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')!;
+  const o2 = after.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')!;
+  assert.equal(o1.status, 'declined');
+  assert.equal(o2.status, 'missed');
+  assert.equal(o2.windowLeft, 0, '过窗 windowLeft 清零');
+  assert.ok(!after.life!.causes!.some((c) => c.result === 'window-missed-g01'),
+    '已拒绝伙伴不得写 missed/假关闭因果');
+  assert.ok(after.life!.causes!.some((c) => c.result === 'window-missed-g02'));
+});
+
+test('[M2.4返修] ended 后不改任何状态;旧局晚入场不补开过期窗口', () => {
+  const endedState = driveAfterTurn(newGame(5, 1000), 4);
+  endedState.status = 'ended';
+  endedState.ending = '【测试结局】';
+  const before = JSON.stringify(endedState);
+  advanceUrbanV2Events(endedState);
+  assert.equal(JSON.stringify(endedState), before, 'ended 后 afterTurn 完全不改状态');
+
+  // 旧 v2 局(晚入场 turn=50,无窗口记录)跑 afterTurn 不补开旧触发窗口
+  const late = newGame(5, 1000);
+  late.turn = 50;
+  late.timeline = [...late.timeline, {
+    year: 5, age: 28, title: 't', narration: 'n', deltas: [], eventId: 'life-socialize',
+  }];
+  advanceUrbanV2Events(late);
+  assert.ok(!late.life!.opportunities!.some((o) => o.id.startsWith('opp-ev-')), '旧局晚入场不得补开窗口');
+});
+
+test('[M2.4返修] 16机会/16承诺/128因果满载可存读,回访根因受保护、回访原子、未知标记不崩不奖', () => {
+  const base = openGroup('g09', 1000);
+  const r = resolveEvent(base, 'ev-g09-a');
+  assert.ok(r.ok);
+  let st = r.ok ? r.state : base;
+
+  // 塞满 16 机会(非 ev 的补足,保留我们待回访根因引用)、16 承诺、128 因果
+  st.life!.opportunities = [
+    ...st.life!.opportunities!,
+    ...Array.from({ length: 16 - st.life!.opportunities!.length }, (_, i) => ({
+      id: `career-fill-${i}`, goalId: 'project', stage: 'review' as const, status: 'resolved' as const,
+      since: 1, windowTurns: 1, windowLeft: 0, qualifiedWait: 0, causeIds: [],
+    })),
+  ];
+  st.life!.commitments = [...st.life!.commitments];
+  for (let i = 0; st.life!.commitments.length < 16; i += 1) st.life!.commitments.push(`filler-c${i}`);
+  // 128 因果:一半无引用可回收(保留我们根因在),另一半无引用
+  const rootIds = new Set(st.life!.causes!.map((c) => c.id));
+  for (let i = 0; st.life!.causes!.length < 128; i += 1) {
+    st.life!.causes!.push({ id: `pad-cause-${i}`, turn: 1, kind: 'state', change: [], causeIds: [], visibility: 'public' });
+  }
+  // 无引用填充 turn 需非递减 → 用当前最后一回合
+  for (const c of st.life!.causes!) c.turn = Math.max(1, Math.min(st.turn, c.turn));
+  st.life!.causes!.sort((a, b) => a.turn - b.turn);
+  void rootIds;
+
+  // 直接跑 afterTurn 触发回访(经过满载因果,根因被保护)
+  st.turn += 4;
+  advanceUrbanV2Events(st);
+  const followUps = st.life!.causes!.filter((c) => c.result?.startsWith('ev-g09-followup'));
+  assert.equal(followUps.length, 1, '满载下回访仍完成且只一次');
+  assert.equal(followUps[0].causeIds.length, 1, '回访引用根因不丢失');
+  const storage = memStorage();
+  assert.equal(saveGame(storage, 'full', st).ok, true, `满载后可存读:${JSON.stringify(st.life!.commitments)}`);
+  assert.equal(loadGameResult(storage, 'full').status, 'ok');
+
+  // 回访原子:128 全被 outcome 引用无法回收 → 回访不发奖、不消费标记,下回合释放后可成功
+  // 将因果塞到 128 且全部引用在一条保护因果上,且先移除可回收的窗口根因以外的引用项
+  const b2 = resolveEvent(base, 'ev-g09-a');
+  assert.ok(b2.ok);
+  let at = b2.ok ? b2.state : base;
+  const rootC = at.life!.causes!.find((c) => c.result === 'ev-g09-a-chosen')!;
+  // 保留 root 与已有因果,其余替换为被保护的 128 条
+  const keep = at.life!.causes!.filter((c) => c.kind === 'choice' || c.kind === 'opportunity');
+  at.life!.causes = [...keep];
+  for (let i = 0; at.life!.causes.length < 128; i += 1) {
+    at.life!.causes.push({ id: `lock-c-${i}`, turn: st.turn, kind: 'state', change: [], causeIds: [], visibility: 'public' });
+  }
+  // 用多条保护结果引用全部因果
+  at.life!.outcomes = [{
+    id: 'out-lock', routeId: 'career', result: 'partial', factIds: [], causeIds: at.life!.causes.map((c) => c.id),
+  }];
+  // 把唯一回访标记放进去
+  at.life!.commitments = [at.life!.commitments.find((c) => c.startsWith('evp-'))!];
+  at.turn = Number(at.life!.commitments[0].split('-t')[1]) + 1;
+  const cashBefore = at.life!.cash;
+  advanceUrbanV2Events(at);
+  assert.equal(at.life!.cash, cashBefore, '无槽可写因果时不得先发奖');
+  assert.ok(at.life!.commitments.some((c) => c.startsWith('evp-')), '失败时保留标记下回合重试');
+
+  // 未知 evp-g99-a-t1 标记:不崩溃、不发钱
+  const unk = newGame(5, 500);
+  unk.life!.commitments.push('evp-g99-a-t1');
+  unk.turn = 5;
+  advanceUrbanV2Events(unk);
+  assert.equal(unk.life!.cash, 500, '未知标记不发钱');
+  assert.ok(!unk.life!.commitments.includes('evp-g99-a-t1'), '未知标记被清理');
+
+  // 拒绝项同权限槽:4 个延迟标记满时 x 拒绝也拒绝
+  const slotFull = openGroup('g09', 1000);
+  slotFull.life!.commitments = ['evp-g07-a-t99', 'evp-g08-a-t99', 'evp-g10-a-t99', 'evp-g11-a-t99'];
+  assert.deepEqual(urbanLifeRules.check(slotFull, {
+    runId: slotFull.runId!, turn: slotFull.turn, eventId: 'x', choiceId: 'life:ev-g09-x',
+  }), { ok: false, reason: 'follow-up-capacity-full' });
+});
+
+test('[M2.4返修] UI 中文反馈接口:显示实际变化且不暴露内部标记,summary 可见', () => {
+  const base = openGroup('g09', 1000);
+  const r = resolveEvent(base, 'ev-g09-a');
+  assert.ok(r.ok);
+  const after = driveAfterTurn(r.ok ? r.state : base, 4);
+  const lines = getUrbanEventFeedbackLines(after, 3);
+  assert.ok(lines.length >= 1);
+  assert.match(lines[0], /现金 \+90/);
+  for (const line of lines) {
+    assert.ok(!/evp-|cause-|opp-ev|ev-g/.test(line), `不得暴露内部标记:${line}`);
+  }
+  const summary = urbanLifeRules.summary(after).join('\n');
+  assert.match(summary, /回访反馈:.*现金/);
 });

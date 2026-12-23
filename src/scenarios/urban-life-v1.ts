@@ -4,10 +4,10 @@ import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.j
 import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
 import { projectNpcVisibility } from './urban-npc.js';
 import {
-  advanceUrbanV2Events, urbanV2EventCheck, urbanV2EventOffers, urbanV2EventResolve,
+  advanceUrbanV2Events, getUrbanEventFeedbackLines, urbanV2EventCheck, urbanV2EventOffers, urbanV2EventResolve,
 } from './urban-events-v2.js';
 import {
-  appendCompetitionResult, appendPublicCause, projectCompetitionVisibility, resolveCompetition,
+  appendCompetitionResult, appendPublicCause, projectCompetitionVisibility, resolveCompetition, urbanMarket,
   type UrbanCompetitionResult,
 } from './urban-competition.js';
 import type { GameSessionDeps } from '../core/session.js';
@@ -240,9 +240,61 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
   }
 }
 
+const departureFlags = ['resignation-notice', 'contract-reviewed', 'handover-complete'];
+
+function hasEmploymentObligation(life: LifeState) {
+  return life.debt > 0 || life.commitments.some(id => id === 'exclusive-signed' || id === 'stay-kept');
+}
+
+// 未接手工作或刚完成交割时可直接离开。已有雇佣承诺须先核清，离职不抹债。
+function resignationStep(state: Readonly<WorldState>) {
+  if (state.life?.contract !== 2) return 'direct';
+  if (hasFlag(state, 'handover-complete')) return 'confirm';
+  const obligations = hasEmploymentObligation(state.life);
+  if (hasFlag(state, 'resignation-notice')) {
+    return obligations && !hasFlag(state, 'contract-reviewed') ? 'review' : 'handover';
+  }
+  if (obligations) return 'notice';
+  if (state.turn === 0 || opportunityOpen(state, 'opp-partner')
+    || (state.timeline.at(-1)?.eventId === 'life-project-return' && state.life.debt === 0)) return 'direct';
+  return 'notice';
+}
+
+function resignationOffer(state: Readonly<WorldState>): LifeOffer {
+  const step = resignationStep(state);
+  const goals = ['promotion', 'project'];
+  if (step === 'direct') return { id: 'resign', label: '主动离职', needs: [],
+    costs: ['放弃未完成的晋升与项目'], risks: ['就此离开公司'], goals };
+  if (step === 'confirm') return { id: 'resign', label: '确认离职', needs: [],
+    costs: ['放弃未完成的晋升与项目'], risks: ['立即结束本局，改选其他行动可留任'], goals };
+  const review = state.life && hasEmploymentObligation(state.life) ? '核对合同、' : '';
+  const details = {
+    notice: ['主动离职', `提交意向后需${review}交接并确认，改选即撤回`],
+    review: ['核对离职合同', '核对留任、独家或未清债务，下一步交接，离职不免债，改选即撤回'],
+    handover: ['办理离职交接', '下次确认才退场，改选即撤回'],
+  };
+  const [label, risk] = details[step];
+  return { id: 'resign', label, needs: [], costs: ['占用一回合'], risks: [risk], goals };
+}
+
+// 首单按合同结算；续单受订单周期影响，工具可降低淡季外包成本。
+function projectIncome(state: Readonly<WorldState>) {
+  const life = state.life;
+  if (life?.contract !== 2 || !life.history.some(h => h.choiceId === 'project-work')) return URBAN_PROJECT_WORK_INCOME;
+  const rate = { 收缩: 120, 平稳: 240, 旺季: 400 }[urbanMarket(state)];
+  return Math.min(400, rate + (life.commitments.includes('tool-ready') ? 100 : 0));
+}
+
+function dutyIncome(state: Readonly<WorldState>) {
+  if (state.life?.contract !== 2) return 100;
+  const base = { 收缩: 50, 平稳: 65, 旺季: 80 }[urbanMarket(state)];
+  return base + (state.life.commitments.includes('duty-3') && (state.characters['npc-mentor']?.affinity ?? 0) >= 60 ? 10 : 0);
+}
+
 function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
   const life = state.life;
   const debt = life?.debt ?? 0;
+  const market = life?.contract === 2 ? urbanMarket(state) : undefined;
   const base: Record<OfferId, Omit<LifeOffer, 'blocked'>> = {
     'teach-team': alternativeOffer('teach-team'),
     'sell-share': alternativeOffer('sell-share'),
@@ -289,7 +341,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'project-work': {
       id, label: '接项目活', needs: ['已预支经费'],
-      costs: [`精力 ${URBAN_PROJECT_WORK_HEALTH}`], risks: ['收入 400，可能过劳'], goals: ['project'],
+      costs: [`精力 ${URBAN_PROJECT_WORK_HEALTH}`], risks: market ? [`订单${market}，收入 ${projectIncome(state)}，续单可用工具节省成本，可能过劳`] : ['收入 400，可能过劳'], goals: ['project'],
     },
     'prepare-skill': {
       id, label: '埋头做项目', needs: [],
@@ -315,13 +367,10 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       id, label: '选择留任', needs: [],
       costs: [], risks: ['与独家签约互斥'], goals: [],
     },
-    resign: {
-      id, label: '主动离职', needs: [],
-      costs: ['放弃未完成的晋升与项目'], risks: ['就此离开公司'], goals: ['promotion', 'project'],
-    },
+    resign: resignationOffer(state),
     'steady-work': {
       id, label: '稳健履职', needs: ['工作状态正常'],
-      costs: ['精力 2'], risks: [], goals: [],
+      costs: ['精力 2'], risks: market ? [`订单${market}，收入 ${dutyIncome(state)}，履职三次后主管好感达 60 可获津贴`] : [], goals: [],
     },
     'maintain-health': {
       id, label: '规律作息', needs: [],
@@ -345,6 +394,9 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
   };
   const windowRisks: string[] = [];
+  if (market && ['apply-review', 'accept-review', 'reapply-review'].includes(id)) {
+    windowRisks.push(`本期订单${market}，收缩期同事有客户优势，可经营人脉或争取项目支持`);
+  }
   const opp = opportunityOpen(state, OPPORTUNITY_OF[id] ?? '');
   if (opp?.status === 'offered') {
     const other = OFFER_ORDER.find(key => key !== id && OPPORTUNITY_OF[key] === opp.id
@@ -432,6 +484,9 @@ export const urbanLifeRules: LifeRules = {
   decodeLife,
   afterTurn(next) {
     sweepGoals(next);
+    if (next.life?.contract === 2 && !['life-resign', 'life-rest'].includes(next.timeline.at(-1)?.eventId ?? '')) {
+      next.flags = next.flags.filter(flag => !departureFlags.includes(flag));
+    }
     advanceUrbanV2Events(next);
   },
 
@@ -598,7 +653,7 @@ export const urbanLifeRules: LifeRules = {
       case 'project-work':
         me.stats.health -= URBAN_PROJECT_WORK_HEALTH;
         tx = applyLifeTransaction(life, turn, {
-          cash: URBAN_PROJECT_WORK_INCOME,
+          cash: projectIncome(state),
           history,
         });
         break;
@@ -642,7 +697,7 @@ export const urbanLifeRules: LifeRules = {
         me.stats.health -= 2;
         const duties = life.commitments.filter((item) => item.startsWith('duty-')).length;
         tx = applyLifeTransaction(life, turn, {
-          cash: 100,
+          cash: dutyIncome(state),
           commitments: duties < 3 ? { add: [`duty-${duties + 1}`] } : {},
           history,
         });
@@ -699,7 +754,14 @@ export const urbanLifeRules: LifeRules = {
           next.ending = '【独立之路】自己的项目站稳了脚跟,你靠手艺和口碑吃饭,不再属于任何一家公司。';
         }
         break;
-      case 'resign':
+      case 'resign': {
+        const step = resignationStep(state);
+        if (step !== 'direct' && step !== 'confirm') {
+          setFlag(next, { notice: 'resignation-notice', review: 'contract-reviewed', handover: 'handover-complete' }[step]);
+          tx = applyLifeTransaction(life, turn, {});
+          break;
+        }
+        next.flags = next.flags.filter(flag => !departureFlags.includes(flag));
         setFlag(next, 'laid-off');
         tx = applyLifeTransaction(life, turn, {
           goals: life.goals.filter(goal => goal.status !== 'achieved')
@@ -707,6 +769,7 @@ export const urbanLifeRules: LifeRules = {
           history,
         });
         break;
+      }
     }
     if (id !== 'prepare-skill' && id !== 'socialize') {
       if (!tx) return { ok: false, reason: '资源结算被拒绝' };
@@ -811,6 +874,9 @@ export const urbanLifeRules: LifeRules = {
       const outcome = competition.outcome ? OUTCOME_LABEL[competition.outcome] ?? competition.outcome : '进行中';
       const reason = competition.reason ? `（${REASON_LABEL[competition.reason] ?? '条件未满足'}）` : '';
       lines.push(`竞争:${stage}:${outcome}${reason}`);
+    }
+    for (const feedback of getUrbanEventFeedbackLines(state, 2)) {
+      lines.push(`回访反馈:${feedback}`);
     }
     for (const outcome of life.outcomes ?? []) {
       lines.push(`路线:${outcome.routeId === 'career' ? '事业' : outcome.routeId === 'stable' ? '安稳' : '独立'}:${RESULT_LABEL[outcome.result] ?? outcome.result}`);

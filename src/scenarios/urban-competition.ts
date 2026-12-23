@@ -24,6 +24,11 @@ function nextId(prefix: string, existing: ReadonlySet<string>): string {
   return `${prefix}-${suffix}`;
 }
 
+// 半年为一个订单周期。沿用存档种子与回合，查询报价不触碰抽签状态。
+export function urbanMarket(state: Readonly<WorldState>): '收缩' | '平稳' | '旺季' {
+  return (['收缩', '平稳', '旺季'] as const)[(state.seed + Math.floor(state.turn / 6)) % 3];
+}
+
 /** 竞争评分:专业(skill)/组织评价(职级、实绩、带队)/部门资源(直属领导好感),对照林岚项目进度。 */
 export function competitionScores(state: Readonly<WorldState>): {
   skill: number; organization: number; resources: number; total: number; peerProgress: number;
@@ -37,7 +42,8 @@ export function competitionScores(state: Readonly<WorldState>): {
     + (state.flags.includes('promoted') ? 20 : 0)
     + (state.flags.includes('lead') ? 20 : 0)
     + (state.flags.includes('partner') ? 20 : 0);
-  const resources = Math.min(30, Math.max(0, Math.floor((mentor?.affinity ?? 0) / 2)))
+  const network = Math.min(10, Math.max(0, Math.floor((player.stats.spirit - 35) / 2)));
+  const resources = network + Math.min(30, Math.max(0, Math.floor((mentor?.affinity ?? 0) / 2)))
     + (life?.commitments.includes('project-sponsor') ? 5 : 0);
   const peerProgress = Math.min(100, Math.max(0,
     life?.npcPlans?.find((plan) => plan.npcId === URBAN_COMPETITION_PEER_ID)?.progress ?? 0));
@@ -53,7 +59,12 @@ export function resolveCompetition(
   const scores = competitionScores(state);
   // 后续职位的对手同样有职级积累。林岚已获晋升后,下一轮岗位竞争更强。
   const peer = state.life?.npcPlans?.find(plan => plan.npcId === URBAN_COMPETITION_PEER_ID);
-  const peerScore = scores.peerProgress + (stage === 'partner' ? 80 : stage === 'lead' ? 40 : 0)
+  // 订单收缩时，已交付首阶段成果的同事在评审中有现成的客户资源。
+  // 玩家可用人脉、主管支持或预支项目抵消，竞争仍取决于实际准备。
+  const tight = stage === 'review' && urbanMarket(state) === '收缩'
+    && scores.peerProgress >= 25 && !peer?.outcome;
+  const clientBase = tight ? 95 + Math.floor(scores.peerProgress / 5) : 0;
+  const peerScore = Math.max(clientBase, scores.peerProgress) + (stage === 'partner' ? 80 : stage === 'lead' ? 40 : 0)
     + (peer?.outcome === 'achieved' ? 1 : 0);
   let outcome: LifeCompetition['outcome'] = 'other-actor';
   let reason: string | undefined;
