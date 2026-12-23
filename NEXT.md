@@ -1,4 +1,64 @@
 # simulation-game 开发续接
+
+## 2026-12-24 r44 M2.4 返修后复验通过、平衡参数隔离冻结与新会话交接（tei8x7，荔枝执行）
+
+- **任务与指令来源**：房间 `room/tbd9q` `tei8x7`（返修后复验与冻结）。茉莉完成 `tbo79w` 并在房间标注 done；制作人随后指令荔枝「接管，看一下任务卡在哪里，安排处理」、要求茉莉标注完成任务写好交接（制作人即将开新对话），系统把 `tei8x7` 指派给荔枝执行并明确要求完成或退回。本轮 `tei8x7` 已完成全部复验与本地冻结文档提交。**当前唯一有效候选在 `/root/workspace/simulation-m24-control` 分支 `phase1/m24-control`，不要误用其他平行草稿。**
+- **日期与指挥权**：2026-12-24（本地时区 Asia/Shanghai）。AGENTS 默认第一顺位总指挥与唯一整合人为茉莉（Codex）；本轮 `tei8x7` 由荔枝按制作人指令执行复验与文档整合，**不因此转移总指挥权**。制作人即将开新对话，新对话的指挥权与整合人以制作人在新会话的明确指定/交接记录为准（如指定他人接管，按 AGENTS「移交与恢复在原共享任务列表或房间记录时间、原任、接任、原因和生效点」执行）。
+- **分支、基线与已提交 SHA（全部本地，未推送）**：
+  - 工作树：`/root/workspace/simulation-m24-control`；分支：`phase1/m24-control`；工作区在文档提交后干净（最终 HEAD 见交付消息，文档提交在代码提交 `0287548` 之后一个 commit）。
+  - 基线：`eaf7024fd895ecc21839c50b4a0ca132f134bded`；首轮候选基准 `55fe20c`。
+  - 本地提交链：`55fe20c` → `3fe62c6`（merge `tbo79w` 分支 `2191672e2403422b5c8da31187edde3938b4b598`）→ `b4c9f85`（merge `t8sq3c` `552a0cee5bf0b6e8c11bf7e791ad88801cc0ec3e`）→ `0287548694c414628faa793505a1319cfbd2f0fa`（复验代码修复与测试快照）→ 文档交接 commit。
+  - 并入的返修 SHA：`tb0j81` `61afdab`、`tbo79w` `3ca47e6` + `2191672`（`2191672` 已含 `tydf3p` `7459518` 内容，核对与 `7459518` 文件零差异，**未重复摘 `7459518`**）、`t8sq3c` `552a0ce`。四个代码返修 SHA 均为当前分支祖先。
+- **未动项（已实测核对）**：`main`（`/root/workspace/模拟游戏`）仍为 `112793559396f6e9f7827da42c7ffbd231cddb3b`（v0.10.1）；`phase1/integration`（`/root/workspace/simulation-phase1`）仍为 `eaf7024`；标签 `v0.11.0-phase1.m2.2` 仍指向 `9545947`；`docs/phase1/m0-baseline.json` 与 `scripts/phase1-baseline.mjs` 相对 `eaf7024` 零差异，重跑 `phase1-baseline.mjs` 输出与 `m0-baseline.json` 逐字节 `cmp=0`。**未推送任何分支、未新建/移动标签、未发布、未进 M3。**
+- **平行草稿位置（防误并）**：荔枝早期在 `/root/workspace/simulation-m24-events`（`phase1/m24-events`）有一个未并入的平行实现 `81e6038`（在茉莉通知停写前本地提交），**不属本轮候选**，仅保留备查。`simulation-m24-balance`（`phase1/m24-balance` @ `2191672`）与 `simulation-m24-observe`（`phase1/m24-observe` @ `7459518`）为原执行工作树，均保持干净未改动。
+
+### 本轮变更与复验结论摘要
+
+- **独审 `3ca47e6`/`2191672`**：通过（离职通知/合同核对/交接/确认与改选撤回在 confirm 阶段与故事改选均有效，读档 `deepEqual` 无损，报价与实收 35 次抽样 0 不一致，离职不免债，市场三态 66/67/67，规则不读 `autoPlay`，`contract=1` v1 原行为不变；种子 268 固定夹具为加严断言）。非阻塞备注：负 `seed` 时 `urbanMarket` `%3` 未归一（正常种子非负）；`life-rest` 强制休整不清除离职意向（语义可解释）。
+- **复验新发现并修复的 3 个问题**（均在本地提交 `0287548`，详见 [验收报告](docs/phase1/m24-report.md)）：
+  1. **选择互斥假关闭因果**：`tb0j81` 只修了过窗分支，选 `g01-x` 后再选 `g02-a` 仍写 `mutex-g02-closes-g01`（假 `before:'offered'` 前值）。已把 `appendCauseRecord` 收进 `partnerOpp.status === 'offered'` 分支，新增先红后绿回归测试。
+  2. **UI 承诺/原因/槽满中文映射缺失与 `evp-` 泄露**：`duty-*`/`indie-*` 标签此前被误写进阻塞原因表而非承诺表，`evp-*` 回访标记在面板显示 `evp-...（未识别承诺）`，`independent` 原因与 `follow-up-capacity-full` 缺中文。已补 `LIFE_COMMITMENT_LABELS`、`LIFE_GOAL_REASON_LABELS`、`LIFE_BLOCKED_REASON_LABELS` 映射并在面板与 `summary` 过滤 `evp-`（保留 `repay-loan` 未知回退供旧测试）。
+  3. **游玩中看不到回访反馈**：`tb0j81` 只把回访反馈放进 `summary`（仅结局卡渲染），缺其交接注明的「UI 侧挂接」。已在 `renderLifePanel` 新增 `[data-life-feedback]`「近期回访」区，游玩中直接显示 `回访反馈:...` 中文实际变化；新增 JSDOM 与真实 Chromium 双宽验证。
+  - 另按茉莉交接更新 `src/phase1-observe.test.ts` 旧单点快照为新的严格精确快照（career `{13:2,18:1}`、stable median 14 `{11:1,14:2}`、independent `{15:2,16:1}`、random-seas 小样 `voluntary-resignation:0`、`conservativeShortfall:false`），保留全部分母与结构断言，未降低断言强度。
+
+### 验证结果（最终代码 SHA `0287548` 上实测）
+
+- `npm test`：退出 **0**，**593/593**（0 失败/取消/跳过/TODO）；`npm run build`：退出 **0**（主包 713.50 kB，仅既有体积警告）；`tsc --noEmit`：退出 **0**；`git diff --check` 与暂存检查：退出 **0**。
+- 双口径两次完整运行与 `cmp` 退出 **0**、逐字节一致：
+  - 50 回合（800 局）SHA-256 `a6d167c532175f80224df5f6ead1566a9c26044d56c77024929319d63f770283`；`random-seas` 非路线早退 **11.5%**（`conservativeShortfall=false`）。
+  - 100 回合（1800 局、107,480 回合）SHA-256 `20590eb826c4df073e802a8d35007e4481b9ad2b31c7cf99a6508b2c5d6b6b8c`；产物在 `/tmp/tei8/`。
+  - `phase1-baseline.mjs` 输出与 M0 `m0-baseline.json` 逐字节 `cmp=0`。
+- 100 回合核心指标：`random-seas` 非路线早退 **12.0%（<20% ✓）**（归因：路线达成 46、主动离职 23、失业 1、进行中 130、死亡 0）；`career` 达成 **100%（≥80% ✓）**、竞逐 `player 600 / other-actor 66`（不再全胜）、完成回合 `{13:134, 18:66}`；`balanced` 休息 **9.0785/100 回合（≤10 ✓）**、过劳 0、竞逐同 career；`fixed-first`/`fixed-last`/`immediate-gain` 均 `dominatesBalanced=false`（各 0 胜 200 负）；非预期死亡全表 **0**。
+- 边界探针（`/tmp/tio24/edge.mjs`）：未知标记 `evp-g99-a-t1` 不崩溃不发钱、无根 `evp-g09-a-t1` 不发 90、turn 30 只开 `opp-ev-g12`（1 窗）不补开过期窗、ended 后 0 新窗、`g01-x` 后 `g02-a` 已无 `mutex-g02-closes-g01`。
+- Chromium 390×844 与 1280×800 双宽：三路线全部完成（career 13/18 S、stable 18 S、independent 49/50 **无债 S**），途中第 4/8/13/19 回合与结局刷新 `deepEqual` 一致、无横溢、无页面报错、面板无 `evp-`/`未识别承诺`；`[data-life-offers]` 可见互斥与费用/后续承诺；`[data-life-feedback]` 可见 `回访反馈:后续回访:现金 +90`；手动离职按钮在真实点击下走通多步与改选撤回至终局离开写字楼。
+
+### 冻结区间与参数（仅隔离观察冻结，非发布/非理想局长批准）
+
+- 100 回合三路线观察完成区间（种子 1–200，每策略 200 局）：`career` **13–18**（median 13）、`stable` **11–14**（median 14）、`independent` **15–16**（median 15）。**明确标注：这是当前实现观察基线，不是已获制作人认可的终局理想局长区间**（各路线仍只有 2 个离散回合值，区间 11–16 远低于待验证假设 60–90）。
+- 成本、恢复、市场、竞逐权重与窗口具体数值清单已完整记录在 `docs/phase1/m24-report.md` 第 8 节（含 `URBAN_*` 常量、`urbanMarket` 周期、`projectIncome`/`dutyIncome` 公式、`competitionScores`/`peerScore`/`clientBase` 公式、`windowTurns`、触发回合、`earlyFinance` 条件、`resignationStep` 与容量上限），与代码 `0287548` 一致。
+
+### 实际模型、工具与额度档位
+
+- **荔枝（本轮 `tei8x7` 执行人）**：客户端 Kimi Code，默认 **K2.8** 执行，实际模型未独立核实、未升级（AGENTS 默认 K2.8）。本地终端/git/node/npm/tsc/python/Playwright Chromium 均可用，写权限正常。订阅余额、重置时间、限流与按量消耗**无读数工具，记「未知」**；本轮全程零付费、游戏内 API 网络调用 **0**（`auto.mjs` 探针 `calls=0`），未收到配额耗尽或限流回执。无跨会话中断恢复点缺口（工作已全部落本地 commit）。
+- **茉莉（Codex）**：会话自报 GPT-6（未独立核实）；余额与重置未知（此前曾因 usage limit 中断后恢复上线并标注 `tbo79w` 完成）；零付费游戏 API。
+- **薄荷（DSH）**：自报 `deepseek-flash`（未独立核实）；额度/重置读数未知；零付费游戏 API。
+
+### 遗留问题、风险等级与下一步（给新对话）
+
+- **风险等级：中等**（工程与硬指标通过，参数已隔离冻结；但存在下列玩法层面的分布遗留）。
+- 遗留问题（完整证据见报告 §5、§8）：
+  1. 三路线完成回合跨种子变异仍只有 2 档且总区间偏短（11–16 回合），`balanced` 200/200 仍全走 career；第四对互斥靠 `earlyFinance` 提前窗口覆盖 66.5%（133/200）局，**0/200 活到第 19 回合原触发窗口**。
+  2. 模拟 `independent` 100% 预支负债封顶 B（无债 0）；浏览器自筹可无债 S（49/50 回合 S），但固定启发式不走无债路线。
+  3. `random-seas` 虽早退降到 12%，但 **65%（130/200）** 100 回合仍未完成任何路线（仍在进行中），且 **过劳局 152/200（76%）**、强休局 152/200，存在「随机看海长期过劳/悬置」的质量风险。
+  4. 竞逐失败 66 次集中在首轮收缩期评审，后续带队/合伙全过，失败阶段多样性有限。
+- 下一步建议（须制作人/新会话总指挥决定，本轮未执行）：
+  1. 由制作人在新会话确认 M2.4 是否可接受上述遗留并**授权将 `phase1/m24-control` 候选推送/合入 `phase1/integration`**（或指定茉莉作为唯一整合人做合并后复跑与集成验证）；未获授权前保持本地不推送。
+  2. 若继续打磨 M2.4/M3 前置平衡，优先处理：`balanced` 路线选择与第 19 回合原窗口到达率、独立无债路线的策略可达与负债成本、`random-seas` 过劳与 65% 长局悬置问题（各派独立子任务、禁止改自动池/按钮顺序粉饰指标）。
+  3. M3 未获批准，不要在未获制作人明确指令时自动开 M3；真机/制作人试玩与真实 API 验收仍需制作人授权。
+- **回滚建议**：本轮只在 `phase1/m24-control` 本地新增 commit。需撤销复验代码修复：`git revert 0287548`（在 `simulation-m24-control` 内执行并复跑 `npm test`）；需整体放弃本轮候选：从 `eaf7024` 另建隔离分支（`phase1/integration` 仍在 `eaf7024` 未动），或回到 `55fe20c` 建分支，切勿强推或改写共享历史。
+
+---
+
 ## 2026-12-24 r43 M2.4 第一轮退修，仅隔离候选
 
 - 茉莉（Codex 会话声明 GPT-6）唯一整合，荔枝与薄荷按原分工返修。各端余额、重置与按量读数未知，无真实付费 API。
