@@ -4,6 +4,9 @@ import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.j
 import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
 import { projectNpcVisibility } from './urban-npc.js';
 import {
+  advanceUrbanV2Events, urbanV2EventCheck, urbanV2EventOffers, urbanV2EventResolve,
+} from './urban-events-v2.js';
+import {
   appendCompetitionResult, appendPublicCause, projectCompetitionVisibility, resolveCompetition,
   type UrbanCompetitionResult,
 } from './urban-competition.js';
@@ -427,21 +430,25 @@ export function urbanLifeOpportunitySpecs(state: Readonly<WorldState>): LifeOppo
 
 export const urbanLifeRules: LifeRules = {
   decodeLife,
-  afterTurn: sweepGoals,
+  afterTurn(next) {
+    sweepGoals(next);
+    advanceUrbanV2Events(next);
+  },
 
   offers(state) {
     if (!state.life) return [];
     // v1 旧档保持原选项集(无拒绝与三路线行动),职业命令行为原样。
     const V2_ONLY: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
-    return OFFER_ORDER
+    const base = OFFER_ORDER
       .filter((id) => state.life!.contract === 2 || !V2_ONLY.includes(id))
       .map((id) => offerOf(state, id));
+    return state.life.catalog === 'urban-v2' ? [...base, ...urbanV2EventOffers(state)] : base;
   },
 
   check(state, cmd) {
     const id = offerIdFrom(cmd);
-    if (!id) return { ok: false, reason: '未知的人生选择。' };
+    if (!id) return urbanV2EventCheck(state, cmd) ?? { ok: false, reason: '未知的人生选择。' };
     const V2_ONLY: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
     if (state.life?.contract !== 2 && V2_ONLY.includes(id)) return { ok: false, reason: 'unknown-offer' };
@@ -451,7 +458,7 @@ export const urbanLifeRules: LifeRules = {
 
   resolve(state, cmd): LifeResult {
     const id = offerIdFrom(cmd);
-    if (!id) return { ok: false, reason: '未知的人生选择。' };
+    if (!id) return urbanV2EventResolve(state, cmd) ?? { ok: false, reason: '未知的人生选择。' };
     const V2_RESOLVE: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
     if (state.life?.contract !== 2 && V2_RESOLVE.includes(id)) return { ok: false, reason: 'unknown-offer' };
