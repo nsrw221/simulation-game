@@ -4,7 +4,7 @@ import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.j
 import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
 import { projectNpcVisibility } from './urban-npc.js';
 import {
-  advanceUrbanV2Events, urbanV2EventCheck, urbanV2EventOffers, urbanV2EventResolve,
+  advanceUrbanV2Events, getUrbanEventFeedbackLines, urbanV2EventCheck, urbanV2EventOffers, urbanV2EventResolve,
 } from './urban-events-v2.js';
 import {
   appendCompetitionResult, appendPublicCause, projectCompetitionVisibility, resolveCompetition,
@@ -811,6 +811,9 @@ export const urbanLifeRules: LifeRules = {
       const outcome = competition.outcome ? OUTCOME_LABEL[competition.outcome] ?? competition.outcome : '进行中';
       const reason = competition.reason ? `（${REASON_LABEL[competition.reason] ?? '条件未满足'}）` : '';
       lines.push(`竞争:${stage}:${outcome}${reason}`);
+    }
+    for (const feedback of getUrbanEventFeedbackLines(state, 2)) {
+      lines.push(`回访反馈:${feedback}`);
     }
     for (const outcome of life.outcomes ?? []) {
       lines.push(`路线:${outcome.routeId === 'career' ? '事业' : outcome.routeId === 'stable' ? '安稳' : '独立'}:${RESULT_LABEL[outcome.result] ?? outcome.result}`);

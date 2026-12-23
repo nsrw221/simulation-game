@@ -4,7 +4,7 @@ import type { LifeState } from '../core/types.js';
 export function reserveUrbanCause(life: LifeState): boolean {
   if (!life.causes) return false;
   if (life.causes.length < 128) return true;
-  const refs = new Set<string>();
+  const refs = protectedFollowUpRoots(life);
   for (const item of [...life.causes, ...life.opportunities ?? [], ...life.competitions ?? [],
     ...life.npcPlans ?? [], ...life.outcomes ?? [], ...life.evaluations ?? []]) {
     for (const id of item.causeIds) refs.add(id);
@@ -54,4 +54,18 @@ export function appendCauseRecord(
   };
   life.causes.push(cause);
   return cause;
+}
+
+/** 待回访根因保护集:有未完成 evp 回访标记的根因果不得被回收。 */
+export function protectedFollowUpRoots(life: LifeState): Set<string> {
+  const roots = new Set<string>();
+  for (const item of life.commitments ?? []) {
+    const m = /^evp-(g\d{2})-([abx])-t\d+$/.exec(item);
+    if (!m) continue;
+    const resultTag = `ev-${m[1]}-${m[2]}-chosen`;
+    for (const cause of life.causes ?? []) {
+      if (cause.kind === 'choice' && cause.result === resultTag) roots.add(cause.id);
+    }
+  }
+  return roots;
 }

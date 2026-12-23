@@ -4,231 +4,178 @@ import type { LifeCauseChange, LifeCheck, LifeCommand, LifeOffer, LifeResult, Li
 import { appendCauseRecord } from './urban-causes.js';
 
 /**
- * urban-v2 十二组真实代表事件(M2.4)。仅 catalog='urban-v2' 生效;
- * 走 LifeRules 统一原子结算、afterTurn 窗口与延迟回访,不写世界卡、不改 v1。
- * 四对知情限时互斥(g01/g02、g03/g04、g05/g06、g07/g08)+ 四组独立事件(g09..g12),
- * 每组均有两项各自有价值的状态选项与「拒绝/放弃」出口,拒绝有后果且不重推。
+ * urban-v2 十二组真实代表事件(M2.4 返修)。
+ * 效果与文案共用单一效果表 EFFECTS,保证展示与实际结算严格一致。
+ * 仅 catalog='urban-v2' 生效,不改 v1、不写世界卡、零网络。
  */
+
+type EffectId =
+  | 'skill-plus-5' | 'skill-plus-4' | 'skill-plus-3'
+  | 'cash-plus-165' | 'cash-plus-138' | 'cash-plus-90' | 'cash-plus-80' | 'cash-plus-60' | 'cash-plus-70' | 'cash-plus-50'
+  | 'health-plus-8' | 'health-plus-4' | 'repair-share'
+  | 'penalty-health-6' | 'penalty-health-4' | 'penalty-rent-50' | 'penalty-friend';
+
+const EFFECT_TEXT: Record<EffectId, string> = {
+  'skill-plus-5': '专业 +5',
+  'skill-plus-4': '专业 +4',
+  'skill-plus-3': '专业 +3、精力 +2',
+  'cash-plus-165': '现金 +165(本金 150 与利息 15)',
+  'cash-plus-138': '现金 +138(本金 120 与利息 18)',
+  'cash-plus-90': '现金 +90',
+  'cash-plus-80': '现金 +80(外单分成)',
+  'cash-plus-60': '现金 +60',
+  'cash-plus-70': '现金 +70',
+  'cash-plus-50': '现金 +50',
+  'health-plus-8': '精力 +8',
+  'health-plus-4': '精力 +4',
+  'repair-share': '分摊(至多 60 现金)、精力 +4',
+  'penalty-health-6': '精力 -6',
+  'penalty-health-4': '精力 -4',
+  'penalty-rent-50': '临时加租支出(至多 50 现金)',
+  'penalty-friend': '老友好感 -4',
+};
 
 export interface UrbanEventOptionSpec {
   key: 'a' | 'b';
-  label: string;
-  needs: string[];
-  costs: string[];
-  risks: string[];
-  /** 立即现金变动 */
+  name: string;
   cashDelta: number;
   healthDelta: number;
   spiritDelta?: number;
-  skillDelta?: number;
-  /** 即时物品/承诺增量 */
-  itemAdd?: string;
-  itemRemove?: string;
-  commitAdd?: string;
-  /** 延迟回访(若声明,窗口关闭后按延迟触发一次) */
-  followUp?: {
-    delay: number;
-    label: string;
-    /** 回访基础结算;条件分支在 runner 中按因果事实决定 */
-    effect: 'repair-reimburse' | 'repair-share' | 'training-gain' | 'study-gain' | 'rent-rise' | 'shop-return' | 'loan-save' | 'debt-penalty';
-  };
+  itemAdd?: string;         // 仅用已有中文映射物品 id
+  followUp?: { delay: number; effect: EffectId };
 }
 
 export interface UrbanEventGroupSpec {
-  id: string;               // g01..g12
+  id: string;
   title: string;
-  goalId: string;           // life.goals 已有目标 ID
+  goalId: string;
   stage: 'review' | 'lead' | 'partner' | 'stable' | 'independent';
-  pair?: string;            // 互斥对另一方 ID
+  pair?: string;
   triggerTurn: number;
-  windowTurns: number;      // 1–3
-  triggerNote: string;
+  windowTurns: number;
   options: [UrbanEventOptionSpec, UrbanEventOptionSpec];
-  exit: {
-    label: string; costs: string[]; risks: string[]; followUp?: UrbanEventOptionSpec['followUp'];
-  };
+  exit: { name: string; followUp?: { delay: number; effect: EffectId } };
 }
 
 export const URBAN_EVENT_REVISION_DELAY = 2;
 
 const OPT = (
-  key: 'a' | 'b', label: string, cashDelta: number, healthDelta: number,
-  rest: Partial<UrbanEventOptionSpec> = {},
-): UrbanEventOptionSpec => ({
-  key, label, needs: [], costs: [], risks: [], cashDelta, healthDelta, ...rest,
-});
+  key: 'a' | 'b', name: string, cashDelta: number, healthDelta: number,
+  extra: Partial<Omit<UrbanEventOptionSpec, 'key' | 'name' | 'cashDelta' | 'healthDelta'>> = {},
+): UrbanEventOptionSpec => ({ key, name, cashDelta, healthDelta, ...extra });
+
+const FU = (delay: number, effect: EffectId) => ({ delay, effect });
 
 export const URBAN_EVENT_GROUPS: readonly UrbanEventGroupSpec[] = [
+  // 四对知情限时互斥(同触发、同窗口,同时可见)
   {
-    id: 'g01', title: '外部集训名额与加班冲刺', goalId: 'promotion', stage: 'review', pair: 'g02',
-    triggerTurn: 4, windowTurns: 3, triggerNote: '季度初两个名额同时下达,只能全身心投入一项',
+    id: 'g01', title: '季度外部集训', goalId: 'promotion', stage: 'review', pair: 'g02',
+    triggerTurn: 4, windowTurns: 3,
     options: [
-      OPT('a', '请假参加外部集训', -140, -4, {
-        costs: ['现金 140', '精力 4'], risks: ['占用本期加班机会'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '集训复盘认证', effect: 'training-gain' },
-      }),
-      OPT('b', '留岗冲刺重点项目', 0, -10, {
-        cashDelta: 140, costs: ['精力 10'], risks: ['错过外部集训名额'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '项目奖金与述职素材', effect: 'study-gain' },
-      }),
+      OPT('a', '自费参训', -140, -4, { followUp: FU(2, 'skill-plus-5') }),
+      OPT('b', '留岗攻坚拿津贴', 140, -10, { followUp: FU(2, 'skill-plus-3') }),
     ],
-    exit: { label: '两项都不接', costs: ['本窗口放弃两项'], risks: ['错失本次资源分配'], },
+    exit: { name: '本窗口两项不接', followUp: FU(1, 'penalty-health-4') },
   },
   {
-    id: 'g02', title: '项目专项奖金分配', goalId: 'project', stage: 'partner', pair: 'g01',
-    triggerTurn: 4, windowTurns: 3, triggerNote: '与外部集训同一窗口下发',
+    id: 'g02', title: '季度项目奖金', goalId: 'project', stage: 'partner', pair: 'g01',
+    triggerTurn: 4, windowTurns: 3,
     options: [
-      OPT('a', '领个人项目奖金', 200, -3, { costs: ['精力 3'], risks: ['占用精力且关闭集训窗口'] }),
-      OPT('b', '转作团队设备基金', 60, 0, {
-        spiritDelta: 5, costs: [], risks: ['个人现金较少', '关闭集训窗口'],
-      }),
+      OPT('a', '领个人项目奖金', 200, -3),
+      OPT('b', '共享团队设备池', 60, -2, { spiritDelta: 5 }),
     ],
-    exit: { label: '放弃本次分配', costs: [], risks: ['本窗口奖金作废'], },
+    exit: { name: '放弃本次分配', followUp: FU(1, 'penalty-health-4') },
   },
   {
-    id: 'g03', title: '整租续约与合租分摊', goalId: 'project', stage: 'stable', pair: 'g04',
-    triggerTurn: 8, windowTurns: 3, triggerNote: '租约到期前同一谈判窗口',
+    id: 'g03', title: '整租续约方案', goalId: 'project', stage: 'stable', pair: 'g04',
+    triggerTurn: 8, windowTurns: 3,
     options: [
-      OPT('a', '自费整租锁一年价', -120, 0, {
-        costs: ['现金 120'], risks: ['关闭合租分摊窗口'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '稳定居住环境回血', effect: 'loan-save' },
-      }),
-      OPT('b', '换合租分摊租金', 0, -3, {
-        spiritDelta: -3, commitAdd: 'shared-lease', costs: ['人脉 -3', '精力 3'], risks: ['合租关系欠人情'],
-      }),
+      OPT('a', '自费整租锁一年价', -120, 0, { followUp: FU(2, 'health-plus-8') }),
+      OPT('b', '合租分摊省首期', 20, -3, { spiritDelta: -3 }),
     ],
-    exit: { label: '暂不续约再看', costs: [], risks: ['房东临时加租风险'] },
+    exit: { name: '暂不续约再观望', followUp: FU(1, 'penalty-rent-50') },
   },
   {
-    id: 'g04', title: '合租维修分摊方案', goalId: 'project', stage: 'stable', pair: 'g03',
-    triggerTurn: 8, windowTurns: 3, triggerNote: '与整租续约同一谈判窗口',
+    id: 'g04', title: '合租分摊方案', goalId: 'project', stage: 'stable', pair: 'g03',
+    triggerTurn: 8, windowTurns: 3,
     options: [
-      OPT('a', '承担大头换室友口碑', -100, -2, { costs: ['现金 100', '精力 2'], spiritDelta: 4, risks: ['关闭整租窗口'] }),
-      OPT('b', '按房平摊省现金', -40, -4, { costs: ['现金 40', '精力 4'], risks: ['室友略不满,关闭整租窗口'] }),
+      OPT('a', '多承担换室友口碑', -100, -2, { spiritDelta: 4 }),
+      OPT('b', '按房平摊省现金', -40, -4),
     ],
-    exit: { label: '拒绝分摊谈判', costs: [], risks: ['分摊延后但不保证原价'] },
+    exit: { name: '拒绝参与分摊谈判', followUp: FU(1, 'penalty-rent-50') },
   },
   {
-    id: 'g05', title: '专业工具包采购', goalId: 'promotion', stage: 'lead', pair: 'g06',
-    triggerTurn: 13, windowTurns: 3, triggerNote: '供应商到货截止窗口,两套采购只能选一套',
+    id: 'g05', title: '正版专业工具采购', goalId: 'promotion', stage: 'lead', pair: 'g06',
+    triggerTurn: 13, windowTurns: 3,
     options: [
-      OPT('a', '购入正版专业工具包', -200, 0, {
-        itemAdd: 'course-kit', costs: ['现金 200'], risks: ['关闭二手淘换窗口'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '工具包磨合提效', effect: 'training-gain' },
-      }),
-      OPT('b', '买二手转接线套装', -60, -2, {
-        itemAdd: 'used-adapter', costs: ['现金 60', '精力 2'], risks: ['成色一般,关闭正版采购窗口'],
-      }),
+      OPT('a', '购入正版专业工具', -200, 0, { itemAdd: 'workstation', followUp: FU(2, 'skill-plus-5') }),
+      OPT('b', '改造手头旧工具', -20, -8, { followUp: FU(2, 'skill-plus-3') }),
     ],
-    exit: { label: '暂不采购', costs: [], risks: ['窗口内不再补货'] },
+    exit: { name: '本窗口不采购', followUp: FU(1, 'penalty-health-4') },
   },
   {
-    id: 'g06', title: '旧货渠道应急淘换', goalId: 'promotion', stage: 'lead', pair: 'g05',
-    triggerTurn: 13, windowTurns: 3, triggerNote: '与正版采购同一截止窗口',
+    id: 'g06', title: '熟人二手设备渠道', goalId: 'promotion', stage: 'lead', pair: 'g05',
+    triggerTurn: 13, windowTurns: 3,
     options: [
-      OPT('a', '找熟人淘二手工作台', -90, -4, { costs: ['现金 90', '精力 4'], itemAdd: 'used-desk', risks: ['关闭正版工具包窗口'] }),
-      OPT('b', '只借不借设备过渡', 0, -5, {
-        spiritDelta: -4, costs: ['精力 5', '人脉 -4'], risks: ['欠人情'],
-      }),
+      OPT('a', '淘二手工作台', -90, -4, { itemAdd: 'workstation' }),
+      OPT('b', '请朋友借工具过渡', 0, -4, { spiritDelta: -5, followUp: FU(2, 'skill-plus-4') }),
     ],
-    exit: { label: '不淘旧货', costs: [], risks: [] },
+    exit: { name: '不淘旧货', followUp: FU(1, 'penalty-health-4') },
   },
   {
-    id: 'g07', title: '闲置储蓄与现金周转', goalId: 'project', stage: 'partner', pair: 'g08',
-    triggerTurn: 19, windowTurns: 3, triggerNote: '季度末理财窗口,资金只能配置一边',
+    id: 'g07', title: '季度稳健理财', goalId: 'project', stage: 'partner', pair: 'g08',
+    triggerTurn: 19, windowTurns: 3,
     options: [
-      OPT('a', '定存一笔稳健理财', -150, 0, {
-        commitAdd: 'fixed-deposit', costs: ['现金 150'], risks: ['锁定流动性,关闭周转窗口'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '定存到期本息', effect: 'loan-save' },
-      }),
-      OPT('b', '预留日常周转现金', -30, 0, {
-        commitAdd: 'liquid-buffer', costs: ['现金 30'], risks: ['关闭定存窗口'],
-      }),
+      OPT('a', '定存 150 理财', -150, 0, { followUp: FU(2, 'cash-plus-165') }),
+      OPT('b', '小额流动理财 60', -60, 0, { followUp: FU(2, 'cash-plus-70') }),
     ],
-    exit: { label: '暂不理会', costs: [], risks: [] },
+    exit: { name: '暂不配置资金', followUp: FU(1, 'penalty-health-4') },
   },
   {
-    id: 'g08', title: '朋友短期周转借款', goalId: 'project', stage: 'independent', pair: 'g07',
-    triggerTurn: 19, windowTurns: 3, triggerNote: '与定存窗口同期,借出与定存互斥',
+    id: 'g08', title: '朋友周转往来', goalId: 'project', stage: 'independent', pair: 'g07',
+    triggerTurn: 19, windowTurns: 3,
     options: [
-      OPT('a', '借给靠谱朋友周转', -120, 0, {
-        commitAdd: 'friend-loan', spiritDelta: 4, costs: ['现金 120'], risks: ['到期前不可动,关闭定存窗口'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '朋友归还本息', effect: 'loan-save' },
-      }),
-      OPT('b', '只出借闲置设备', -20, -3, {
-        itemAdd: 'loaned-kit-note', spiritDelta: 2, costs: ['现金 20', '精力 3'], risks: ['无利息'],
-      }),
+      OPT('a', '借给朋友 120 周转', -120, 0, { followUp: FU(2, 'cash-plus-138') }),
+      OPT('b', '免费帮工攒人情', 0, -6, { spiritDelta: 5, followUp: FU(2, 'cash-plus-50') }),
     ],
-    exit: { label: '不借出资金', costs: [], risks: ['人情上稍显生分'] },
+    exit: { name: '暂不往来周转', followUp: FU(1, 'penalty-health-4') },
   },
+  // 四组独立代表事件
   {
-    id: 'g09', title: '租房水管渗漏抢修', goalId: 'project', stage: 'stable',
-    triggerTurn: 2, windowTurns: 3, triggerNote: '夜里水管渗水,房东电话未接,先处理与否影响居住',
+    id: 'g09', title: '租房水管抢修', goalId: 'project', stage: 'stable',
+    triggerTurn: 2, windowTurns: 3,
     options: [
-      OPT('a', '自费请师傅连夜修', -180, -4, {
-        costs: ['现金 180', '精力 4'], risks: ['垫付后等房东报销,关闭房东报修'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '房东报销回访', effect: 'repair-reimburse' },
-      }),
-      OPT('b', '先关总阀等房东报修', 0, -6, {
-        costs: ['精力 6'], risks: ['夜里看水,报销比例低'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '房东上门分摊回访', effect: 'repair-share' },
-      }),
+      OPT('a', '自费 180 连夜请师傅修', -180, -4, { followUp: FU(2, 'cash-plus-90') }),
+      OPT('b', '关总阀等房东报修', 0, -6, { followUp: FU(2, 'repair-share') }),
     ],
-    exit: {
-      label: '先睡了明天再说', costs: [], risks: ['渗水扩大,下回合泡坏地板'],
-      followUp: { delay: 1, label: '渗水扩大损失', effect: 'debt-penalty' },
-    },
+    exit: { name: '先睡明天再说', followUp: FU(1, 'penalty-health-6') },
   },
   {
     id: 'g10', title: '年度体检异常复查', goalId: 'project', stage: 'stable',
-    triggerTurn: 17, windowTurns: 3, triggerNote: '体检单提示指标偏高,复查有窗口期',
+    triggerTurn: 17, windowTurns: 3,
     options: [
-      OPT('a', '预约专家深度复查', -120, -2, {
-        costs: ['现金 120', '精力 2'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '复查调理见效', effect: 'repair-reimburse' },
-      }),
-      OPT('b', '先调整作息一周', 0, 6, {
-        spiritDelta: 2, costs: [], risks: ['未做专科确认'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '作息跟踪复评', effect: 'study-gain' },
-      }),
+      OPT('a', '专家深度复查 120', -120, -2, { followUp: FU(2, 'health-plus-8') }),
+      OPT('b', '自我调息观察一周', 0, 6, { followUp: FU(2, 'health-plus-4') }),
     ],
-    exit: {
-      label: '把报告塞抽屉', costs: [], risks: ['指标持续异常,健康后续受损'],
-      followUp: { delay: 1, label: '指标恶化', effect: 'debt-penalty' },
-    },
+    exit: { name: '忽略体检报告', followUp: FU(1, 'penalty-health-6') },
   },
   {
     id: 'g11', title: '旧友工作室邀约', goalId: 'promotion', stage: 'independent',
-    triggerTurn: 24, windowTurns: 3, triggerNote: '老朋友拉你一起接外单,窗口期有限',
+    triggerTurn: 24, windowTurns: 3,
     options: [
-      OPT('a', '小额入股共同接单', -200, -3, {
-        costs: ['现金 200', '精力 3'], spiritDelta: 3,
-        followUp: { delay: 2, label: '外单分成回访', effect: 'shop-return' },
-      }),
-      OPT('b', '不投钱只帮技术忙', 0, -8, {
-        costs: ['精力 8'], spiritDelta: 6,
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '帮工谢礼回访', effect: 'repair-reimburse' },
-      }),
+      OPT('a', '小额入股 200 接外单', -200, -3, { spiritDelta: 3, followUp: FU(2, 'cash-plus-80') }),
+      OPT('b', '不投钱只帮技术忙', 0, -8, { spiritDelta: 6, followUp: FU(2, 'cash-plus-60') }),
     ],
-    exit: {
-      label: '婉拒邀约', costs: [], risks: ['老朋友略失望,人脉 -4'],
-      followUp: { delay: 1, label: '旧友疏远', effect: 'debt-penalty' },
-    },
+    exit: { name: '婉拒旧友邀约', followUp: FU(1, 'penalty-friend') },
   },
   {
-    id: 'g12', title: '旧书摊的测绘笔记', goalId: 'promotion', stage: 'review',
-    triggerTurn: 30, windowTurns: 3, triggerNote: '旧书摊主清库,一批带批注的笔记待出手',
+    id: 'g12', title: '旧书摊批注笔记', goalId: 'promotion', stage: 'review',
+    triggerTurn: 30, windowTurns: 3,
     options: [
-      OPT('a', '买下批注笔记研读', -80, -2, {
-        itemAdd: 'field-notes', costs: ['现金 80', '精力 2'],
-        followUp: { delay: URBAN_EVENT_REVISION_DELAY, label: '研读批注所得', effect: 'training-gain' },
-      }),
-      OPT('b', '帮摊主整理书目换书单', 0, -5, {
-        costs: ['精力 5'], spiritDelta: 4,
-        followUp: { delay: 1, label: '摊主赠书回访', effect: 'study-gain' },
-      }),
+      OPT('a', '买下笔记研读', -80, -2, { followUp: FU(2, 'skill-plus-5') }),
+      OPT('b', '帮摊主整理换书单', 0, -5, { followUp: FU(2, 'skill-plus-3') }),
     ],
-    exit: { label: '随便翻翻不买', costs: [], risks: ['笔记被他人买走'] },
+    exit: { name: '翻一翻不买', followUp: FU(1, 'penalty-health-4') },
   },
 ];
 
@@ -241,108 +188,126 @@ const MAX_OPEN_FOLLOWUPS = 4;
 
 const oppIdOf = (groupId: string) => `opp-ev-${groupId}`;
 const closedFlag = (groupId: string) => `ev-closed-${groupId}`;
-
-function isV2(state: Readonly<WorldState>): boolean {
-  return state.life?.contract === 2 && state.life.catalog === 'urban-v2';
-}
-
-function findOpp(state: Readonly<WorldState>, groupId: string) {
-  return (state.life?.opportunities ?? []).find((item) => item.id === oppIdOf(groupId));
-}
-
-function isWindowOpen(state: Readonly<WorldState>, group: UrbanEventGroupSpec): boolean {
-  const opp = findOpp(state, group.id);
-  return !!opp && opp.status === 'offered' && opp.windowLeft > 0 && opp.since <= state.turn;
-}
-
-function isFollowUpMarker(value: string): boolean {
-  return /^evp-g\d{2}-[abx]-t\d+$/.test(value);
-}
-
-function markerFor(groupId: string, key: 'a' | 'b' | 'x', turn: number, delay: number): string {
-  return `evp-${groupId}-${key}-t${turn + delay}`;
-}
+const isV2 = (state: Readonly<WorldState>) => state.life?.contract === 2 && state.life.catalog === 'urban-v2';
+const findOpp = (state: Readonly<WorldState>, groupId: string) =>
+  (state.life?.opportunities ?? []).find((item) => item.id === oppIdOf(groupId));
 
 function statAfter(value: number, delta: number): number {
   return Math.max(0, Math.min(100, value + delta));
 }
 
-/** 选项是否可执行(纯只读):现金不足不可交易;其他条件返回公开原因。 */
-function optionBlocker(state: Readonly<WorldState>, group: UrbanEventGroupSpec, key: 'a' | 'b' | 'x'): string | undefined {
-  if (!isV2(state)) return 'unknown-offer';
-  if (!isWindowOpen(state, group)) return 'opportunity-not-open';
-  if (state.flags.includes(closedFlag(group.id))) return 'opportunity-not-open';
-  if (key === 'x') return undefined;
-  const option = group.options.find((item) => item.key === key)!;
-  if (option.cashDelta < 0 && state.life!.cash < -option.cashDelta) return 'insufficient-balance';
-  if (option.itemRemove && (state.life!.items[option.itemRemove] ?? 0) < 1) return 'no-tool';
-  if (option.followUp) {
-    const activeFollowUps = state.life!.commitments.filter(isFollowUpMarker).length;
-    if (activeFollowUps >= MAX_OPEN_FOLLOWUPS) return 'follow-up-capacity-full';
-  }
-  return undefined;
+function isWindowOpen(state: Readonly<WorldState>, group: UrbanEventGroupSpec): boolean {
+  const opp = findOpp(state, group.id);
+  return !!opp && opp.status === 'offered' && opp.windowLeft > 0
+    && opp.since <= state.turn && !state.flags.includes(closedFlag(group.id));
 }
 
-/** 追加当前开启中的事件窗口选项(每窗 a/b/x 三项),不在待选区长期堆放已关闭窗口。 */
+function followUpMarker(groupId: string, key: 'a' | 'b' | 'x', turn: number, delay: number): string {
+  return `evp-${groupId}-${key}-t${turn + delay}`;
+}
+
+function isFollowUpMarker(value: string): boolean {
+  return value.startsWith('evp-');
+}
+
+function signed(n: number): string {
+  return n > 0 ? `+${n}` : `${n}`;
+}
+
+/** 即时成本/收益中文描述,完全由数值字段生成。 */
+function immediateCostText(opt: { cashDelta: number; healthDelta: number; spiritDelta?: number }): string {
+  const parts: string[] = [];
+  if (opt.cashDelta < 0) parts.push(`现金 ${opt.cashDelta}`);
+  if (opt.healthDelta < 0) parts.push(`精力 ${opt.healthDelta}`);
+  if ((opt.spiritDelta ?? 0) < 0) parts.push(`人脉 ${opt.spiritDelta}`);
+  return parts.length ? parts.join('、') : '无直接损耗';
+}
+
+function immediateGainText(opt: { cashDelta: number; healthDelta: number; spiritDelta?: number; itemAdd?: string }): string {
+  const parts: string[] = [];
+  if (opt.cashDelta > 0) parts.push(`现金 ${signed(opt.cashDelta)}`);
+  if (opt.healthDelta > 0) parts.push(`精力 ${signed(opt.healthDelta)}`);
+  if ((opt.spiritDelta ?? 0) > 0) parts.push(`人脉 ${signed(opt.spiritDelta ?? 0)}`);
+  if (opt.itemAdd === 'workstation') parts.push('专业工具 ×1');
+  return parts.length ? parts.join('、') : '无即时收益';
+}
+
 export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
   if (!isV2(state)) return [];
   const list: LifeOffer[] = [];
   for (const group of URBAN_EVENT_GROUPS) {
-    if (!isWindowOpen(state, group) || state.flags.includes(closedFlag(group.id))) continue;
+    if (!isWindowOpen(state, group)) continue;
     const opp = findOpp(state, group.id)!;
-    const windowRisk = `窗口剩余 ${opp.windowLeft} 个可行动回合`;
-    const pairNote = group.pair ? '；与另一窗口方案互斥,选一项即关闭另一项' : '';
+    const windowText = `窗口剩余 ${opp.windowLeft} 个可行动回合`;
+    const pairText = group.pair
+      ? `；互斥「${GROUP_MAP.get(group.pair)!.title}」:选 A/B 即关闭对方`
+      : '';
     for (const option of group.options) {
-      const costs = option.costs.length > 0 ? option.costs : ['无直接现金成本'];
+      const blocked = optionBlocker(state, group, option.key);
+      const fuText = option.followUp ? `${option.followUp.delay} 回合后:${EFFECT_TEXT[option.followUp.effect]}` : '无延迟结算';
       list.push({
         id: `ev-${group.id}-${option.key}`,
-        label: `${group.title}:${option.label}`,
-        needs: option.needs,
-        costs: [...costs, `窗口剩余 ${opp.windowLeft} 回合`],
-        risks: [...option.risks, windowRisk + pairNote],
+        label: `${group.title}:${option.name}`,
+        needs: option.itemAdd ? ['需购入工具'] : [],
+        costs: [immediateCostText(option), `窗口剩余 ${opp.windowLeft} 回合`],
+        risks: [`即时收益:${immediateGainText(option)}；后续 ${fuText}${pairText}；${windowText}`],
         goals: [],
-        ...(optionBlocker(state, group, option.key) ? { blocked: optionBlocker(state, group, option.key)! } : {}),
+        ...(blocked ? { blocked } : {}),
       });
     }
+    const exitBlocked = optionBlocker(state, group, 'x');
     list.push({
       id: `ev-${group.id}-x`,
-      label: `${group.title}:${group.exit.label}`,
-      needs: [], costs: group.exit.costs.length > 0 ? group.exit.costs : ['放弃本次窗口'],
-      risks: [...group.exit.risks, windowRisk],
+      label: `${group.title}:${group.exit.name}`,
+      needs: [],
+      costs: ['放弃本窗口'],
+      risks: [group.exit.followUp
+        ? `拒绝后果:${group.exit.followUp.delay} 回合后 ${EFFECT_TEXT[group.exit.followUp.effect]}；本组不再重推`
+        : '本组不再重推', windowText],
       goals: [],
-      ...(optionBlocker(state, group, 'x') ? { blocked: optionBlocker(state, group, 'x')! } : {}),
+      ...(exitBlocked ? { blocked: exitBlocked } : {}),
     });
   }
   return list;
 }
 
+/** 拒绝项与 A/B 共用同一并发延迟权限槽。 */
+function optionBlocker(state: Readonly<WorldState>, group: UrbanEventGroupSpec, key: 'a' | 'b' | 'x'): string | undefined {
+  if (!isV2(state) || !isWindowOpen(state, group)) return 'opportunity-not-open';
+  if (key !== 'x') {
+    const option = group.options.find((item) => item.key === key)!;
+    if (option.cashDelta < 0 && state.life!.cash < -option.cashDelta) return 'insufficient-balance';
+  }
+  const fu = key === 'x' ? group.exit.followUp : group.options.find((o) => o.key === key)!.followUp;
+  if (fu) {
+    const active = state.life!.commitments.filter(isFollowUpMarker).length;
+    if (active >= MAX_OPEN_FOLLOWUPS) return 'follow-up-capacity-full';
+  }
+  return undefined;
+}
+
 function parseEventChoice(choiceId: string): { groupId: string; key: 'a' | 'b' | 'x' } | null {
   if (!choiceId.startsWith(LIFE_CHOICE_PREFIX)) return null;
-  const raw = choiceId.slice(LIFE_CHOICE_PREFIX.length);
-  const match = /^ev-(g\d{2})-([abx])$/.exec(raw);
-  if (!match) return null;
-  const group = GROUP_MAP.get(match[1]);
-  if (!group) return null;
-  return { groupId: match[1], key: match[2] as 'a' | 'b' | 'x' };
+  const m = /^ev-(g\d{2})-([abx])$/.exec(choiceId.slice(LIFE_CHOICE_PREFIX.length));
+  if (!m) return null;
+  return GROUP_MAP.has(m[1]) ? { groupId: m[1], key: m[2] as 'a' | 'b' | 'x' } : null;
 }
 
 export function urbanV2EventCheck(state: Readonly<WorldState>, cmd: LifeCommand): LifeCheck | null {
   const parsed = parseEventChoice(cmd.choiceId);
   if (!parsed) return null;
   if (!isV2(state)) return { ok: false, reason: 'unknown-offer' };
-  const group = GROUP_MAP.get(parsed.groupId)!;
-  const blocked = optionBlocker(state, group, parsed.key);
+  const blocked = optionBlocker(state, GROUP_MAP.get(parsed.groupId)!, parsed.key);
   return blocked ? { ok: false, reason: blocked } : { ok: true };
 }
 
-/** 只读结算(在克隆上原子执行):现金/承诺经 applyLifeTransaction,因果用 appendCauseRecord,写前校验结构。 */
 export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeCommand): LifeResult | null {
   const parsed = parseEventChoice(cmd.choiceId);
   if (!parsed) return null;
   if (!isV2(state)) return { ok: false, reason: 'unknown-offer' };
   const group = GROUP_MAP.get(parsed.groupId)!;
-  const gate = urbanV2EventCheck(state, cmd);
-  if (gate && !gate.ok) return { ok: false, reason: gate.reason };
+  const gate = optionBlocker(state, group, parsed.key);
+  if (gate) return { ok: false, reason: gate };
 
   const next: WorldState = structuredClone(state);
   const life = next.life!;
@@ -350,56 +315,36 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
   const me = next.characters[next.playerId];
   const cashBefore = life.cash;
   const healthBefore = me.stats.health;
-
+  const commitmentsAdd: string[] = [];
   let tx: LifeState | null;
-  const closedIds: string[] = [group.id];
 
   if (parsed.key === 'x') {
-    tx = applyLifeTransaction(life, turn, {});
-    if (tx && group.exit.followUp) {
-      const marker = markerFor(group.id, 'x', turn, group.exit.followUp.delay);
-      tx = applyLifeTransaction(tx, turn, { commitments: { add: [marker] } });
-      if (!tx) return { ok: false, reason: '延迟队列已满,已拒绝' };
-    }
+    const fu = group.exit.followUp;
+    if (fu) commitmentsAdd.push(followUpMarker(group.id, 'x', turn, fu.delay));
+    tx = applyLifeTransaction(life, turn, { commitments: { add: commitmentsAdd } });
   } else {
     const option = group.options.find((item) => item.key === parsed.key)!;
-    const commitmentsAdd: string[] = [];
-    if (option.commitAdd) commitmentsAdd.push(option.commitAdd);
-    if (option.followUp) commitmentsAdd.push(markerFor(group.id, option.key, turn, option.followUp.delay));
+    if (option.followUp) commitmentsAdd.push(followUpMarker(group.id, option.key, turn, option.followUp.delay));
     tx = applyLifeTransaction(life, turn, {
       ...(option.cashDelta ? { cash: option.cashDelta } : {}),
       ...(option.itemAdd ? { items: { [option.itemAdd]: 1 } } : {}),
       ...(commitmentsAdd.length ? { commitments: { add: commitmentsAdd } } : {}),
     });
-    if (!tx) return { ok: false, reason: '资源或延迟槽不足,已拒绝' };
-    // 互斥关闭另一方(两个选项都算主动选择本组方案)
-    if (group.pair) {
-      const partner = GROUP_MAP.get(group.pair)!;
-      const partnerOpp = tx.opportunities?.find((item) => item.id === oppIdOf(partner.id));
-      if (partnerOpp && partnerOpp.status === 'offered') {
-        partnerOpp.status = 'declined';
-      }
-      closedIds.push(partner.id);
-    }
   }
+  if (!tx) return { ok: false, reason: '资源或延迟槽不足,已拒绝' };
 
-  me.stats.health = statAfter(healthBefore, parsed.key === 'x' ? 0 : group.options.find((o) => o.key === parsed.key)!.healthDelta);
+  const healthDelta = parsed.key === 'x' ? 0 : group.options.find((o) => o.key === parsed.key)!.healthDelta;
+  me.stats.health = statAfter(healthBefore, healthDelta);
   if (parsed.key !== 'x') {
     const option = group.options.find((o) => o.key === parsed.key)!;
     me.stats.spirit = statAfter(me.stats.spirit, option.spiritDelta ?? 0);
-    me.stats.comprehension = statAfter(me.stats.comprehension, option.skillDelta ?? 0);
   }
 
-  for (const closedId of closedIds) {
-    if (!next.flags.includes(closedFlag(closedId))) next.flags.push(closedFlag(closedId));
-  }
-
-  // 写选择根因果(变更数组填实际前后值),互斥关闭因果引用根因果。
-  if (!tx) return { ok: false, reason: '资源结算被拒绝' };
   next.life = tx;
   const nextLife = next.life;
   const selfOpp = nextLife.opportunities?.find((item) => item.id === oppIdOf(group.id));
   if (selfOpp) selfOpp.status = parsed.key === 'x' ? 'declined' : 'resolved';
+
   const rootCause = appendCauseRecord(nextLife, {
     idPrefix: `cause-ev-${group.id}-${parsed.key}`, turn, kind: 'choice',
     change: [
@@ -413,8 +358,15 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
   });
   if (!rootCause) return { ok: false, reason: '因果容量不足,未发生结算' };
 
+  next.flags.push(closedFlag(group.id));
   if (group.pair && parsed.key !== 'x') {
     const partner = GROUP_MAP.get(group.pair)!;
+    const partnerOpp = nextLife.opportunities?.find((item) => item.id === oppIdOf(partner.id));
+    if (partnerOpp && partnerOpp.status === 'offered') {
+      partnerOpp.status = 'declined';
+      partnerOpp.windowLeft = 0;
+    }
+    if (!next.flags.includes(closedFlag(partner.id))) next.flags.push(closedFlag(partner.id));
     appendCauseRecord(nextLife, {
       idPrefix: `cause-ev-${group.id}-mutex`, turn, kind: 'opportunity',
       change: [{ path: `opp-ev-${partner.id}.status`, before: 'offered', after: 'declined' }],
@@ -425,12 +377,166 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
   }
 
   pruneClosedEventOpps(nextLife);
-
   const checked = decodeLife(JSON.parse(JSON.stringify(nextLife)), turn);
   if (!checked || canonical(checked) !== canonical(nextLife)) {
     return { ok: false, reason: '事件结算未通过结构复核' };
   }
   return { ok: true, state: next };
+}
+
+/**
+ * 回合推进后的生命周期:整体在临时副本上执行并一次性校验提交,
+ * 回访与因果/标记消费原子;ended 或非 v2 一律原样不动。
+ */
+export function advanceUrbanV2Events(next: WorldState): void {
+  if (!isV2(next) || !next.life || next.status === 'ended') return;
+  const work: WorldState = structuredClone(next);
+  let life = work.life!;
+  const turn = work.turn;
+  const lastTimelineId = work.timeline.at(-1)?.eventId;
+  const isRest = lastTimelineId === 'life-rest';
+
+  // 1) 窗口倒计时(仅可行动回合);过窗双方 windowLeft 清零,已拒绝的伙伴不改不写假关闭
+  if (!isRest) {
+    for (const group of URBAN_EVENT_GROUPS) {
+      const opp = findOpp(work, group.id);
+      if (!opp || opp.status !== 'offered') continue;
+      if (work.flags.includes(closedFlag(group.id))) continue;
+      opp.windowLeft = Math.max(0, opp.windowLeft - 1);
+      if (opp.windowLeft > 0) continue;
+      opp.status = 'missed';
+      if (!work.flags.includes(closedFlag(group.id))) work.flags.push(closedFlag(group.id));
+      appendCauseRecord(life, {
+        idPrefix: `cause-ev-${group.id}-missed`, turn, kind: 'opportunity',
+        change: [{ path: `opp-ev-${group.id}.windowLeft`, before: 1, after: 0 }],
+        visibility: 'public', result: `window-missed-${group.id}`,
+      });
+      if (group.pair) {
+        const partner = GROUP_MAP.get(group.pair)!;
+        const partnerOpp = findOpp(work, partner.id);
+        // 只处理仍处于 offered 的伙伴:已拒绝/已关闭的不改状态、不写假关闭
+        if (partnerOpp && partnerOpp.status === 'offered' && !work.flags.includes(closedFlag(partner.id))) {
+          partnerOpp.status = 'missed';
+          partnerOpp.windowLeft = 0;
+          work.flags.push(closedFlag(partner.id));
+          appendCauseRecord(life, {
+            idPrefix: `cause-ev-${partner.id}-missed`, turn, kind: 'opportunity',
+            change: [{ path: `opp-ev-${partner.id}.windowLeft`, before: 1, after: 0 }],
+            visibility: 'public', result: `window-missed-${partner.id}`,
+          });
+        }
+      }
+    }
+  }
+
+  // 2) 到期回访:根因缺失时不发奖只清理;原子成功才消费标记
+  const dueMarkers = life.commitments.filter((item) => {
+    const m = /^evp-(g\d{2})-([abx])-t(\d+)$/.exec(item);
+    return m && Number(m[3]) <= turn;
+  });
+  for (const marker of dueMarkers) {
+    const m = /^evp-(g\d{2})-([abx])-t(\d+)$/.exec(marker)!;
+    const groupId = m[1];
+    const key = m[2] as 'a' | 'b' | 'x';
+    const group = GROUP_MAP.get(groupId);
+    const resultTag = `ev-${groupId}-followup-${key}`;
+    // 已结算过或未知组:清理标记,不发奖励
+    if ((life.causes ?? []).some((c) => c.result === resultTag) || !group) {
+      removeMarker(life, marker);
+      if (!group) {
+        appendCauseRecord(life, {
+          idPrefix: 'cause-ev-orphan', turn, kind: 'state', change: [],
+          visibility: 'public', result: 'orphan-followup-dropped',
+        });
+      }
+      continue;
+    }
+    const effect = key === 'x' ? group.exit.followUp?.effect : group.options.find((o) => o.key === key)!.followUp?.effect;
+    const root = (life.causes ?? []).find((c) => c.kind === 'choice' && c.result === `ev-${groupId}-${key}-chosen`);
+    if (!effect || !root) {
+      // 无根不发奖:只消费标记并写失效记录
+      removeMarker(life, marker);
+      appendCauseRecord(life, {
+        idPrefix: `cause-ev-${groupId}-orphan`, turn, kind: 'state', change: [],
+        visibility: 'public', result: `orphan-followup-${groupId}`,
+      });
+      continue;
+    }
+    // 在临时克隆上执行,保证回访效果+因果+消费标记原子
+    const trialLife: LifeState = structuredClone(life);
+    const trialNext: WorldState = { ...work, life: trialLife, characters: structuredClone(work.characters) };
+    const changes = applyEffect(trialNext, effect);
+    const cause = appendCauseRecord(trialLife, {
+      idPrefix: `cause-ev-${groupId}-followup`, turn, kind: 'outcome',
+      change: changes, visibility: 'public', result: resultTag,
+      causeIds: [root.id], actorId: work.playerId,
+    });
+    if (!cause) continue; // 容量不可回收:保留标记下回合重试,当前回合不动
+    removeMarker(trialLife, marker);
+    // 整体替换 work.life,现金/物品/承诺/因果一并原子生效
+    work.life = trialLife;
+    life = work.life;
+    work.characters = trialNext.characters;
+  }
+
+  // 清理不属于本模块已知格式的畸形 evp 标记,避免占住并发权限槽
+  for (const stray of life.commitments.filter((item) => isFollowUpMarker(item) && !/^evp-(g\d{2})-([abx])-t\d+$/.test(item))) {
+    removeMarker(life, stray);
+  }
+
+  // 3) 开启新窗口:严格限定在触发回合(可容忍顺延 1 可行动回合),每回合最多开 1 组、
+  //    同时在开窗口数不超过 3;晚入场旧局绝不补开已过期触发窗口。
+  if (!isRest) {
+    const units: string[][] = [];
+    for (const group of URBAN_EVENT_GROUPS) {
+      if (group.pair && group.pair < group.id) continue;
+      units.push(group.pair ? [group.id, group.pair] : [group.id]);
+    }
+    let openedUnits = 0;
+    for (const unit of units) {
+      if (openedUnits >= 1) break;
+      if ((life.causes?.length ?? 0) >= 118) continue;
+      if (unit.some((id) => work.flags.includes(closedFlag(id)) || findOpp(work, id))) continue;
+      const inTrigger = unit.every((id) => {
+        const g = GROUP_MAP.get(id)!;
+        return turn >= g.triggerTurn && turn <= g.triggerTurn + 1;
+      });
+      if (!inTrigger) continue;
+      const openSoFar = (life.opportunities ?? []).filter((o) => o.id.startsWith('opp-ev-') && o.status === 'offered').length;
+      if (openSoFar + unit.length > 4) continue;
+      const created: typeof life.opportunities = [];
+      for (const id of unit) {
+        const group = GROUP_MAP.get(id)!;
+        const rootCause = appendCauseRecord(life, {
+          idPrefix: `cause-ev-${id}-open`, turn, kind: 'opportunity',
+          change: [{ path: `opportunities.${oppIdOf(id)}`, before: 'closed', after: 'offered' }],
+          visibility: 'public', result: `window-open-${id}`,
+        });
+        if (!rootCause) { created.length = 0; break; }
+        created.push({
+          id: oppIdOf(id), goalId: group.goalId, stage: group.stage, status: 'offered',
+          since: turn, windowTurns: group.windowTurns, windowLeft: group.windowTurns, qualifiedWait: 0,
+          seenTurn: turn, causeIds: [rootCause.id],
+        });
+      }
+      if (created.length !== unit.length) {
+        // 组内因果写失败则整单元不开(回滚本次刚写入的开窗因果与机会)
+        for (const c of created) removeCauseByRef(life, c.causeIds[0]);
+        continue;
+      }
+      life.opportunities = [...(life.opportunities ?? []), ...created];
+      openedUnits += 1;
+    }
+  }
+
+  pruneClosedEventOpps(life);
+  // 原子提交前结构复核;不满足则完全不写回
+  const checked = decodeLife(JSON.parse(JSON.stringify(life)), turn);
+  if (checked && canonical(checked) === canonical(life)) {
+    next.life = life;
+    next.characters = work.characters;
+    next.flags = work.flags;
+  }
 }
 
 function canonical(value: unknown): string {
@@ -445,114 +551,22 @@ function canonical(value: unknown): string {
 
 function pruneClosedEventOpps(life: LifeState): void {
   const opps = life.opportunities ?? [];
-  if (opps.length < 13) return;
-  // 只清理非 offered 的本模块事件机会,且不影响历史记录
-  const keep: typeof opps = [];
-  const closedEv: typeof opps = [];
-  for (const item of opps) {
-    if (!item.id.startsWith('opp-ev-')) keep.push(item);
-    else if (item.status === 'offered') keep.push(item);
-    else closedEv.push(item);
-  }
-  // 保留最近少量已关闭机会,其余移除(关闭状态同时由 flags 记录,不重推)
-  life.opportunities = [...keep, ...closedEv.slice(-4)];
+  // 12 组各最多开启一次 + 4 职业机会 = 16 上限内,正常不丢弃任何关闭状态供读档核验。
+  if (opps.length <= 16) return;
+  const nonEv = opps.filter((item) => !item.id.startsWith('opp-ev-'));
+  const ev = opps.filter((item) => item.id.startsWith('opp-ev-'));
+  const openEv = ev.filter((item) => item.status === 'offered');
+  const closedEv = ev.filter((item) => item.status !== 'offered');
+  const room = Math.max(0, 16 - nonEv.length - openEv.length);
+  life.opportunities = [...nonEv, ...openEv, ...closedEv.slice(-room)];
 }
 
-/** 回合推进后调用(仅 urban-v2):窗口倒计时、过期记 missed、执行到期回访、开启新窗口。 */
-export function advanceUrbanV2Events(next: WorldState): void {
-  if (!isV2(next) || !next.life) return;
-  const life = next.life;
-  const turn = next.turn;
-  // 本回合若为强制休整,窗口与延迟回访不推进可行动计时(回访仍在到期月执行?按契约休整不计窗口)
-  const lastTimelineId = next.timeline.at(-1)?.eventId;
-  const isRest = lastTimelineId === 'life-rest';
-
-  // 1) 窗口倒计时(仅可行动回合)
-  if (!isRest) {
-    for (const group of URBAN_EVENT_GROUPS) {
-      const opp = findOpp(next, group.id);
-      if (!opp || opp.status !== 'offered') continue;
-      if (next.flags.includes(closedFlag(group.id))) continue;
-      opp.windowLeft = Math.max(0, opp.windowLeft - 1);
-      if (opp.windowLeft === 0) {
-        // 过窗:非主动放弃,记 missed 且永不重推
-        opp.status = 'missed';
-        if (!next.flags.includes(closedFlag(group.id))) next.flags.push(closedFlag(group.id));
-        appendCauseRecord(life, {
-          idPrefix: `cause-ev-${group.id}-missed`, turn, kind: 'opportunity',
-          change: [{ path: `opp-ev-${group.id}.windowLeft`, before: 1, after: 0 }],
-          visibility: 'public', result: `window-missed-${group.id}`,
-        });
-        // 互斥对未选而失效的另一方同样记 missed,不冒充主动拒绝
-        if (group.pair && !next.flags.includes(closedFlag(group.pair))) {
-          const partnerOpp = findOpp(next, group.pair);
-          if (partnerOpp && partnerOpp.status === 'offered') {
-            partnerOpp.status = 'missed';
-            next.flags.push(closedFlag(group.pair));
-            appendCauseRecord(life, {
-              idPrefix: `cause-ev-${group.pair}-missed`, turn, kind: 'opportunity',
-              change: [{ path: `opp-ev-${group.pair}.status`, before: 'offered', after: 'missed' }],
-              visibility: 'public', result: `window-missed-${group.pair}`,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  // 2) 到期回访:由 commitment 标记定位,处理即消费,读档后不会重放
-  const dueMarkers = life.commitments.filter((item) => {
-    const m = /^evp-(g\d{2})-([abx])-t(\d+)$/.exec(item);
-    return m && Number(m[3]) <= turn;
-  });
-  for (const marker of dueMarkers) {
-    const match = /^evp-(g\d{2})-([abx])-t(\d+)$/.exec(marker)!;
-    const groupId = match[1];
-    const key = match[2] as 'a' | 'b' | 'x';
-    const group = GROUP_MAP.get(groupId)!;
-    const effect = key === 'x' ? group.exit.followUp?.effect : group.options.find((o) => o.key === key)!.followUp?.effect;
-    if (!effect) continue;
-    const rootPrefix = `cause-ev-${group.id}-`;
-    const root = (life.causes ?? []).find((c) => c.kind === 'choice' && c.result === `ev-${group.id}-${key}-chosen` && c.turn < turn);
-    const resultTag = `ev-${groupId}-followup-${key}`;
-    // 已写过同 tag 回访则不再重放
-    if ((life.causes ?? []).some((c) => c.result === resultTag)) {
-      removeMarker(life, marker);
-      continue;
-    }
-    // 消费标记
-    if (!removeMarker(life, marker)) continue;
-    const cause = applyFollowUpEffect(next, effect, group, key);
-    appendCauseRecord(life, {
-      idPrefix: `cause-ev-${groupId}-followup`, turn, kind: 'outcome',
-      change: cause.changes, visibility: 'public', result: resultTag,
-      ...(root ? { causeIds: [root.id] } : {}),
-      actorId: group.id === 'g09' || group.id === 'g10' ? undefined : next.playerId,
-    });
-  }
-
-  // 3) 开启新触发窗口(拒绝/完成/过窗由 closedFlag 永久拦截,不重推)
-  for (const group of URBAN_EVENT_GROUPS) {
-    if (next.flags.includes(closedFlag(group.id))) continue;
-    if (findOpp(next, group.id)) continue;
-    if (turn < group.triggerTurn) continue;
-    if (!openCauseCapacity(life)) continue;
-    const rootCause = appendCauseRecord(life, {
-      idPrefix: `cause-ev-${group.id}-open`, turn, kind: 'opportunity',
-      change: [{ path: `opportunities.opp-ev-${group.id}`, before: 'closed', after: 'offered' }],
-      visibility: 'public', result: `window-open-${group.id}`,
-    });
-    life.opportunities = [...(life.opportunities ?? []), {
-      id: oppIdOf(group.id), goalId: group.goalId, stage: group.stage, status: 'offered',
-      since: turn, windowTurns: group.windowTurns, windowLeft: group.windowTurns, qualifiedWait: 0,
-      seenTurn: turn, causeIds: rootCause ? [rootCause.id] : [],
-    }];
-  }
-  pruneClosedEventOpps(life);
-}
-
-function openCauseCapacity(life: LifeState): boolean {
-  return (life.causes ?? []).length < 126;
+function removeCauseByRef(life: LifeState, id?: string): void {
+  if (!id || !life.causes) return;
+  // 仅清理本次刚写、尚无下游引用的开窗记录
+  const referenced = new Set(life.causes.flatMap((c) => c.causeIds));
+  if (referenced.has(id)) return;
+  life.causes = life.causes.filter((c) => c.id !== id);
 }
 
 function removeMarker(life: LifeState, marker: string): boolean {
@@ -562,71 +576,79 @@ function removeMarker(life: LifeState, marker: string): boolean {
   return true;
 }
 
-/** 回访实际结算:返回因果变更载荷。所有数值经边界收敛,保证可存读无损。 */
-function applyFollowUpEffect(
-  next: WorldState,
-  effect: NonNullable<UrbanEventOptionSpec['followUp']>['effect'],
-  group: UrbanEventGroupSpec,
-  key: string,
-): { changes: LifeCauseChange[] } {
+/** 回访结算单一实现;EFFECT_TEXT 与此表一一对应,文案即结算。 */
+function applyEffect(next: WorldState, effect: EffectId): LifeCauseChange[] {
   const life = next.life!;
   const me = next.characters[next.playerId];
   const changes: LifeCauseChange[] = [];
-  const addCash = (delta: number) => {
+  const cash = (delta: number) => {
     const before = life.cash;
     life.cash = Math.max(0, Math.min(9999999, life.cash + delta));
-    changes.push({ path: 'life.cash', before, after: life.cash });
+    if (life.cash !== before) changes.push({ path: 'life.cash', before, after: life.cash });
   };
-  const addHealth = (delta: number) => {
+  const health = (delta: number) => {
     const before = me.stats.health;
     me.stats.health = statAfter(before, delta);
-    changes.push({ path: 'player.health', before, after: me.stats.health });
+    if (me.stats.health !== before) changes.push({ path: 'player.health', before, after: me.stats.health });
   };
-  const addSkill = (delta: number) => {
+  const skill = (delta: number) => {
     const before = me.stats.comprehension;
     me.stats.comprehension = statAfter(before, delta);
-    changes.push({ path: 'player.comprehension', before, after: me.stats.comprehension });
+    if (me.stats.comprehension !== before) changes.push({ path: 'player.comprehension', before, after: me.stats.comprehension });
   };
 
   switch (effect) {
-    case 'repair-reimburse':
-      if (group.id === 'g09' && key === 'a') addCash(90);
-      else addHealth(6);
-      break;
-    case 'repair-share':
-      // B 找房东报修:报销但分摊一笔,金额取 min(60, cash)
-      addCash(-Math.min(60, life.cash));
-      addHealth(4);
-      break;
-    case 'training-gain':
-      addSkill(5);
-      break;
-    case 'study-gain':
-      addSkill(3);
-      addHealth(2);
-      break;
-    case 'rent-rise':
-      addCash(-90);
-      break;
-    case 'shop-return':
-      if (life.cash >= 200) addCash(80);
-      else addCash(20);
-      break;
-    case 'loan-save':
-      addCash(40);
-      break;
-    case 'debt-penalty':
-      addHealth(-6);
-      if (group.id === 'g09') addCash(-50);
-      if (group.id === 'g11') {
-        const friend = next.characters['npc-friend'];
-        if (friend) {
-          const before = friend.affinity ?? 40;
-          friend.affinity = Math.max(0, before - 4);
-          changes.push({ path: 'npc-friend.affinity', before, after: friend.affinity });
-        }
+    case 'skill-plus-5': skill(5); break;
+    case 'skill-plus-4': skill(4); break;
+    case 'skill-plus-3': skill(3); health(2); break;
+    case 'cash-plus-165': cash(165); break;
+    case 'cash-plus-138': cash(138); break;
+    case 'cash-plus-90': cash(90); break;
+    case 'cash-plus-80': cash(80); break;
+    case 'cash-plus-60': cash(60); break;
+    case 'cash-plus-70': cash(70); break;
+    case 'cash-plus-50': cash(50); break;
+    case 'health-plus-8': health(8); break;
+    case 'health-plus-4': health(4); break;
+    case 'repair-share': cash(-Math.min(60, life.cash)); health(4); break;
+    case 'penalty-health-6': health(-6); break;
+    case 'penalty-health-4': health(-4); break;
+    case 'penalty-rent-50': cash(-Math.min(50, life.cash)); break;
+    case 'penalty-friend': {
+      const friend = next.characters['npc-friend'];
+      if (friend) {
+        const before = friend.affinity ?? 40;
+        friend.affinity = Math.max(0, before - 4);
+        changes.push({ path: 'npc-friend.affinity', before, after: friend.affinity });
       }
       break;
+    }
   }
-  return { changes };
+  return changes;
+}
+
+const PATH_LABEL: Record<string, string> = {
+  'life.cash': '现金', 'player.health': '精力', 'player.comprehension': '专业', 'npc-friend.affinity': '老友好感',
+};
+
+/**
+ * 提供给 UI 的中文回访反馈接口:只输出公开回访的真实变化,
+ * 不含 cause id、evp 标记或内部组号。最近 limit 条,按时间从新到旧。
+ */
+export function getUrbanEventFeedbackLines(state: Readonly<WorldState>, limit = 5): string[] {
+  if (!isV2(state) || !state.life?.causes) return [];
+  const lines: string[] = [];
+  for (let i = state.life.causes.length - 1; i >= 0 && lines.length < limit; i -= 1) {
+    const cause = state.life.causes[i];
+    if (cause.kind !== 'outcome' || cause.visibility !== 'public') continue;
+    if (!cause.result?.includes('-followup-')) continue;
+    const deltas = cause.change.map((c) => {
+      const name = PATH_LABEL[c.path];
+      if (!name || typeof c.after !== 'number' || typeof c.before !== 'number') return null;
+      const delta = c.after - c.before;
+      return `${name} ${signed(delta)}`;
+    }).filter((v): v is string => !!v);
+    lines.push(deltas.length ? `后续回访:${deltas.join('、')}` : '后续回访:已处理');
+  }
+  return lines;
 }
