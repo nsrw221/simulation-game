@@ -843,8 +843,14 @@ export const urbanLifeRules: LifeRules = {
       'project-sponsor': '已预支项目经费', 'tool-ready': '专业工具已备好',
       'stay-kept': '已选择留任', 'exclusive-signed': '已签独家协议',
       'referral-accepted': '已接受内部推荐',
+      'duty-1': '履职证明 1/3', 'duty-2': '履职证明 2/3', 'duty-3': '履职证明 3/3',
+      'indie-step-1': '独立准备 1/3', 'indie-step-2': '独立准备 2/3', 'indie-step-3': '独立准备 3/3',
+      'indie-ready': '独立准备就绪', settled: '已安顿', independent: '独立经营中',
     };
-    if (life.commitments.length > 0) lines.push(`承诺:${life.commitments.map(id => commitments[id] ?? '其他承诺').join('、')}`);
+    const visibleCommitments = life.commitments.filter((id) => !id.startsWith('evp-'));
+    if (visibleCommitments.length > 0) {
+      lines.push(`承诺:${visibleCommitments.map((id) => commitments[id] ?? '其他承诺').join('、')}`);
+    }
     const relations = Object.values(state.characters)
       .filter((character) => character.id !== state.playerId && character.affinity !== undefined);
     if (relations.length > 0) {

@@ -125,6 +125,7 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'already-independent': '已走独立',
   'debt-not-cleared': '有未清债务,安顿前需先回款',
   'duty-not-enough': '需要持续履职证明（稳健履职三次）',
+  'follow-up-capacity-full': '待回访事项已满（4 项），请先完成现有回访',
   'left-company': '已离开公司体系,该选项关闭',
   'duty-1': '履职证明 1/3', 'duty-2': '履职证明 2/3', 'duty-3': '履职证明 3/3',
   'indie-step-1': '独立准备 1/3', 'indie-step-2': '独立准备 2/3', 'indie-step-3': '独立准备 3/3',
@@ -140,11 +141,21 @@ const LIFE_COMMITMENT_LABELS: Record<string, string> = {
   'exclusive-signed': '已签独家协议',
   'referral-accepted': '已接受内部推荐，事业评价最高 B',
   'stay-kept': '已选择留任',
+  'duty-1': '履职证明 1/3',
+  'duty-2': '履职证明 2/3',
+  'duty-3': '履职证明 3/3',
+  'indie-step-1': '独立准备 1/3',
+  'indie-step-2': '独立准备 2/3',
+  'indie-step-3': '独立准备 3/3',
+  'indie-ready': '独立准备就绪',
+  settled: '已安顿',
+  independent: '独立经营中',
 };
 const LIFE_GOAL_REASON_LABELS: Record<string, string> = {
   'review-pending': '等待评审',
   'lost-qualification': '失去评审资格',
   resigned: '已离职',
+  independent: '转向独立发展',
 };
 const LIFE_INLINE_CODE_LABELS: Record<string, string> = {
   'proven-skill': '专业能力证明',
@@ -1014,10 +1025,18 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
           const reason = goal.reason !== undefined ? `<span class="life-goal-reason">原因：${esc(lifeGoalReasonLabel(goal.reason))}</span>` : '';
           return `<li class="life-goal" data-goal-id="${esc(goal.id)}" data-goal-status="${esc(goal.status)}"><span class="life-goal-label">${esc(lifeGoalLabel(goal.id))}</span><span class="life-goal-status">${esc(lifeGoalStatusLabel(goal.status))}</span>${due}${reason}</li>`;
         }).join('')}</ul>`;
+    const feedbackFacts = lifeRules
+      ? lifeRules.summary(currentState).map(localizeLifeSummaryLine)
+          .filter((line) => line.startsWith('回访反馈:') || line.startsWith('后续回访:'))
+      : [];
+    const feedbackBlock = feedbackFacts.length > 0
+      ? `<div class="life-feedback" data-life-feedback><strong>近期回访</strong><ul>${feedbackFacts.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></div>`
+      : '';
     const items = Object.entries(life.items)
       .map(([id, count]) => lifeItemText(id, count))
       .join('、');
-    const commitments = life.commitments.length > 0 ? life.commitments.map(lifeCommitmentLabel).join('、') : '无';
+    const visibleCommitments = life.commitments.filter((id) => !id.startsWith('evp-'));
+    const commitments = visibleCommitments.length > 0 ? visibleCommitments.map(lifeCommitmentLabel).join('、') : '无';
     const competition = life.competitions?.at(-1);
     const feedback = competition?.outcome === 'other-actor'
       ? (competition.reason === 'review-skill-below-60' ? '专业准备不足' : '林岚在本轮竞逐中胜出')
@@ -1036,6 +1055,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
         <span class="life-fact life-work-${esc(life.work)}">工作状态：${esc(workName)}${esc(recovery)}</span>
         ${renderLifeEvaluations(life)}
       </div>
+      ${feedbackBlock}
     </section>`;
   }
 

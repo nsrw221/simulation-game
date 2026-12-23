@@ -7,6 +7,8 @@ import { LocalDriver } from './core/local-driver.js';
 import { applyLifeTransaction, REST_CHOICE_ID } from './core/life-runtime.js';
 import { loadGameResult, saveGame } from './core/save.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
+import { urbanLifeRules, urbanLifePriority } from './scenarios/urban-life-v1.js';
+import { advanceUrbanV2Events } from './scenarios/urban-events-v2.js';
 import type { KeyValueStorage } from './core/storage.js';
 import type {
   LifeCheck, LifeCommand, LifeOffer, LifeResult, LifeRules, TimelineEntry, WorldState,
@@ -572,6 +574,90 @@ test('[M2 UI] 手机不可用行动按需折叠，保留禁用、原因与 aria-
     } finally {
       dom.window.close();
     }
+  }
+});
+
+test('[tei8x7复验] UI 事件承诺与回访映射:中文成本/互斥/窗口/回访可见,内部 evp 标记不外泄', async () => {
+  const { dom, win, root, storage } = setupDom();
+  try {
+    Object.defineProperty(win, 'innerWidth', { value: 1280, configurable: true });
+    let state = createGame(urban, 'local', 7, { phase1Rules: true, storyEvents: false });
+    state.life!.cash = 2000;
+    for (let i = 0; i < 4; i += 1) {
+      const next = structuredClone(state);
+      next.turn += 1;
+      next.timeline = [...next.timeline, {
+        year: next.year, month: next.month, age: next.characters[next.playerId].age,
+        title: 't', narration: 'n', deltas: [], eventId: 'life-socialize',
+      }];
+      advanceUrbanV2Events(next);
+      state = next;
+    }
+    const runLife = (st: WorldState, offerId: string) => {
+      const r = urbanLifeRules.resolve(st, { runId: st.runId ?? '', turn: st.turn, eventId: 'probe', choiceId: 'life:' + offerId });
+      assert.equal(r.ok, true, offerId + (r.ok ? '' : r.reason));
+      return r.ok ? r.state : st;
+    };
+    state = runLife(state, 'steady-work');
+    state = runLife(state, 'ev-g09-a');
+    assert.ok(state.life!.commitments.some((id) => id.startsWith('evp-')), '回访标记已写入 commitments');
+    state.life!.goals = state.life!.goals.map((goal) => goal.id === 'project'
+      ? { id: 'project', status: 'expired' as const, since: 1, reason: 'independent' } : goal);
+    const driver = new LocalDriver();
+    driver.setLifeRules(urbanLifeRules, urbanLifePriority);
+    const { presentation } = await driver.presentTurn(state, urban);
+    state.pending = presentation;
+    assert.equal(saveGame(storage, SAVE_KEY, state).ok, true);
+
+    mountApp(root, {
+      lifeRules: {
+        ...urbanLifeRules,
+        offers: (st) => [...urbanLifeRules.offers(st), {
+          id: 'ev-cap-probe', label: '回访槽探针', needs: [], costs: [], risks: [], goals: [],
+          blocked: 'follow-up-capacity-full',
+        }],
+      },
+    });
+    const panel = root.querySelector<HTMLElement>('[data-life-panel]')!;
+    assert.ok(panel);
+    assert.doesNotMatch(panel.textContent ?? '', /evp-/, '面板不得暴露 evp 内部调度标记');
+    assert.doesNotMatch(panel.textContent ?? '', /未识别承诺/, '已知城市承诺必须有中文标签');
+    assert.match(panel.textContent ?? '', /履职证明/, '履职承诺显示中文');
+    assert.match(panel.textContent ?? '', /原因：转向独立发展/);
+    assert.doesNotMatch(panel.textContent ?? '', /independent（未识别原因）/);
+
+    const offersPanel = root.querySelector<HTMLElement>('[data-life-offers]')!;
+    const offersText = offersPanel.textContent ?? '';
+    assert.match(offersText, /互斥/, '事件互斥承诺在按钮详情中可见');
+    assert.match(offersText, /窗口剩余/, '窗口期限在按钮详情中可见');
+    assert.match(offersText, /后续/, '后续回访承诺在按钮详情中可见');
+    assert.match(offersText, /待回访事项已满/, '回访槽满阻塞原因显示中文');
+    assert.doesNotMatch(offersText, /follow-up-capacity-full/, '不得暴露英文阻塞代码');
+
+    const after = structuredClone(state);
+    for (let i = 0; i < 5; i += 1) {
+      after.turn += 1;
+      after.timeline = [...after.timeline, {
+        year: after.year, month: after.month, age: after.characters[after.playerId].age,
+        title: 't', narration: 'n', deltas: [], eventId: 'life-socialize',
+      }];
+      advanceUrbanV2Events(after);
+    }
+    assert.ok(after.life!.causes!.some((c) => c.result?.startsWith('ev-g09-followup')), '回访已结算');
+    assert.equal(saveGame(storage, SAVE_KEY, after).ok, true);
+    const root2 = win.document.createElement('div');
+    win.document.body.appendChild(root2);
+    mountApp(root2, { lifeRules: urbanLifeRules });
+    const liveFeedback = root2.querySelector<HTMLElement>('[data-life-feedback]')?.textContent ?? '';
+    assert.ok(liveFeedback.length > 0, '游玩面板中直接可见回访反馈区');
+    assert.match(liveFeedback, /现金 \+\d+/, '回访反馈区显示实际现金变化');
+    assert.doesNotMatch(liveFeedback, /evp-|cause-ev|其他承诺/, '回访反馈区不含内部码');
+    const summaryText = urbanLifeRules.summary(after).join('\n');
+    assert.match(summaryText, /回访反馈:.*现金/, 'summary 显示回访实际现金变化');
+    assert.doesNotMatch(summaryText, /evp-|cause-ev/, 'summary 回访不含内部码');
+    assert.doesNotMatch(summaryText, /承诺:[^\n]*其他承诺/, 'summary 已知承诺不再笼统显示其他承诺');
+  } finally {
+    dom.window.close();
   }
 });
 

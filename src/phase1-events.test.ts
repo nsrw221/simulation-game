@@ -334,6 +334,34 @@ test('[M2.4返修] 过窗双方 windowLeft 清零,已拒绝伙伴不被改写也
   assert.ok(after.life!.causes!.some((c) => c.result === 'window-missed-g02'));
 });
 
+test('[tei8x7复验] 伙伴已由 x 退出关闭后,选对方 A/B 不改其状态也不写假关闭因果', () => {
+  const state = openGroup('g01', 2000);
+  const exited = resolveEvent(state, 'ev-g01-x');
+  assert.ok(exited.ok);
+  const after = driveAfterTurn(exited.ok ? exited.state : state, 1);
+  const o1Before = after.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')!;
+  assert.equal(o1Before.status, 'declined');
+  assert.equal(after.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')!.status, 'offered');
+
+  const picked = resolveEvent(after, 'ev-g02-a');
+  assert.ok(picked.ok);
+  const next = picked.ok ? picked.state : after;
+  assert.equal(next.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')!.status, 'declined');
+  assert.ok(!next.life!.causes!.some((c) => c.result === 'mutex-g02-closes-g01'),
+    '伙伴并非因本次选择由 offered 关闭,不得写 mutex 假关闭因果');
+  assert.ok(next.life!.causes!.some((c) => c.result === 'ev-g02-a-chosen'), '本次选择自身因果仍完整');
+
+  // 对照:伙伴仍 offered 时选对方 A/B 必须写真实关闭因果
+  const openState = openGroup('g01', 2000);
+  const closed = resolveEvent(openState, 'ev-g02-a');
+  assert.ok(closed.ok);
+  const closedLife = closed.ok ? closed.state.life! : openState.life!;
+  assert.equal(closedLife.opportunities!.find((o) => o.id === 'opp-ev-g01')!.status, 'declined');
+  const mutexCauses = closedLife.causes!.filter((c) => c.result === 'mutex-g02-closes-g01');
+  assert.equal(mutexCauses.length, 1, '真实互斥关闭只写一条因果');
+  assert.deepEqual(mutexCauses[0].change, [{ path: 'opp-ev-g01.status', before: 'offered', after: 'declined' }]);
+});
+
 test('[M2.4返修] ended 后不改任何状态;旧局晚入场不补开过期窗口', () => {
   const endedState = driveAfterTurn(newGame(5, 1000), 4);
   endedState.status = 'ended';

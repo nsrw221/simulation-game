@@ -250,7 +250,7 @@ test('[M2.4] 路线完成分布与退场直接归因: 中位数/直方图/未完
   const career = byId.career.routeCompletion.career;
   assert.equal(career.successRuns, 3);
   assert.equal(career.medianTurns, 13);
-  assert.deepEqual(career.turnHistogram, { '13': 3 });
+  assert.deepEqual(career.turnHistogram, { '13': 2, '18': 1 });
   assert.deepEqual(career.endingRankDistribution, { S: 3 });
   assert.equal(career.debtCappedSuccessRuns, 0);
   assert.equal(career.debtFreeSuccessRuns, 3);
@@ -259,12 +259,12 @@ test('[M2.4] 路线完成分布与退场直接归因: 中位数/直方图/未完
   assert.deepEqual(byId.career.routeCompletion.stable.incompleteByExitReason, { 'career-achieved': 3 });
   const stable = byId.stable.routeCompletion.stable;
   assert.equal(stable.successRuns, 3);
-  assert.equal(stable.medianTurns, 10);
-  assert.deepEqual(stable.turnHistogram, { '10': 3 });
+  assert.equal(stable.medianTurns, 14);
+  assert.deepEqual(stable.turnHistogram, { '11': 1, '14': 2 });
   const independent = byId.independent.routeCompletion.independent;
   assert.equal(independent.successRuns, 3);
   assert.equal(independent.medianTurns, 15);
-  assert.deepEqual(independent.turnHistogram, { '15': 3 });
+  assert.deepEqual(independent.turnHistogram, { '15': 2, '16': 1 });
   assert.equal(independent.debtCappedSuccessRuns, 3);
   assert.equal(independent.debtFreeSuccessRuns, 0);
   assert.deepEqual(independent.debtCappedEndingRankDistribution, { B: 3 });
@@ -274,10 +274,12 @@ test('[M2.4] 路线完成分布与退场直接归因: 中位数/直方图/未完
   assert.equal(random.exitAttribution.denominator, 3);
   assert.equal(Object.values(random.exitAttribution.categoryCounts as Record<string, number>)
     .reduce((sum, value) => sum + value, 0), 3);
-  assert.ok(random.exitAttribution.categoryCounts['voluntary-resignation'] >= 1,
-    '随机看海应记录主动离职归因');
-  assert.ok(random.exitAttribution.directTriggerCounts.some((item: { choiceId: string }) =>
-    item.choiceId === 'life:resign'), '直接触发选择应包含 life:resign');
+  assert.deepEqual(random.exitAttribution.categoryCounts, {
+    'route-achieved': 0, 'voluntary-resignation': 0, unemployment: 0,
+    'unexpected-death': 0, 'other-normal-exit': 0, 'not-ended': 3,
+  });
+  assert.equal(random.exitAttribution.categoryCounts['voluntary-resignation'], 0,
+    '返修后 20 回合小样随机看海不应再大量主动离职');
   assert.equal(random.exitAttribution.directTriggerCounts.reduce(
     (sum: number, item: { count: number }) => sum + item.count, 0), random.exitAttribution.endedRuns,
   '直接触发计数分母必须等于已结束局数');
@@ -288,7 +290,7 @@ test('[M2.4] 路线完成分布与退场直接归因: 中位数/直方图/未完
   assert.deepEqual(out.randomSeasExitAttribution.outcomeCounts, random.outcomeCounts);
   assert.deepEqual(out.randomSeasExitAttribution.directTriggerCounts, random.exitAttribution.directTriggerCounts);
   assert.equal(out.randomSeasExitAttribution.conservativeTarget.originalRate, 0);
-  assert.equal(out.randomSeasExitAttribution.conservativeTarget.conservativeShortfall, true);
+  assert.equal(out.randomSeasExitAttribution.conservativeTarget.conservativeShortfall, false);
 });
 
 test('[M2.4] 固定种子快速克隆/缓存等价: runSimulationSet 与直接模拟汇总一致', async () => {

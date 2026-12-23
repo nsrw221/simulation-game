@@ -365,15 +365,15 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
     if (partnerOpp && partnerOpp.status === 'offered') {
       partnerOpp.status = 'declined';
       partnerOpp.windowLeft = 0;
+      appendCauseRecord(nextLife, {
+        idPrefix: `cause-ev-${group.id}-mutex`, turn, kind: 'opportunity',
+        change: [{ path: `opp-ev-${partner.id}.status`, before: 'offered', after: 'declined' }],
+        visibility: 'public',
+        result: `mutex-${group.id}-closes-${partner.id}`,
+        causeIds: [rootCause.id],
+      });
     }
     if (!next.flags.includes(closedFlag(partner.id))) next.flags.push(closedFlag(partner.id));
-    appendCauseRecord(nextLife, {
-      idPrefix: `cause-ev-${group.id}-mutex`, turn, kind: 'opportunity',
-      change: [{ path: `opp-ev-${partner.id}.status`, before: 'offered', after: 'declined' }],
-      visibility: 'public',
-      result: `mutex-${group.id}-closes-${partner.id}`,
-      causeIds: [rootCause.id],
-    });
   }
 
   pruneClosedEventOpps(nextLife);
