@@ -102,6 +102,8 @@ function alternativeOffer(id: keyof typeof alternatives): LifeOffer {
 function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undefined {
   const life = state.life;
   if (!life) return 'no-life';
+  // M2.2 的在途待选尚未建 NPC 计划，首个正常结算后再开放新选项。
+  if (!life.npcPlans?.length && (id === 'take-referral' || Object.hasOwn(alternatives, id))) return 'not-available';
   const promotion = goalOf(life, 'promotion');
   const me = player(state);
   // 世界机会门控:职业命令须经对应 offered 机会,可重复行动不受限。

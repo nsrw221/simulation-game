@@ -132,6 +132,7 @@ export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
 
   // 启动只看真实推进:达成的结局、履职/独立准备、或已进入 accepted/resolved 的机会。
   const careerInitiated = has('out-career', 'career')
+    || (life.competitions ?? []).some(c => c.actorIds.includes(state.playerId) && c.opportunityId === 'opp-review')
     || (life.opportunities ?? []).some((o) => o.goalId === 'promotion' && (o.status === 'accepted' || o.status === 'resolved'))
     || life.goals.some((g) => g.id === 'promotion' && (g.status === 'pursuing' || g.status === 'achieved'));
   let career = 0;

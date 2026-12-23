@@ -54,7 +54,7 @@ export function resolveCompetition(
   // 后续职位的对手同样有职级积累。林岚已获晋升后,下一轮岗位竞争更强。
   const peer = state.life?.npcPlans?.find(plan => plan.npcId === URBAN_COMPETITION_PEER_ID);
   const peerScore = scores.peerProgress + (stage === 'partner' ? 80 : stage === 'lead' ? 40 : 0)
-    + (peer?.outcome === 'achieved' ? 5 : 0);
+    + (peer?.outcome === 'achieved' ? 1 : 0);
   let outcome: LifeCompetition['outcome'] = 'other-actor';
   let reason: string | undefined;
   if (stage === 'review' && scores.skill < URBAN_REVIEW_READY_SKILL) {
@@ -105,12 +105,12 @@ export function appendCompetitionResult(state: WorldState, result: UrbanCompetit
   if (!Array.isArray(life.competitions)) return false;
   if (life.competitions.length >= 16) {
     const protectedIds = new Set(life.outcomes?.map(item => item.competitionId));
-    const index = life.competitions.findIndex(item => !protectedIds.has(item.id));
+    const index = life.competitions.findIndex(item => item.outcome !== undefined && !protectedIds.has(item.id));
     if (index < 0) return false;
     life.competitions.splice(index, 1);
   }
   if (result.cause) {
-    if (!reserveUrbanCause(life)) result.competition.causeIds = [];
+    if (!reserveUrbanCause(life)) return false;
   }
   life.competitions.push(result.competition);
   if (result.cause && result.competition.causeIds.length) life.causes!.push(result.cause);

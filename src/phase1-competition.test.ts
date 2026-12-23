@@ -374,3 +374,26 @@ test('[M2.3] 老周按本期实际联系增减热度，记录真实前值与父�
   const saved = urbanLifeRules.decodeLife(contacted.state.life!, 12)!;
   assert.equal(saved.npcPlans!.find(item => item.npcId === 'npc-friend')!.progress, 55);
 });
+
+test('[M2.3] 全部因果受保护时拒绝整笔评审，不扣精力或写入晋升', () => {
+  const state = reviewAttempt(fresh(), 80, 2);
+  state.flags.push('proven-skill');
+  state.life!.causes = Array.from({ length: 128 }, (_, i) => ({
+    id: 'protected-' + i, kind: 'npc', turn: 0, visibility: 'hidden', causeIds: [], change: [],
+  }));
+  assert.ok(urbanLifeRules.decodeLife(state.life!, 2));
+  const before = structuredClone(state);
+  const result = urbanLifeRules.resolve(state, { runId: state.runId!, turn: 2, eventId: 'x', choiceId: 'life:accept-review' });
+  assert.equal(result.ok, false);
+  assert.deepEqual(state, before);
+});
+
+test('[M2.3] 旧契约二在途窗口保留旧选项，首次推进后才开放新取舍', () => {
+  const state = referralWindow(fresh());
+  state.life!.npcPlans = [];
+  assert.equal(offersOf(state).find(item => item.id === 'apply-review')?.blocked, undefined);
+  assert.ok(offersOf(state).find(item => item.id === 'take-referral')?.blocked);
+  state.turn++;
+  getBuiltinScenario('urban-life')!.advanceLifeNpcs!(state);
+  assert.equal(offersOf(state).find(item => item.id === 'take-referral')?.blocked, undefined);
+});
