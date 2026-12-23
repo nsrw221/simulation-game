@@ -111,6 +111,7 @@ const LIFE_BLOCKED_REASON_LABELS: Record<string, string> = {
   'opportunity-not-open': '评审机会尚未开放：专业 50 且有实绩或工具后,最迟三个可行动回合出现',
   'lead-not-open': '带队机会尚未开放：通过评审后最迟三个可行动回合出现',
   'partner-not-open': '合伙机会尚未开放：带队且人脉 45、专业 60 后开放',
+  'independent-not-open': '独立创业机会尚未开放',
   'opportunity-declined': '已放弃该机会,不再开放',
   'not-working': '需要先恢复到正常工作状态',
   'need-health-60': '精力不足（需 60）',
@@ -135,6 +136,7 @@ const LIFE_COMMITMENT_LABELS: Record<string, string> = {
   'project-sponsor': '已预支项目经费',
   'tool-ready': '专业工具已备好',
   'exclusive-signed': '已签独家协议',
+  'referral-accepted': '已接受内部推荐，事业评价最高 B',
   'stay-kept': '已选择留任',
 };
 const LIFE_GOAL_REASON_LABELS: Record<string, string> = {
@@ -1005,9 +1007,15 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       .map(([id, count]) => lifeItemText(id, count))
       .join('、');
     const commitments = life.commitments.length > 0 ? life.commitments.map(lifeCommitmentLabel).join('、') : '无';
+    const competition = life.competitions?.at(-1);
+    const feedback = competition?.outcome === 'other-actor'
+      ? (competition.reason === 'review-skill-below-60' ? '专业准备不足' : '林岚在本轮竞逐中胜出')
+        + '，可提升专业或维护关系，等待下一轮机会。'
+      : '';
     return `<section class="panel life-panel" data-life-panel aria-label="人生状态">
       <div class="life-panel-head"><strong class="life-title">人生</strong>${warning}</div>
       ${restCallout}
+      ${feedback ? `<p class="life-fact">${esc(feedback)}</p>` : ''}
       ${goals}
       <div class="life-facts">
         <span class="life-fact">资金 ${esc(life.cash)}</span>

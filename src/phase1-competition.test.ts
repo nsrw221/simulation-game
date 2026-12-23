@@ -21,10 +21,9 @@ import type { WorldState } from './core/types.js';
  * 四组知情互斥(同时或在知情前提下先后出现,有截止窗口,选其一后另一
  * 关闭或转移,未选不判主动忽略):
  *  M1 评审竞逐 vs 内部推荐(新 offer take-referral:免评审但锁晋升上限)
- *  M2 独家签约 vs 留任(承诺互斥升级为窗口互斥,带截止)
- *  M3 项目预支 vs 稳健自给(预支即关闭 settle-down 的快速通道?——否:
- *     预支与「不接债」路线互斥,选择预支后安顿需先清债,窗口层面互斥)
- *  M4 安顿下来 vs 走独立(两条终局路线互斥,同时展示,选其一另一 declined)
+ *  M2 带队 vs 转任培训讲师
+ *  M3 合伙 vs 兑现分红
+ *  M4 独立创业 vs 项目授权
  *
  * 隐藏信息:林岚的竞争进度对玩家是 rumor 级,不由 UI/API 直读权威值。
  */
@@ -163,7 +162,7 @@ test('[M2.3-B设计] 带队与合伙同样各一次竞逐;内部推荐路线事�
   assert.equal(partnerCompetition?.outcome, 'player');
   assert.ok(partner.ok && partner.state.life!.outcomes!.some((item) => item.id === 'out-career'));
 
-  // 内部推荐免评审,但不写事业达成事实,因此事业评价最高 B。
+  // 内部推荐免评审,保留事业达成事实,事业评价最高 B。
   const referralState = referralWindow(fresh());
   const referral = urbanLifeRules.resolve(referralState, {
     runId: referralState.runId!, turn: referralState.turn, eventId: 'x', choiceId: 'life:take-referral',
@@ -191,7 +190,7 @@ test('[M2.3-B设计] 带队与合伙同样各一次竞逐;内部推荐路线事�
   });
   assert.equal(referralPartner.ok, true);
   assert.ok(referralPartner.ok);
-  assert.equal(referralPartner.state.life!.outcomes!.some((item) => item.id === 'out-career'), false);
+  assert.equal(referralPartner.state.life!.outcomes!.some((item) => item.id === 'out-career'), true);
   const career = evaluateLifeRoutes(referralPartner.state).find((item) => item.routeId === 'career');
   assert.equal(career?.rank, 'B', '内部推荐不得凭 out-career 事实升级为 S/A');
 });
@@ -287,4 +286,91 @@ test('[M2.3-B设计] 隐藏信息:林岚进度只以 rumor 投影,UI/API 不得�
   const text = urbanLifeRules.summary(state).join('\n');
   assert.match(text, /传闻:听说林岚/);
   assert.doesNotMatch(text, new RegExp(`林岚[^\n]*${peer.progress}`), '权威进度数值不得进入摘要');
+});
+
+test('[M2.3] 四个互斥窗口均展示截止和取舍，双向关闭，存读不重复兑现', () => {
+  for (const [stage, primary, alternative, amount] of [
+    ['review', 'apply-review', 'take-referral', 0],
+    ['lead', 'take-lead', 'teach-team', 400],
+    ['partner', 'join-partner', 'sell-share', 800],
+    ['independent', 'go-independent', 'license-project', 600],
+  ] as const) {
+    const state = fresh();
+    state.flags.push('proven-skill');
+    if (stage === 'lead' || stage === 'partner') state.flags.push('promoted');
+    if (stage === 'partner') state.flags.push('lead');
+    const me = state.characters[state.playerId];
+    me.realmIndex = stage === 'lead' ? 1 : stage === 'partner' ? 2 : 0;
+    me.stats.comprehension = 80;
+    me.stats.spirit = 60;
+    state.life!.cash = 1000;
+    state.life!.commitments.push('indie-ready');
+    const command = (id: string) => ({ runId: state.runId!, turn: state.turn, eventId: 'x', choiceId: 'life:' + id });
+    assert.equal(urbanLifeRules.resolve(state, command(alternative)).ok, false);
+    state.life!.opportunities = [{ id: 'opp-' + stage, goalId: stage === 'independent' ? 'project' : 'promotion',
+      stage, status: 'offered', since: 0, windowTurns: 2, windowLeft: 1, qualifiedWait: 3, causeIds: [] }];
+    for (const [choice, other] of [[alternative, primary], [primary, alternative]]) {
+      const offer = urbanLifeRules.offers(state).find(item => item.id === choice)!;
+      assert.equal(offer.blocked, undefined, choice);
+      assert.match(offer.risks.join(' '), /二选一.*剩余 1 个可行动回合/);
+      const result = urbanLifeRules.resolve(state, command(choice));
+      assert.ok(result.ok, choice);
+      const restored = urbanLifeRules.decodeLife(result.state.life!, state.turn);
+      assert.ok(restored);
+      result.state.life = restored;
+      assert.equal(urbanLifeRules.resolve(result.state, command(other)).ok, false);
+      assert.equal(urbanLifeRules.resolve(result.state, command(choice)).ok, false);
+      if (choice === alternative) {
+        assert.equal(restored.cash, 1000 + amount);
+        assert.equal(restored.opportunities![0].status, 'declined');
+      }
+    }
+  }
+});
+
+test('[M2.3] 满载竞争与因果优先回收无引用项，保留隐藏和已引用依据', () => {
+  const state = reviewAttempt(fresh(), 80, 2);
+  state.flags.push('proven-skill');
+  const life = state.life!;
+  life.causes = Array.from({ length: 128 }, (_, i) => ({
+    id: 'prior-' + i, kind: 'npc', turn: 0, visibility: i === 0 ? 'hidden' : 'public',
+    causeIds: [], change: [{ path: 'progress', before: 0, after: 1 }],
+  }));
+  life.competitions = Array.from({ length: 16 }, (_, i) => ({
+    id: 'old-' + i, opportunityId: 'opp-review', actorIds: [state.playerId, 'npc-peer'],
+    criteria: ['skill'], outcome: 'other-actor', reason: 'peer-progress-higher', causeIds: ['prior-1'],
+  }));
+  life.outcomes = [{ id: 'old-result', routeId: 'career', result: 'partial', competitionId: 'old-0', causeIds: [], factIds: [] }];
+  assert.ok(urbanLifeRules.decodeLife(life, state.turn));
+  const result = urbanLifeRules.resolve(state, { runId: state.runId!, turn: 2, eventId: 'x', choiceId: 'life:accept-review' });
+  assert.ok(result.ok);
+  const saved = urbanLifeRules.decodeLife(result.state.life!, state.turn);
+  assert.ok(saved);
+  assert.equal(saved.competitions!.length, 16);
+  assert.equal(saved.competitions!.at(-1)!.outcome, 'player');
+  assert.equal(saved.causes!.length, 128);
+  assert.equal(saved.causes![0].visibility, 'hidden');
+  assert.equal(saved.causes!.at(-1)!.id, saved.competitions!.at(-1)!.causeIds[0]);
+});
+
+test('[M2.3] 老周按本期实际联系增减热度，记录真实前值与父因', () => {
+  const scenario = getBuiltinScenario('urban-life')!;
+  const state = fresh();
+  state.turn = 4;
+  scenario.advanceLifeNpcs!(state);
+  const friend = state.life!.npcPlans!.find(item => item.npcId === 'npc-friend')!;
+  assert.equal(friend.progress, 40);
+  const contacted = urbanLifeRules.resolve(state, { runId: state.runId!, turn: 4, eventId: 'x', choiceId: 'life:care-relation' });
+  assert.ok(contacted.ok);
+  contacted.state.turn = 8;
+  scenario.advanceLifeNpcs!(contacted.state);
+  const causes = contacted.state.life!.causes!;
+  const response = causes.filter(item => item.actorId === 'npc-friend').at(-1)!;
+  assert.equal(response.change[0].before, 40);
+  assert.equal(response.change[0].after, 65);
+  assert.equal(response.causeIds[0], causes.find(item => item.choiceId === 'care-relation')!.id);
+  contacted.state.turn = 12;
+  scenario.advanceLifeNpcs!(contacted.state);
+  const saved = urbanLifeRules.decodeLife(contacted.state.life!, 12)!;
+  assert.equal(saved.npcPlans!.find(item => item.npcId === 'npc-friend')!.progress, 55);
 });

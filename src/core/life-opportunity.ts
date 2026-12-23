@@ -165,7 +165,8 @@ export function evaluateLifeRoutes(state: WorldState): LifeEvaluation[] {
       evaluation.rank = 'B';
     }
     evaluation.rewardTier = evaluation.rank;
-    if (life.debt > 0 && (evaluation.rank === 'S' || evaluation.rank === 'A')) {
+    const referral = evaluation.routeId === 'career' && life.commitments.includes('referral-accepted');
+    if ((referral || life.debt > 0) && (evaluation.rank === 'S' || evaluation.rank === 'A')) {
       evaluation.rank = 'B';
       evaluation.rewardTier = 'B';
     }

@@ -64,7 +64,7 @@ test('[M1] 内置都市注册表安装 createLifeState,显式开关开 v6 新局
     npcPlans: [
       { npcId: 'npc-mentor', goalId: 'dept-performance', planId: 'mentor-trainee', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
       { npcId: 'npc-peer', goalId: 'peer-promotion', planId: 'peer-project', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
-      { npcId: 'npc-friend', goalId: 'old-friendship', planId: 'friend-contact', stage: 0, progress: 0, dueTurn: 4, causeIds: [] },
+      { npcId: 'npc-friend', goalId: 'old-friendship', planId: 'friend-contact', stage: 0, progress: 50, dueTurn: 4, causeIds: [] },
     ],
     work: 'normal',
     history: [],

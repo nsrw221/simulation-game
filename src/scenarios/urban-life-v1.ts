@@ -34,7 +34,7 @@ export const URBAN_REVIEW_COOLDOWN = 2;
 
 type OfferId =
   | 'apply-review' | 'take-referral' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
-  | 'take-lead' | 'join-partner'
+  | 'take-lead' | 'join-partner' | 'teach-team' | 'sell-share' | 'license-project'
   | 'steady-work' | 'maintain-health' | 'care-relation' | 'settle-down'
   | 'indie-prep' | 'go-independent'
   | 'project-return' | 'project-advance' | 'project-work'
@@ -81,17 +81,30 @@ function sweepGoals(state: WorldState): void {
   }
 }
 
+const OPPORTUNITY_OF: Partial<Record<OfferId, string>> = {
+    'apply-review': 'opp-review', 'take-referral': 'opp-review', 'reapply-review': 'opp-review',
+    'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
+    'teach-team': 'opp-lead', 'sell-share': 'opp-partner', 'license-project': 'opp-independent',
+    'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
+  };
+
+const alternatives = {
+  'teach-team': { label: '转任培训讲师', cash: 400, closes: '带队' },
+  'sell-share': { label: '兑现团队分红', cash: 800, closes: '合伙' },
+  'license-project': { label: '授权项目给公司', cash: 600, closes: '独立创业' },
+} as const;
+function alternativeOffer(id: keyof typeof alternatives): LifeOffer {
+  const { label, cash, closes } = alternatives[id];
+  return { id, label, needs: [closes + '机会开放中'], costs: ['占用一回合'],
+    risks: [`获得现金 ${cash}，本局放弃${closes}机会`], goals: [] };
+}
+
 function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undefined {
   const life = state.life;
   if (!life) return 'no-life';
   const promotion = goalOf(life, 'promotion');
   const me = player(state);
   // 世界机会门控:职业命令须经对应 offered 机会,可重复行动不受限。
-  const OPPORTUNITY_OF: Partial<Record<OfferId, string>> = {
-    'apply-review': 'opp-review', 'take-referral': 'opp-review', 'reapply-review': 'opp-review',
-    'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
-    'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
-  };
   const oppId = OPPORTUNITY_OF[id];
   if (oppId && life.contract === 2 && !opportunityOpen(state, oppId)
     && !(id === 'go-independent'
@@ -100,11 +113,16 @@ function blockedReason(state: Readonly<WorldState>, id: OfferId): string | undef
         || me.stats.comprehension < 55 || me.stats.spirit < 45))) {
     const opp = (life.opportunities ?? []).find((item) => item.id === oppId);
     if (opp?.status === 'declined') return 'opportunity-declined';
+    if (oppId === 'opp-independent') return 'independent-not-open';
     if (oppId === 'opp-lead') return 'lead-not-open';
     if (oppId === 'opp-partner') return 'partner-not-open';
     return 'opportunity-not-open';
   }
   switch (id) {
+    case 'teach-team':
+    case 'sell-share':
+    case 'license-project':
+      return opportunityOpen(state, OPPORTUNITY_OF[id]!)?.status === 'offered' ? undefined : 'not-available';
     case 'prepare-skill':
     case 'socialize':
       return undefined;
@@ -221,6 +239,9 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
   const life = state.life;
   const debt = life?.debt ?? 0;
   const base: Record<OfferId, Omit<LifeOffer, 'blocked'>> = {
+    'teach-team': alternativeOffer('teach-team'),
+    'sell-share': alternativeOffer('sell-share'),
+    'license-project': alternativeOffer('license-project'),
     'apply-review': {
       id, label: '申请晋升评审', needs: ['专业 50', '项目实绩或备好工具'],
       costs: ['投入一回合准备'], risks: ['评审未过会转入暂缓'], goals: ['promotion'],
@@ -318,10 +339,15 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       costs: ['投入启动资金 800'], risks: ['离开公司体系,此行动将直接迎来本局结局'], goals: [],
     },
   };
-  const reviewOpportunity = life?.opportunities?.find((item) => item.id === 'opp-review');
-  const windowRisks = id === 'take-referral' && reviewOpportunity
-    ? [`窗口截止：剩余 ${Math.max(0, reviewOpportunity.windowLeft)} 个可行动回合`]
-    : [];
+  const windowRisks: string[] = [];
+  const opp = opportunityOpen(state, OPPORTUNITY_OF[id] ?? '');
+  if (opp?.status === 'offered') {
+    const other = OFFER_ORDER.find(key => key !== id && OPPORTUNITY_OF[key] === opp.id
+      && key !== 'decline-review' && !blockedReason(state, key));
+    if (other && !blockedReason(state, id)) {
+      windowRisks.push(`与「${base[other].label}」二选一`, `窗口截止：剩余 ${opp.windowLeft} 个可行动回合`);
+    }
+  }
   return {
     ...base[id],
     risks: [...base[id].risks, ...windowRisks],
@@ -336,7 +362,7 @@ const OFFER_ORDER: OfferId[] = [
   'project-return', 'project-advance', 'project-work',
   'use-tool', 'buy-tool', 'sign-exclusive', 'keep-job', 'resign',
   'steady-work', 'maintain-health', 'care-relation', 'settle-down',
-  'indie-prep', 'go-independent',
+  'indie-prep', 'go-independent', 'teach-team', 'sell-share', 'license-project',
 ];
 
 function offerIdFrom(cmd: LifeCommand): OfferId | null {
@@ -404,7 +430,7 @@ export const urbanLifeRules: LifeRules = {
   offers(state) {
     if (!state.life) return [];
     // v1 旧档保持原选项集(无拒绝与三路线行动),职业命令行为原样。
-    const V2_ONLY: OfferId[] = ['take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
+    const V2_ONLY: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
     return OFFER_ORDER
       .filter((id) => state.life!.contract === 2 || !V2_ONLY.includes(id))
@@ -414,7 +440,7 @@ export const urbanLifeRules: LifeRules = {
   check(state, cmd) {
     const id = offerIdFrom(cmd);
     if (!id) return { ok: false, reason: '未知的人生选择。' };
-    const V2_ONLY: OfferId[] = ['take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
+    const V2_ONLY: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
     if (state.life?.contract !== 2 && V2_ONLY.includes(id)) return { ok: false, reason: 'unknown-offer' };
     const blocked = blockedReason(state, id);
@@ -424,7 +450,7 @@ export const urbanLifeRules: LifeRules = {
   resolve(state, cmd): LifeResult {
     const id = offerIdFrom(cmd);
     if (!id) return { ok: false, reason: '未知的人生选择。' };
-    const V2_RESOLVE: OfferId[] = ['take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
+    const V2_RESOLVE: OfferId[] = ['teach-team', 'sell-share', 'license-project', 'take-referral', 'decline-review', 'steady-work', 'maintain-health', 'care-relation',
       'settle-down', 'indie-prep', 'go-independent'];
     if (state.life?.contract !== 2 && V2_RESOLVE.includes(id)) return { ok: false, reason: 'unknown-offer' };
     const blocked = blockedReason(state, id);
@@ -476,6 +502,12 @@ export const urbanLifeRules: LifeRules = {
         tx = applyLifeTransaction(life, turn, {
           history,
         });
+        break;
+      case 'teach-team':
+      case 'sell-share':
+      case 'license-project':
+        settleOpportunity(next, OPPORTUNITY_OF[id]!, 'declined');
+        tx = applyLifeTransaction(life, turn, { cash: alternatives[id].cash, history });
         break;
       case 'take-referral':
         settleOpportunity(next, 'opp-review', 'declined');
@@ -538,8 +570,7 @@ export const urbanLifeRules: LifeRules = {
           me.realmIndex = Math.max(me.realmIndex, 3);
           setFlag(next, 'partner');
           tx = applyLifeTransaction(life, turn, {
-            // 内部推荐免评审但晋升评价封顶 B:不写入可升级为 S 的事业达成事实。
-            ...(life.contract === 2 && !life.commitments.includes('referral-accepted')
+            ...(life.contract === 2
               ? { outcomes: [{ id: 'out-career', routeId: 'career', result: 'achieved', factIds: [] }] } : {}),
             history,
           });
@@ -672,7 +703,28 @@ export const urbanLifeRules: LifeRules = {
       if (!tx) return { ok: false, reason: '资源结算被拒绝' };
       next.life = tx;
     }
-    if (competitionResult) appendCompetitionResult(next, competitionResult);
+    if (competitionResult) {
+      if (!appendCompetitionResult(next, competitionResult)) return { ok: false, reason: '竞争记录已满' };
+      const outcome = next.life?.outcomes?.find(item => item.id === 'out-career');
+      if (outcome && id === 'join-partner') {
+        outcome.competitionId = competitionResult.competition.id;
+        outcome.causeIds = [...competitionResult.competition.causeIds];
+      }
+    }
+    if (id === 'care-relation' && next.characters['npc-friend']) {
+      appendPublicCause(next, 'choice', 'friend-contact', [{
+        path: 'friend.affinity', before: state.characters['npc-friend'].affinity ?? 0,
+        after: next.characters['npc-friend'].affinity ?? 0,
+      }], id);
+    }
+    const windowId = OPPORTUNITY_OF[id];
+    const prior = state.life?.opportunities?.find(item => item.id === windowId);
+    if (prior?.status === 'offered' && id !== 'take-referral') {
+      const status = next.life?.opportunities?.find(item => item.id === windowId)?.status;
+      if (status && status !== prior.status) appendPublicCause(next, 'opportunity', id, [
+        { path: `opportunities.${windowId}.status`, before: prior.status, after: status },
+      ], id);
+    }
     if (id === 'take-referral' && next.life) {
       appendPublicCause(next, 'opportunity', 'referral-accepted', [
         { path: 'opportunities.opp-review.status', before: 'offered', after: 'declined' },
@@ -707,6 +759,7 @@ export const urbanLifeRules: LifeRules = {
       'steady-work': '稳健履职', 'maintain-health': '规律作息', 'care-relation': '维护关系',
       'settle-down': '安顿下来', 'indie-prep': '独立项目准备', 'go-independent': '走独立',
       'take-referral': '接受内部推荐',
+      'teach-team': '转任培训讲师', 'sell-share': '兑现团队分红', 'license-project': '授权项目给公司',
     };
     if (life.history.length > 0) {
       lines.push(`里程碑:${life.history.map((entry) => ACTION_LABEL[entry.choiceId] ?? '经历').join('、')}`);

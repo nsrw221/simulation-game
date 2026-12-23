@@ -1,3 +1,4 @@
+import { reserveUrbanCause } from './urban-causes.js';
 import type {
   LifeCauseChange, LifeCauseRecord, LifeCompetition, WorldState,
 } from '../core/types.js';
@@ -50,21 +51,25 @@ export function resolveCompetition(
   stage: UrbanCompetitionStage,
 ): UrbanCompetitionResult {
   const scores = competitionScores(state);
+  // 后续职位的对手同样有职级积累。林岚已获晋升后,下一轮岗位竞争更强。
+  const peer = state.life?.npcPlans?.find(plan => plan.npcId === URBAN_COMPETITION_PEER_ID);
+  const peerScore = scores.peerProgress + (stage === 'partner' ? 80 : stage === 'lead' ? 40 : 0)
+    + (peer?.outcome === 'achieved' ? 5 : 0);
   let outcome: LifeCompetition['outcome'] = 'other-actor';
   let reason: string | undefined;
   if (stage === 'review' && scores.skill < URBAN_REVIEW_READY_SKILL) {
     reason = 'review-skill-below-60';
-  } else if (scores.total > scores.peerProgress) {
+  } else if (scores.total > peerScore) {
     outcome = 'player';
   } else {
-    reason = scores.total === scores.peerProgress ? 'peer-progress-tied' : 'peer-progress-higher';
+    reason = scores.total === peerScore ? 'peer-progress-tied' : 'peer-progress-higher';
   }
   const life = state.life;
   const usedCompetitionIds = new Set((life?.competitions ?? []).map((item) => item.id));
   const competitionId = nextId(`comp-${opportunityId}-${state.turn}`, usedCompetitionIds);
   const usedCauseIds = new Set((life?.causes ?? []).map((item) => item.id));
   let cause: LifeCauseRecord | undefined;
-  if (life?.contract === 2 && (life.causes ?? []).length < 128) {
+  if (life?.contract === 2) {
     const change: LifeCauseChange[] = [
       { path: `competition.${opportunityId}.stage`, before: 'pending', after: stage },
       { path: `competition.${opportunityId}.outcome`, before: 'pending', after: outcome },
@@ -74,6 +79,7 @@ export function resolveCompetition(
       turn: state.turn,
       actorId: state.playerId,
       kind: 'outcome',
+      choiceId: { review: 'accept-review', lead: 'take-lead', partner: 'join-partner' }[stage],
       change,
       ...(reason ? { result: reason } : {}),
       causeIds: [],
@@ -89,19 +95,25 @@ export function resolveCompetition(
     ...(reason ? { reason } : {}),
     causeIds: cause ? [cause.id] : [],
   };
-  return { competition, ...(cause ? { cause } : {}), playerScore: scores.total, peerScore: scores.peerProgress };
+  return { competition, ...(cause ? { cause } : {}), playerScore: scores.total, peerScore };
 }
 
 /** 把竞逐结果追加到 contract=2 状态;容量满时不写半条记录。 */
 export function appendCompetitionResult(state: WorldState, result: UrbanCompetitionResult): boolean {
   const life = state.life;
   if (!life || life.contract !== 2) return false;
-  if (!Array.isArray(life.competitions) || life.competitions.length >= 16) return false;
+  if (!Array.isArray(life.competitions)) return false;
+  if (life.competitions.length >= 16) {
+    const protectedIds = new Set(life.outcomes?.map(item => item.competitionId));
+    const index = life.competitions.findIndex(item => !protectedIds.has(item.id));
+    if (index < 0) return false;
+    life.competitions.splice(index, 1);
+  }
   if (result.cause) {
-    if (!Array.isArray(life.causes) || life.causes.length >= 128) return false;
+    if (!reserveUrbanCause(life)) result.competition.causeIds = [];
   }
   life.competitions.push(result.competition);
-  if (result.cause) life.causes!.push(result.cause);
+  if (result.cause && result.competition.causeIds.length) life.causes!.push(result.cause);
   return true;
 }
 
@@ -114,7 +126,7 @@ export function appendPublicCause(
   choiceId?: string,
 ): LifeCauseRecord | null {
   const life = state.life;
-  if (!life || life.contract !== 2 || !Array.isArray(life.causes) || life.causes.length >= 128) return null;
+  if (!life || life.contract !== 2 || !Array.isArray(life.causes) || !reserveUrbanCause(life)) return null;
   const used = new Set(life.causes.map((item) => item.id));
   const cause: LifeCauseRecord = {
     id: nextId(`cause-${state.turn}-${kind}`, used),
@@ -137,6 +149,11 @@ export function projectCompetitionVisibility(state: Readonly<WorldState>): {
 }[] {
   const peer = state.life?.npcPlans?.find((plan) => plan.npcId === URBAN_COMPETITION_PEER_ID);
   if (!peer || peer.progress <= 0) return [];
+  if (peer.outcome) {
+    const text = peer.outcome === 'achieved' ? '听说林岚已经晋升' :
+      peer.outcome === 'settled' ? '听说林岚转向了其他岗位' : '听说林岚离开了原来的团队';
+    return [{ npcId: URBAN_COMPETITION_PEER_ID, text, visibility: 'rumor' }];
+  }
   const text = peer.progress >= 100
     ? '听说林岚的项目已经收尾，正在等一个机会'
     : peer.progress >= 50

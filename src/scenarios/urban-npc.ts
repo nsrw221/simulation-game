@@ -1,3 +1,4 @@
+import { reserveUrbanCause } from './urban-causes.js';
 import type { LifeCauseRecord, LifeNpcPlan, WorldState } from '../core/types.js';
 
 /**
@@ -35,7 +36,7 @@ export function ensureUrbanNpcCast(state: WorldState): void {
     if (!state.life.npcPlans?.some((plan) => plan.npcId === def.npcId)) {
       state.life.npcPlans = [...(state.life.npcPlans ?? []), {
         npcId: def.npcId, goalId: def.goalId, planId: def.planId,
-        stage: 0, progress: 0, dueTurn: state.turn + 4, causeIds: [],
+        stage: 0, progress: def.npcId === 'npc-friend' ? 50 : 0, dueTurn: state.turn + 4, causeIds: [],
       }];
     }
   }
@@ -43,7 +44,7 @@ export function ensureUrbanNpcCast(state: WorldState): void {
 
 function pushCause(state: WorldState, plan: LifeNpcPlan, kind: LifeCauseRecord['kind'], change: LifeCauseRecord['change'], visibility: LifeCauseRecord['visibility'], result?: string): void {
   const life = state.life!;
-  if ((life.causes ?? []).length >= 128) return;
+  if (!reserveUrbanCause(life)) return;
   let suffix = 0;
   let id = `cause-npc-${plan.npcId}-${state.turn}-${kind}-${suffix}`;
   while ((life.causes ?? []).some((cause) => cause.id === id)) {
@@ -51,10 +52,10 @@ function pushCause(state: WorldState, plan: LifeNpcPlan, kind: LifeCauseRecord['
     id = `cause-npc-${plan.npcId}-${state.turn}-${kind}-${suffix}`;
   }
   life.causes = [...(life.causes ?? []), {
-    id, turn: state.turn, actorId: plan.npcId, kind, change, causeIds: [], visibility,
+    id, turn: state.turn, actorId: plan.npcId, kind, change, causeIds: plan.causeIds.slice(-1), visibility,
     ...(result ? { result } : {}),
   }];
-  plan.causeIds = [...plan.causeIds, id];
+  plan.causeIds = [...plan.causeIds, id].slice(-8);
 }
 
 /**
@@ -66,27 +67,24 @@ export function advanceUrbanNpcPlans(state: WorldState): void {
   const life = state.life;
   if (!life || life.contract !== 2 || !Array.isArray(life.npcPlans)) return;
   ensureUrbanNpcCast(state);
-  const player = state.characters[state.playerId];
   // 第一阶段:按 dueTurn 推进所有计划,写进度因果;第二阶段再评归宿,消除顺序依赖。
   const completing: LifeNpcPlan[] = [];
   for (const plan of life.npcPlans) {
     if (plan.outcome !== undefined || state.turn < plan.dueTurn) continue;
     const npc = state.characters[plan.npcId];
     if (!npc) continue;
+    const before = plan.progress;
+    const friend = plan.npcId === 'npc-friend';
+    const contact = friend && life.causes?.slice().reverse().find(c => c.choiceId === 'care-relation'
+      && c.turn >= plan.dueTurn - 4 && c.turn < state.turn);
+    if (contact) plan.causeIds = [...plan.causeIds, contact.id].slice(-8);
     plan.stage = Math.min(3, plan.stage + 1);
     plan.dueTurn = state.turn + 4;
-    if (plan.npcId === 'npc-friend') {
-      // 无联系则关系热度回落;玩家在本周联系过(好感已升)则上升。
-      const contacted = (npc.affinity ?? 0) >= 40;
-      plan.progress = Math.max(0, Math.min(100, plan.progress + (contacted ? 25 : -10)));
-    } else {
-      plan.progress = Math.min(100, plan.progress + 25);
-    }
-    const before = plan.npcId === 'npc-friend' ? plan.progress - 25 : plan.progress - 25;
+    plan.progress = Math.max(0, Math.min(100, before + (friend && !contact ? -10 : 25)));
     pushCause(state, plan, 'npc',
-      [{ path: `npcPlans.${plan.npcId}.progress`, before: plan.npcId === 'npc-friend' ? Math.min(100, plan.progress) : before, after: plan.progress }],
-      plan.npcId === 'npc-friend' ? 'rumor' : 'public');
-    if (plan.progress >= 100) completing.push(plan);
+      [{ path: `npcPlans.${plan.npcId}.progress`, before, after: plan.progress }],
+      plan.npcId === 'npc-mentor' ? 'public' : 'rumor');
+    if (friend ? plan.stage === 3 : plan.progress >= 100) completing.push(plan);
   }
   // 第二阶段:归宿评估;阈值随固定种子与部门环境确定,不依赖玩家帮助亦有两种归宿。
   for (const plan of completing) {
@@ -111,7 +109,7 @@ export function advanceUrbanNpcPlans(state: WorldState): void {
     } else {
       // 老朋友:玩家维护过关系(好感)或自然来往仍密则保持,否则疏远。
       const affinity = npc.affinity ?? 0;
-      const close = affinity >= 55 || (affinity >= 40 && (state.seed % 2) === 0);
+      const close = plan.progress >= 50 || affinity >= 55 || (affinity >= 40 && (state.seed % 2) === 0);
       plan.outcome = close ? 'achieved' : 'drifted';
       pushCause(state, plan, 'outcome',
         [{ path: `npc.${plan.npcId}.outcome`, before: 'contact', after: plan.outcome }],
@@ -130,10 +128,11 @@ export function projectNpcVisibility(state: Readonly<WorldState>): { npcId: stri
     if (!npc) continue;
     if (plan.outcome !== undefined) {
       const label = plan.outcome === 'achieved' ? '达成了自己的目标' : plan.outcome === 'settled' ? '走了另一条路' : '渐渐淡出了你的生活';
-      lines.push({ npcId: plan.npcId, text: `${npc.name}${label}`, visibility: 'public' });
+      const official = plan.npcId === 'npc-mentor';
+      lines.push({ npcId: plan.npcId, text: `${official ? '' : '听说'}${npc.name}${label}`, visibility: official ? 'public' : 'rumor' });
     } else if (plan.npcId === 'npc-friend') {
-      lines.push({ npcId: plan.npcId, text: `听说${npc.name}最近${plan.progress >= 50 ? '少出来走动了' : '还念着你'}`, visibility: 'rumor' });
-    } else if (plan.progress >= 50) {
+      lines.push({ npcId: plan.npcId, text: `听说${npc.name}最近${plan.progress < 50 ? '少出来走动了' : '还念着你'}`, visibility: 'rumor' });
+    } else if (plan.npcId === 'npc-mentor' && plan.progress >= 50) {
       lines.push({ npcId: plan.npcId, text: `${npc.name}在忙自己的事`, visibility: 'public' });
     }
   }
