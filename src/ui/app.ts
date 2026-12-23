@@ -1,3 +1,5 @@
+import { projectNpcVisibility } from '../scenarios/urban-npc.js';
+import { projectCompetitionVisibility } from '../scenarios/urban-competition.js';
 import { urbanLifeRules, urbanLifePriority } from '../scenarios/urban-life-v1.js';
 import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
@@ -405,6 +407,12 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       ${narrativeNotice ? `<div class="sub" role="status" data-narrative-notice style="margin:4px 0 0">${esc(narrativeNotice)}</div>` : ''}`;
   }
 
+  function visibleNpcUpdate(state: WorldState, id: string): string | undefined {
+    if (!state.life?.npcPlans?.some(plan => plan.npcId === id)) return undefined;
+    return [...projectCompetitionVisibility(state), ...projectNpcVisibility(state)]
+      .find(line => line.npcId === id)?.text ?? '暂时没有公开近况';
+  }
+
   /** 只抽取玩家当前能看到的公开上下文；不放隐藏分支、未来事件或未揭示秘密。 */
   function narrativeFactsFor(current: WorldState, target: NarrativeTarget): NarrativeEnhancementFacts {
     const player = current.characters[current.playerId];
@@ -413,6 +421,8 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       .filter((character) => character.id !== current.playerId && eventText.includes(character.name))
       .slice(0, 3)
       .map((character) => {
+        const update = visibleNpcUpdate(current, character.id);
+        if (update) return { name: character.name, lastAction: update, affinity: character.affinity };
         const knownMemories = character.memory
           .filter((line) => line.includes(player.name))
           .slice(-2);
@@ -763,6 +773,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
         <summary class="npc-summary"><span>同行者 · ${npcs.length} 人</span>${hasNpcNews ? '<span class="npc-new">有新动态</span>' : ''}</summary>
         <div class="npc-body">
           ${npcs.map((npc) => {
+            const update = visibleNpcUpdate(currentState, npc.id);
             const dead = isCharacterDead(npc);
             const relations = Object.entries(npc.relationships ?? {})
               .filter(([id]) => id !== currentState.playerId && currentState.characters[id])
@@ -771,9 +782,9 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
             return `
               <div class="npc-row ${dead ? 'dead' : ''}">
                 <div class="npc-head"><strong>${esc(npc.name)}</strong>${dead ? '<span class="npc-dead">已故</span>' : ''}<span class="npc-realm">${esc(scenario.realms[Math.min(npc.realmIndex, scenario.realms.length - 1)])}</span><span class="npc-aff">好感 ${npc.affinity ?? 50}</span></div>
-                <div class="npc-goal">目标：${esc(npc.goal ?? '')}</div>
+                <div class="npc-goal">${update ? esc(update) : `目标：${esc(npc.goal ?? '')}`}</div>
                 ${relations ? `<div class="npc-rel">关系：${esc(relations)}</div>` : ''}
-                <div class="npc-action">${npc.lastActionYear !== undefined ? `第 ${npc.lastActionYear} 年 · ` : ''}${esc(npc.lastAction ?? '')}</div>
+                <div class="npc-action">${!update && npc.lastActionYear !== undefined ? `第 ${npc.lastActionYear} 年 · ` : ''}${update ? '' : esc(npc.lastAction ?? '')}</div>
               </div>`;
           }).join('')}
         </div>

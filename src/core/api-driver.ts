@@ -478,7 +478,8 @@ function context(state: WorldState, scenario: Scenario) {
     player: { name: player.name, age: player.age, lifespan: player.lifespan,
       traits: player.traits, memory: memory.length ? memory : undefined },
     acquaintances: Object.values(state.characters).filter(c => c.id !== player.id && !isCharacterDead(c)).slice(0, 6)
-      .map(({ name, goal, lastAction, affinity }) => ({ name, goal, lastAction, affinity })),
+      .map(({ id, name, goal, lastAction, affinity }) => state.life?.npcPlans?.some(plan => plan.npcId === id)
+        ? { name, affinity } : { name, goal, lastAction, affinity }),
     flags: state.flags.length ? state.flags.slice(-16) : undefined, recent: recent.length ? recent : undefined,
   };
 }
