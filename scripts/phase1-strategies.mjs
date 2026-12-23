@@ -99,6 +99,25 @@ export const EXIT_REASON_KEYS = [
 export const ROUTE_OUTCOME_KEYS = ['career-achieved', 'stable-achieved', 'independent-achieved', 'none'];
 export const M0_OUTCOME_KEYS = ['target-achieved', 'normal-exit', 'still-playing', 'unexpected-death'];
 
+/**
+ * 玩家可见白名单。只透传当前 UI 能解释/展示的状态；事件专属的未来回访码
+ * (evp-gXX-a-tN)、事件义务码、未知物品/目标/秘密机会不进入策略视图。
+ * duty/indie 进度是玩家自己的可见路线进度(UI 以承诺项展示，策略需要计数)。
+ */
+export const VISIBLE_COMMITMENT_IDS = [
+  'project-sponsor', 'tool-ready', 'exclusive-signed', 'referral-accepted', 'stay-kept',
+  'duty-1', 'duty-2', 'duty-3',
+  'indie-step-1', 'indie-step-2', 'indie-step-3', 'indie-ready',
+  'settled', 'independent',
+];
+export const VISIBLE_OPPORTUNITY_IDS = ['opp-review', 'opp-lead', 'opp-partner', 'opp-independent'];
+export const VISIBLE_GOAL_IDS = ['promotion', 'project'];
+export const VISIBLE_ITEM_IDS = ['workstation', 'course-kit', 'used-adapter', 'used-desk', 'loaned-kit-note', 'field-notes'];
+const visibleCommitmentSet = new Set(VISIBLE_COMMITMENT_IDS);
+const visibleOpportunitySet = new Set(VISIBLE_OPPORTUNITY_IDS);
+const visibleGoalSet = new Set(VISIBLE_GOAL_IDS);
+const visibleItemSet = new Set(VISIBLE_ITEM_IDS);
+
 /** 策略决策的选项 RNG：独立于游戏事件/选项 RNG，种子由 seed + policyId 派生。 */
 function hashPolicyId(text) {
   let hash = 2166136261;
@@ -130,6 +149,26 @@ function cloneStringArray(list) {
   return Array.isArray(list) ? [...list] : [];
 }
 
+/** 当前 UI 可解释的玩家人生状态；策略视图与轨迹 after 共用同一白名单。 */
+function visibleLifeState(state) {
+  const life = state.life;
+  if (!life) return undefined;
+  return {
+    cash: life.cash, debt: life.debt, work: life.work,
+    items: Object.fromEntries(Object.entries(life.items).filter(([id]) => visibleItemSet.has(id))),
+    commitments: life.commitments.filter((id) => visibleCommitmentSet.has(id)),
+    goals: life.goals
+      .filter((goal) => visibleGoalSet.has(goal.id))
+      .map((goal) => ({ id: goal.id, status: goal.status })),
+    opportunities: (life.opportunities ?? [])
+      .filter((opp) => visibleOpportunitySet.has(opp.id) && (opp.status === 'offered' || opp.status === 'accepted'))
+      .map((opp) => ({
+        id: opp.id, goalId: opp.goalId, stage: opp.stage, status: opp.status,
+        windowLeft: opp.windowLeft, windowTurns: opp.windowTurns,
+      })),
+  };
+}
+
 /**
  * 玩家可见视图。只镜像正常 UI 可读的字段；choice.effect/outcomeText/eventId、
  * 玩家 flags、rngState、NPC 隐藏计划、causes、competitions 均不进入。
@@ -152,15 +191,7 @@ export function buildVisibleView(state, presentation, rules = urbanLifeRules) {
       } : {}),
     };
   });
-  const life = state.life ? {
-    cash: state.life.cash, debt: state.life.debt, work: state.life.work,
-    items: { ...state.life.items }, commitments: [...state.life.commitments],
-    goals: state.life.goals.map((goal) => ({ id: goal.id, status: goal.status })),
-    opportunities: (state.life.opportunities ?? []).map((opp) => ({
-      id: opp.id, goalId: opp.goalId, stage: opp.stage, status: opp.status,
-      windowLeft: opp.windowLeft, windowTurns: opp.windowTurns,
-    })),
-  } : undefined;
+  const life = visibleLifeState(state);
   const relationships = Object.values(state.characters)
     .filter((character) => character.id !== state.playerId && character.affinity !== undefined)
     .map((character) => ({ name: character.name, affinity: character.affinity }));
@@ -812,22 +843,13 @@ function classifyExit(state) {
 
 function visibleSnapshot(state) {
   const player = state.characters[state.playerId];
+  const life = visibleLifeState(state);
   return {
     turn: state.turn, status: state.status,
     stats: Object.fromEntries(STAT_KEYS.map((key) => [key, player.stats[key]])),
     realmIndex: player.realmIndex, realm: scenario.realms[player.realmIndex] ?? '',
     age: player.age, year: state.year, month: state.month ?? 1, week: state.week ?? 1,
-    ...(state.life ? {
-      life: {
-        cash: state.life.cash, debt: state.life.debt, work: state.life.work,
-        items: { ...state.life.items }, commitments: [...state.life.commitments],
-        goals: state.life.goals.map((goal) => ({ id: goal.id, status: goal.status })),
-        opportunities: (state.life.opportunities ?? []).map((opp) => ({
-          id: opp.id, goalId: opp.goalId, stage: opp.stage, status: opp.status,
-          windowLeft: opp.windowLeft, windowTurns: opp.windowTurns,
-        })),
-      },
-    } : {}),
+    ...(life ? { life } : {}),
     relationships: Object.values(state.characters)
       .filter((character) => character.id !== state.playerId && character.affinity !== undefined)
       .map((character) => ({ name: character.name, affinity: character.affinity })),
@@ -839,7 +861,7 @@ function initialGameState(seed) {
   return { ...state, autoPlay: false, timeUnit: 'month', week: 1 };
 }
 
-function summarizeRun(policyId, seed, state, initialStats, peakStage, accum) {
+function summarizeRun(policyId, seed, state, initialStats, peakStage, accum, lastAction) {
   const player = state.characters[state.playerId];
   const playerId = state.playerId;
   const exit = classifyExit(state);
@@ -867,6 +889,8 @@ function summarizeRun(policyId, seed, state, initialStats, peakStage, accum) {
     ...exit,
     ending: state.ending ?? null,
     endingRank: state.endingRank ?? null,
+    finalDebt: state.life?.debt ?? 0,
+    lastAction,
     rest: {
       voluntaryRestActions: accum.voluntaryRestActions,
       forcedRestTurns: accum.forcedRestTurns,
@@ -906,6 +930,8 @@ async function simulateRun(policyId, seed, maxTurns, capture) {
     offeredOppTurns: {},
   };
   const traceTurns = [];
+  const capturedStates = capture ? [] : undefined;
+  let lastAction = null;
   while (state.status === 'playing' && state.turn < maxTurns) {
     for (const opp of state.life?.opportunities ?? []) {
       if (opp.status !== 'offered') continue;
@@ -937,6 +963,13 @@ async function simulateRun(policyId, seed, maxTurns, capture) {
     const healthBefore = state.characters[state.playerId].stats.health;
     const workBefore = state.life?.work;
     const lifeChoice = isLifeChoiceId(selected.id);
+    lastAction = {
+      source: lifeChoice ? 'life-action' : 'event-choice',
+      choiceId: selected.id,
+      label: selected.label,
+      eventId: lifeChoice ? null : (presentation.eventId ?? null),
+      eventTitle: lifeChoice ? null : (presentation.title ?? null),
+    };
     let nextState;
     if (lifeChoice) {
       const settled = settleLifeCommand(working, simRules, {
@@ -985,10 +1018,11 @@ async function simulateRun(policyId, seed, maxTurns, capture) {
         after: visibleSnapshot(nextState),
       });
     }
+    if (capture) capturedStates.push(nextState);
     state = nextState;
   }
   accum.offeredOpps = new Set([...accum.offeredOpps]);
-  const summary = summarizeRun(policyId, seed, state, initialStats, peakStage, accum);
+  const summary = summarizeRun(policyId, seed, state, initialStats, peakStage, accum, lastAction);
   const trace = capture ? {
     policyId, seed, reason: null, exitReason: summary.exitReason, route: summary.route,
     turns: traceTurns,
@@ -1001,7 +1035,16 @@ async function simulateRun(policyId, seed, maxTurns, capture) {
       })),
     },
   } : undefined;
-  return { summary, trace };
+  return { summary, trace, finalState: state, ...(capture ? { states: capturedStates } : {}) };
+}
+
+/** 测试/复核辅助:不改变主模拟路径,只暴露固定种子初始状态与逐回合完整状态。 */
+export function createObservationInitialState(seed) {
+  return initialGameState(seed);
+}
+
+export async function simulateSeedForCheck(policyId, seed, maxTurns, capture = true) {
+  return await simulateRun(policyId, seed, maxTurns, capture);
 }
 
 function sortedCounts(map) {
@@ -1012,6 +1055,168 @@ function sortedCounts(map) {
 
 function emptyOutcomeCounts(keys) {
   return Object.fromEntries(keys.map((key) => [key, 0]));
+}
+
+function numericHistogram(values) {
+  const counts = new Map();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return Object.fromEntries([...counts.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([value, count]) => [String(value), count]));
+}
+
+function medianOf(values) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : round((sorted[middle - 1] + sorted[middle]) / 2, 1);
+}
+
+function rankDistributionOf(summaries) {
+  const counts = new Map();
+  for (const summary of summaries) {
+    const rank = summary.endingRank?.rank ?? 'none';
+    counts.set(rank, (counts.get(rank) ?? 0) + 1);
+  }
+  return sortedCounts(counts);
+}
+
+function successBucket(summaries) {
+  return {
+    successRuns: summaries.length,
+    medianTurns: medianOf(summaries.map((summary) => summary.turns)),
+    turnHistogram: numericHistogram(summaries.map((summary) => summary.turns)),
+    endingRankDistribution: rankDistributionOf(summaries),
+  };
+}
+
+/** 每路线有效完成局:样本数、回合直方图/中位数、负债封顶拆分、未完成分列。 */
+function buildRouteCompletion(summaries) {
+  const routes = [
+    ['career', 'career-achieved'],
+    ['stable', 'stable-achieved'],
+    ['independent', 'independent-achieved'],
+  ];
+  return Object.fromEntries(routes.map(([routeId, exitReason]) => {
+    const successes = summaries.filter((summary) => summary.route === exitReason);
+    const debtCapped = successes.filter((summary) => summary.finalDebt > 0);
+    const debtFree = successes.filter((summary) => summary.finalDebt === 0);
+    const incomplete = summaries.filter((summary) => summary.route !== exitReason);
+    const incompleteMap = new Map();
+    for (const summary of incomplete) {
+      incompleteMap.set(summary.exitReason, (incompleteMap.get(summary.exitReason) ?? 0) + 1);
+    }
+    const all = successBucket(successes);
+    const capped = successBucket(debtCapped);
+    const free = successBucket(debtFree);
+    return [routeId, {
+      denominator: summaries.length,
+      successRuns: all.successRuns,
+      medianTurns: all.medianTurns,
+      turnHistogram: all.turnHistogram,
+      endingRankDistribution: all.endingRankDistribution,
+      debtCappedSuccessRuns: capped.successRuns,
+      debtCappedMedianTurns: capped.medianTurns,
+      debtCappedTurnHistogram: capped.turnHistogram,
+      debtCappedEndingRankDistribution: capped.endingRankDistribution,
+      debtFreeSuccessRuns: free.successRuns,
+      debtFreeMedianTurns: free.medianTurns,
+      debtFreeTurnHistogram: free.turnHistogram,
+      debtFreeEndingRankDistribution: free.endingRankDistribution,
+      incompleteRuns: incomplete.length,
+      incompleteByExitReason: sortedCounts(incompleteMap),
+    }];
+  }));
+}
+
+/** 退场直接触发事件/选择归因；保持原定分母并与早退保守口径并列。 */
+function buildExitAttribution(summaries) {
+  const categoryCounts = {
+    'route-achieved': 0,
+    'voluntary-resignation': 0,
+    unemployment: 0,
+    'unexpected-death': 0,
+    'other-normal-exit': 0,
+    'not-ended': 0,
+  };
+  const triggers = new Map();
+  let endedRuns = 0;
+  for (const summary of summaries) {
+    let category;
+    if (!summary.ended) {
+      category = 'not-ended';
+    } else {
+      endedRuns += 1;
+      if (summary.route !== 'none') category = 'route-achieved';
+      else if (summary.exitReason === 'unexpected-death') category = 'unexpected-death';
+      else if (summary.flags.includes('laid-off')) {
+        category = summary.lastAction?.source === 'life-action' && summary.lastAction.choiceId === 'life:resign'
+          ? 'voluntary-resignation' : 'unemployment';
+      } else category = 'other-normal-exit';
+      const action = summary.lastAction;
+      if (action) {
+        const key = [action.source, action.eventId ?? '', action.choiceId, action.label].join('|');
+        const existing = triggers.get(key) ?? {
+          source: action.source, eventId: action.eventId, eventTitle: action.eventTitle,
+          choiceId: action.choiceId, label: action.label, count: 0,
+        };
+        existing.count += 1;
+        triggers.set(key, existing);
+      }
+    }
+    categoryCounts[category] += 1;
+  }
+  const directTriggerCounts = [...triggers.values()].sort((left, right) =>
+    right.count - left.count
+    || String(left.source).localeCompare(String(right.source))
+    || String(left.eventId ?? '').localeCompare(String(right.eventId ?? ''))
+    || String(left.choiceId).localeCompare(String(right.choiceId)));
+  const earlyNonRouteExitRuns = summaries.filter((summary) =>
+    summary.ended && !summary.reachedTurnLimit && summary.route === 'none').length;
+  return {
+    denominator: summaries.length,
+    endedRuns,
+    notEndedRuns: summaries.length - endedRuns,
+    categoryCounts,
+    directTriggerCounts,
+    earlyNonRouteExitRuns,
+    earlyNonRouteExitRate: rate(earlyNonRouteExitRuns, summaries.length),
+    unexpectedDeathRuns: categoryCounts['unexpected-death'],
+    unexpectedDeathRate: rate(categoryCounts['unexpected-death'], summaries.length),
+    conservative: {
+      earlyNonRouteExitRuns,
+      earlyNonRouteExitRate: rate(earlyNonRouteExitRuns, summaries.length),
+      unexpectedDeathRuns: categoryCounts['unexpected-death'],
+      unexpectedDeathRate: rate(categoryCounts['unexpected-death'], summaries.length),
+      voluntaryResignationRuns: categoryCounts['voluntary-resignation'],
+      unemploymentRuns: categoryCounts.unemployment,
+    },
+  };
+}
+
+function randomSeasAttribution(policies) {
+  const policy = policies.find((item) => item.id === 'random-seas');
+  if (!policy) return null;
+  return {
+    policyId: 'random-seas',
+    denominator: policy.runs,
+    outcomeCounts: policy.outcomeCounts,
+    exitReasonCounts: policy.exitReasonCounts,
+    earlyExitRuns: policy.earlyExitRuns,
+    earlyExitRate: policy.earlyExitRate,
+    earlyNonRouteExitRuns: policy.earlyNonRouteExitRuns,
+    earlyNonRouteExitRate: policy.earlyNonRouteExitRate,
+    conservativeTarget: {
+      threshold: 0.2,
+      originalMetric: 'unexpected-death',
+      originalRate: policy.outcomeRates['unexpected-death'],
+      originalShortfall: policy.outcomeRates['unexpected-death'] >= 0.2,
+      conservativeMetric: 'early-non-route-exit',
+      conservativeRate: policy.earlyNonRouteExitRate,
+      conservativeShortfall: policy.earlyNonRouteExitRate >= 0.2,
+    },
+    ...policy.exitAttribution,
+  };
 }
 
 function aggregatePolicy(policyId, summaries, traces, maxTurns) {
@@ -1101,6 +1306,8 @@ function aggregatePolicy(policyId, summaries, traces, maxTurns) {
   }
 
   const runs = summaries.length;
+  const routeCompletion = buildRouteCompletion(summaries);
+  const exitAttribution = buildExitAttribution(summaries);
   const earlyExitSummaries = summaries.filter((summary) => summary.ended && summary.turns < maxTurns);
   const earlyNonRouteExitSummaries = earlyExitSummaries.filter((summary) => summary.route === 'none');
   const earlyExitReasonCounts = emptyOutcomeCounts(EXIT_REASON_KEYS.filter((key) => key !== 'still-playing'));
@@ -1152,6 +1359,8 @@ function aggregatePolicy(policyId, summaries, traces, maxTurns) {
     exitReasonRates: Object.fromEntries(Object.entries(exitReasonCounts).map(([key, count]) => [key, rate(count, runs)])),
     routeOutcomeCounts,
     routeOutcomeRates: Object.fromEntries(Object.entries(routeOutcomeCounts).map(([key, count]) => [key, rate(count, runs)])),
+    routeCompletion,
+    exitAttribution,
     endingTypeDistribution: sortedCounts(endingTypeCounts),
     career: {
       finalStageDistribution: sortedCounts(finalStageCounts),
@@ -1243,12 +1452,14 @@ function decisionBoundary(mode) {
     autoEntry: 'LocalDriver.presentTurn(life rules) -> executable choices -> nextRandom(option, game RNG) -> settleLifeCommand / applyAutoTurn',
     manualVisibleFields: [
       'title', 'narration', 'actual visible choice order and labels', 'LifeOffer needs/costs/risks/goals',
-      'player stats', 'realm', 'age', 'date', 'life cash/debt/work/items/commitments/goals/opportunities',
+      'player stats', 'realm', 'age', 'date', 'life cash/debt/work',
+      'white-listed player commitments/goals/items and currently offered/accepted public opportunity windows',
       'public relationship affinity',
     ],
     forbiddenDecisionInputs: [
       'choice.effect', 'choice.outcomeText', 'eventId', 'flags', 'rngState', 'future events or future random draws',
       'npcPlans progress/outcome', 'causes', 'competitions internal fields',
+      'evp-* future follow-up markers', 'event-specific/unknown commitments, goals, items or non-public opportunities',
     ],
     optionRng: 'manual heuristic tie/fallback uses independent mulberry32 seeded by seed + policyId; random-seas uses original game option RNG per M0/acceptance',
     observationBoundary: '观察层在决策之后读取完整状态，仅用于统计、轨迹和反例，不回流策略。',
@@ -1276,6 +1487,19 @@ export function buildSetup({
     initialDate: { year: initial.year, month: initial.month ?? 1, week: initial.week ?? 1 },
     startupFlags: [...initial.flags].sort(),
     decisionBoundary: decisionBoundary(mode),
+    visibilityBoundary: {
+      commitmentIds: [...VISIBLE_COMMITMENT_IDS],
+      opportunityIds: [...VISIBLE_OPPORTUNITY_IDS],
+      opportunityStatuses: ['offered', 'accepted'],
+      goalIds: [...VISIBLE_GOAL_IDS],
+      itemIds: [...VISIBLE_ITEM_IDS],
+      note: '仅当前 UI 可解释的玩家状态进入策略；evp-* 未来回访码、事件专属义务/标记、未知隐藏项和未公开机会不进入。',
+    },
+    routeMetricNotes: {
+      success: 'route-achieved runs, separated by finalDebt>0 (debt-capped) vs finalDebt=0 (debt-free)',
+      incomplete: 'all other runs of that policy, split by exitReason; denominator is policy runs',
+      debtCap: 'evaluateLifeRoutes caps S/A to B while finalDebt>0',
+    },
     optionRng: {
       algorithm: 'mulberry32',
       seedDerivation: 'mulberry32((seed*0x9e3779b1) ^ fnv1a(policyId) ^ 0x6d2b79f5)',
@@ -1528,6 +1752,7 @@ export async function buildObserveOutput({
     strategyDefinitions: getStrategyDefinitions(policyIds),
     policies,
     strategyComparison,
+    randomSeasExitAttribution: randomSeasAttribution(policies),
     totals: buildTotals(policies),
     counterexamples: buildCounterexamples(policies, summariesByPolicy),
   };
@@ -1558,6 +1783,7 @@ export async function buildCompareOutput({
       ...buildStrategyComparison(policies),
       pairedSeeds: { from: seedFrom, to: seedTo, count: seedTo - seedFrom + 1 },
     },
+    randomSeasExitAttribution: randomSeasAttribution(policies),
     totals: buildTotals(policies),
     counterexamples: buildCounterexamples(policies, summariesByPolicy),
   };
