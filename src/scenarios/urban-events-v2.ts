@@ -186,6 +186,9 @@ export const URBAN_EVENT_PAIR_IDS: readonly [string, string][] = [
 
 const GROUP_MAP = new Map(URBAN_EVENT_GROUPS.map((g) => [g.id, g]));
 const MAX_OPEN_FOLLOWUPS = 4;
+const G11_A_V2_ID_PREFIX = 'cause-ev-g11-a-v2';
+const G11_A_V2_ROOT_PREFIX = `${G11_A_V2_ID_PREFIX}-`;
+const G11_A_LEGACY_EFFECT: EffectId = 'cash-plus-80';
 
 const oppIdOf = (groupId: string) => `opp-ev-${groupId}`;
 const closedFlag = (groupId: string) => `ev-closed-${groupId}`;
@@ -380,7 +383,7 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
     pushDelta(`life.items.${itemId}`, state.life!.items[itemId] ?? 0, nextLife.items[itemId] ?? 0);
   }
   const rootCause = appendCauseRecord(nextLife, {
-    idPrefix: `cause-ev-${group.id}-${parsed.key}`, turn, kind: 'choice',
+    idPrefix: group.id === 'g11' && parsed.key === 'a' ? G11_A_V2_ID_PREFIX : `cause-ev-${group.id}-${parsed.key}`, turn, kind: 'choice',
     change,
     visibility: 'public',
     result: `ev-${group.id}-${parsed.key}-chosen`,
@@ -482,8 +485,12 @@ export function advanceUrbanV2Events(next: WorldState): void {
       }
       continue;
     }
-    const effect = key === 'x' ? group.exit.followUp?.effect : group.options.find((o) => o.key === key)!.followUp?.effect;
+    const specEffect = key === 'x' ? group.exit.followUp?.effect : group.options.find((o) => o.key === key)!.followUp?.effect;
     const root = (life.causes ?? []).find((c) => c.kind === 'choice' && c.result === `ev-${groupId}-${key}-chosen`);
+    // 旧档在途 g11-a 根因无 v2 前缀,按原定价结算不被重定价;不依赖人脉差值推断
+    const effect = groupId === 'g11' && key === 'a' && root && !root.id.startsWith(G11_A_V2_ROOT_PREFIX)
+      ? G11_A_LEGACY_EFFECT
+      : specEffect;
     if (!effect || !root) {
       // 无根不发奖:只消费标记并写失效记录
       removeMarker(life, marker);

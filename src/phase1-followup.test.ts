@@ -303,3 +303,95 @@ test('[t4uicn 配对提示] 伙伴仅剩最后1回合时 x 不再误称保留,�
   assert.equal(after.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
   assert.equal(after.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'missed', '实测 x 当轮后伙伴因窗口到期 missed,与文案一致');
 });
+
+import { loadGameResult, saveGame } from './core/save.js';
+
+function tickFollowupTurn(state: WorldState): WorldState {
+  const next = structuredClone(state);
+  next.turn += 1;
+  advanceUrbanV2Events(next);
+  return next;
+}
+
+test('[t53n10 在途兼容] 旧根因无 v2 前缀的在途 g11-a 读档续推仍发 +80 且幂等,不靠人脉差值推断', () => {
+  const legacyBase = openEventGroup('g11', 1000);
+  const legacy = structuredClone(legacyBase);
+  const hp0 = legacy.characters[legacy.playerId].stats.health;
+  legacy.life!.cash -= 200;
+  legacy.characters[legacy.playerId].stats.health -= 3;
+  legacy.characters[legacy.playerId].stats.spirit += 3;
+  legacy.life!.commitments.push('evp-g11-a-t26');
+  legacy.life!.opportunities!.find((o) => o.id === 'opp-ev-g11')!.status = 'resolved';
+  legacy.flags.push('ev-closed-g11');
+  // 模拟 6d033b1 根因格式: change 只含 cash 与 health,不含 spirit;id 无 -v2-
+  legacy.life!.causes!.push({
+    id: 'cause-ev-g11-a-24-0', turn: 24, kind: 'choice', result: 'ev-g11-a-chosen',
+    change: [{ path: 'life.cash', before: 1000, after: 800 }, { path: 'player.health', before: hp0, after: hp0 - 3 }],
+    visibility: 'public', causeIds: [], actorId: legacy.playerId, choiceId: 'g11-a',
+  });
+
+  const st1 = memoryStorage();
+  assert.equal(saveGame(st1, 'legacy-inflight', legacy).ok, true, '旧格式在途存档可无损失盘');
+  const loadedLegacy = loadGameResult(st1, 'legacy-inflight').value!;
+  assert.deepEqual(loadedLegacy, legacy, '旧在途档读盘无损');
+
+  // 先到第 25 回合(未到期待回访)
+  const t25Direct = tickFollowupTurn(loadedLegacy);
+  assert.equal(t25Direct.life!.cash, 800, '第25回合尚未发 +80');
+  assert.ok(t25Direct.life!.commitments.includes('evp-g11-a-t26'));
+
+  // 第 25 回合再次落盘/读档,对比直推与读档续推是否一致
+  const stMid = memoryStorage();
+  assert.equal(saveGame(stMid, 'legacy-mid', t25Direct).ok, true);
+  const t25Reloaded = loadGameResult(stMid, 'legacy-mid').value!;
+
+  const afterDirect = tickFollowupTurn(t25Direct);
+  const afterReloaded = tickFollowupTurn(t25Reloaded);
+  assert.deepEqual(afterReloaded, afterDirect, '读档续推与直推逐字段一致');
+  assert.equal(afterDirect.life!.cash, 880, '旧在途承诺发原定价 +80,不被新文案重定价为 +260');
+  assert.ok(!afterDirect.life!.commitments.includes('evp-g11-a-t26'), '到期标记已消费');
+  const fuCauses = afterDirect.life!.causes!.filter((c) => c.result === 'ev-g11-followup-a');
+  assert.equal(fuCauses.length, 1, '回访因果恰好 1 条');
+  assert.deepEqual(fuCauses[0].causeIds, ['cause-ev-g11-a-24-0'], '回访因果仍挂到旧根因 id');
+  assert.ok(fuCauses[0].change.some((ch) => ch.path === 'life.cash' && Number(ch.after) - Number(ch.before) === 80));
+
+  // 落盘读档后再调 afterTurn 不重复发奖
+  const stAfter = memoryStorage();
+  assert.equal(saveGame(stAfter, 'legacy-after', afterReloaded).ok, true);
+  const afterAgain = loadGameResult(stAfter, 'legacy-after').value!;
+  advanceUrbanV2Events(afterAgain);
+  assert.equal(afterAgain.life!.cash, 880, '重复推进/读档不重发');
+  assert.equal(afterAgain.life!.causes!.filter((c) => c.result === 'ev-g11-followup-a').length, 1);
+});
+
+test('[t53n10 新定价] 新选 g11-a 根因专属 v2 前缀且发 +260,result/marker/choiceId 不变且读档幂等', () => {
+  const st = openEventGroup('g11', 1000);
+  const chosen = resolveEventDirect(st, 'ev-g11-a');
+  const root = chosen.life!.causes!.find((c) => c.result === 'ev-g11-a-chosen')!;
+  assert.ok(root, 'result 保持 ev-g11-a-chosen');
+  assert.ok(root.id.startsWith('cause-ev-g11-a-v2-'), `新根因 id 带 v2 前缀,实得 ${root.id}`);
+  assert.equal(root.choiceId, 'g11-a', 'choiceId 字段保持原格式不变');
+  assert.ok(chosen.life!.commitments.includes('evp-g11-a-t26'), '旧 marker 格式不变');
+
+  const t25Direct = tickFollowupTurn(chosen);
+  assert.equal(t25Direct.life!.cash, 800, '第25回合尚未发 +260');
+  const stMid = memoryStorage();
+  assert.equal(saveGame(stMid, 'new-mid', t25Direct).ok, true);
+  const t25Reloaded = loadGameResult(stMid, 'new-mid').value!;
+
+  const afterDirect = tickFollowupTurn(t25Direct);
+  const afterReloaded = tickFollowupTurn(t25Reloaded);
+  assert.deepEqual(afterReloaded, afterDirect);
+  assert.equal(afterDirect.life!.cash, 1060, '新选 g11-a 到期发 +260');
+  assert.equal(afterDirect.life!.causes!.filter((c) => c.result === 'ev-g11-followup-a').length, 1);
+});
+
+test('[t53n10 作用域] 只有 g11-a 新根因加 v2 前缀,其它选项根因 id 格式不变', () => {
+  const g5 = resolveEventDirect(openEventGroup('g05', 1000), 'ev-g05-a');
+  const r5 = g5.life!.causes!.find((c) => c.result === 'ev-g05-a-chosen')!;
+  assert.ok(r5.id.startsWith('cause-ev-g05-a-') && !r5.id.startsWith('cause-ev-g05-a-v2-'), r5.id);
+
+  const g11b = resolveEventDirect(openEventGroup('g11', 1000), 'ev-g11-b');
+  const rb = g11b.life!.causes!.find((c) => c.result === 'ev-g11-b-chosen')!;
+  assert.ok(rb.id.startsWith('cause-ev-g11-b-') && !rb.id.startsWith('cause-ev-g11-b-v2-'), rb.id);
+});
