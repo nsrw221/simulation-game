@@ -34,6 +34,8 @@ export const URBAN_PROJECT_WORK_INCOME = 400;
 export const URBAN_PROJECT_WORK_HEALTH = 8;
 export const URBAN_RETURN_CAP = 500;
 export const URBAN_REVIEW_COOLDOWN = 2;
+export const URBAN_EXCLUSIVE_SIGNING = 1500;
+export const URBAN_RETENTION_BONUS = 10;
 
 type OfferId =
   | 'apply-review' | 'take-referral' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
@@ -288,7 +290,8 @@ function projectIncome(state: Readonly<WorldState>) {
 function dutyIncome(state: Readonly<WorldState>) {
   if (state.life?.contract !== 2) return 100;
   const base = { 收缩: 50, 平稳: 65, 旺季: 80 }[urbanMarket(state)];
-  return base + (state.life.commitments.includes('duty-3') && (state.characters['npc-mentor']?.affinity ?? 0) >= 60 ? 10 : 0);
+  const retention = state.life.commitments.includes('stay-kept') ? URBAN_RETENTION_BONUS : 0;
+  return base + retention + (state.life.commitments.includes('duty-3') && (state.characters['npc-mentor']?.affinity ?? 0) >= 60 ? 10 : 0);
 }
 
 function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
@@ -361,11 +364,25 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'sign-exclusive': {
       id, label: '独家签约', needs: [],
-      costs: ['签约获得现金 1500'], risks: ['与留任路线互斥'], goals: [],
+      costs: ['绑定独家合作'],
+      risks: life?.contract === 2
+        ? (life.commitments.includes('exclusive-signed')
+          ? ['已签独家协议', '与留任路线互斥']
+          : [
+            `获得现金 ${URBAN_EXCLUSIVE_SIGNING}，同时记入等额债务 ${URBAN_EXCLUSIVE_SIGNING}`,
+            '用「退还签约金/项目回款」每次最多还 500；未清前路线评价最高 B',
+            '与留任路线互斥',
+          ])
+        : ['与留任路线互斥'],
+      goals: [],
     },
     'keep-job': {
       id, label: '选择留任', needs: [],
-      costs: [], risks: ['与独家签约互斥'], goals: [],
+      costs: [],
+      risks: life?.contract === 2
+        ? [`留任津贴：每次稳健履职收入 +${URBAN_RETENTION_BONUS}`, '与独家签约互斥']
+        : ['与独家签约互斥'],
+      goals: [],
     },
     resign: resignationOffer(state),
     'steady-work': {
@@ -393,6 +410,18 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       costs: ['投入启动资金 800'], risks: ['离开公司体系,此行动将直接迎来本局结局'], goals: [],
     },
   };
+  const exclusiveOnlyDebt = life?.contract === 2 && debt > 0
+    && life.commitments.includes('exclusive-signed')
+    && !life.commitments.includes('project-sponsor');
+  const projected = id === 'project-return' && exclusiveOnlyDebt
+    ? {
+      ...base[id],
+      label: '退还签约金',
+      needs: ['未清签约金'],
+      risks: ['还清前路线评价最高 B'],
+      goals: [],
+    }
+    : base[id];
   const windowRisks: string[] = [];
   if (market && ['apply-review', 'accept-review', 'reapply-review'].includes(id)) {
     windowRisks.push(`本期订单${market}，收缩期同事有客户优势，可经营人脉或争取项目支持`);
@@ -406,8 +435,8 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     }
   }
   return {
-    ...base[id],
-    risks: [...base[id].risks, ...windowRisks],
+    ...projected,
+    risks: [...projected.risks, ...windowRisks],
     blocked: blockedReason(state, id),
   };
 }
@@ -660,10 +689,11 @@ export const urbanLifeRules: LifeRules = {
       case 'project-return': {
         const amount = Math.min(URBAN_RETURN_CAP, life.debt);
         const cleared = life.debt - amount <= 0;
+        const hadProjectSponsor = life.commitments.includes('project-sponsor');
         tx = applyLifeTransaction(life, turn, {
           cash: -amount, debt: -amount,
-          ...(cleared ? { commitments: { remove: ['project-sponsor'] } } : {}),
-          ...(cleared ? { goals: [{ id: 'project', status: 'achieved', since: turn }] } : {}),
+          ...(cleared && hadProjectSponsor ? { commitments: { remove: ['project-sponsor'] } } : {}),
+          ...(cleared && hadProjectSponsor ? { goals: [{ id: 'project', status: 'achieved', since: turn }] } : {}),
           history,
         });
         break;
@@ -682,7 +712,8 @@ export const urbanLifeRules: LifeRules = {
         break;
       case 'sign-exclusive':
         tx = applyLifeTransaction(life, turn, {
-          cash: 1500,
+          cash: URBAN_EXCLUSIVE_SIGNING,
+          ...(life.contract === 2 ? { debt: URBAN_EXCLUSIVE_SIGNING } : {}),
           commitments: { add: ['exclusive-signed'] },
           history,
         });
