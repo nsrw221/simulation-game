@@ -412,7 +412,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'maintain-health': {
       id, label: '规律作息', needs: [],
-      costs: ['现金 50'], risks: [`恢复精力 ${maintainHealthRecovery(state)}（经历强制休整后 20–49 档加强恢复）`], goals: [],
+      costs: ['现金 50'], risks: [`恢复精力 ${Math.min(100 - player(state).stats.health, maintainHealthRecovery(state))}（经历强制休整后 20–49 档加强恢复）`], goals: [],
     },
     'care-relation': {
       id, label: '维护关系', needs: [],
@@ -427,7 +427,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
       costs: ['现金 200'],
       risks: (() => {
         const steps = life?.commitments.filter((item) => item.startsWith('indie-step')).length ?? 0;
-        return [`分阶段兑现第 ${Math.min(3, steps + 1)}/3 段：主管好感 60 以上时周主管好感 +3`, '占用积蓄'];
+        return [`分阶段兑现第 ${Math.min(3, steps + 1)}/3 段：主管好感达到 60 时再加 3（上限 100）`, '占用积蓄'];
       })(),
       goals: [],
     },

@@ -1,3 +1,4 @@
+import { urbanGuidance } from './ui/app.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve as pathResolve } from 'node:path';
@@ -114,6 +115,10 @@ test('[迭代A 低精力作息] 经历强休后低精力档恢复更强且代价
   mid.characters.player.stats.health = 60;
   assert.equal(resolveLife(mid, 'maintain-health').characters.player.stats.health, 68, '50 以上恢复 8 不变');
 
+  mid.characters.player.stats.health = 98;
+  assert.match(urbanLifeRules.offers(mid).find(o => o.id === 'maintain-health')!.risks.join(''), /恢复精力 2（/);
+  assert.equal(resolveLife(mid, 'maintain-health').characters.player.stats.health, 100);
+
   const poor = baseV2(5, 30);
   poor.characters.player.stats.health = 35;
   assert.equal(urbanLifeRules.check(poor, { runId: poor.runId ?? '', turn: poor.turn, eventId: 't', choiceId: 'life:maintain-health' }).ok, false);
@@ -132,6 +137,7 @@ test('[迭代A 过劳补救] 强制休整完成后恢复到返岗缓冲线,普�
   }
   const overwork = session.getState()!;
   assert.equal(overwork.life?.work, 'overwork');
+  assert.match(urbanGuidance(overwork).energy, /返岗.*32/);
   assert.equal(overwork.pending?.eventId, 'life-rest');
 
   assert.equal((await session.choose('life:rest')).ok, true);
@@ -183,7 +189,7 @@ test('[迭代A 独立准备分阶段] 三次准备每次有界兑现好感积累
   assert.equal(!check.ok ? check.reason : '', 'indie-ready-done', '满三次后不能继续刷准备');
 });
 
-test('[迭代A 小样硬指标] seeds 1-40 random-seas 重复过劳与百回合未完成低于基线,首过劳不降,选项顺序不变', async () => {
+test('[迭代A 小样硬指标] seeds 1-40 random-seas 过劳总次数与百回合未完成低于基线,过劳局数不增', async () => {
   const mod = await import(pathToFileURL(pathResolve('scripts/phase1-strategies.mjs')).href);
   let owRuns = 0, owEntries = 0, still = 0, unexpectedDeath = 0;
   for (let seed = 1; seed <= 40; seed += 1) {

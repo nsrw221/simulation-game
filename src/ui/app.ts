@@ -1,6 +1,6 @@
 import { projectNpcVisibility } from '../scenarios/urban-npc.js';
 import { projectCompetitionVisibility } from '../scenarios/urban-competition.js';
-import { urbanLifeRules, urbanLifePriority } from '../scenarios/urban-life-v1.js';
+import { urbanLifeRules, urbanLifePriority, URBAN_REST_WORK_BUFFER } from '../scenarios/urban-life-v1.js';
 import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from '../core/api-driver.js';
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
@@ -330,7 +330,7 @@ export function urbanGuidance(state: WorldState) {
     : `${cost}，${gap > 0 ? '还差 ' + gap : '资金已足'}。${debt}`;
   let energy = '';
   if (life.work === 'overwork' || state.pending?.choices.some(c => c.id === REST_CHOICE_ID)) {
-    energy = `强制休整占一回合，不扣现金，精力至少恢复至 ${REST_RECOVERY_HEALTH}。`;
+    energy = `强制休整占一回合，不扣现金，基础精力保底 ${REST_RECOVERY_HEALTH}，返岗时至少恢复至 ${URBAN_REST_WORK_BUFFER}。`;
   } else if (state.characters[state.playerId].stats.health < REST_RECOVERY_HEALTH) {
     energy = life.cash >= 50 ? '精力偏低。规律作息花费 50 现金，恢复 8 点精力。'
       : `精力偏低。规律作息需要 50 现金，还差 ${50 - life.cash}。精力耗尽会过劳。`;

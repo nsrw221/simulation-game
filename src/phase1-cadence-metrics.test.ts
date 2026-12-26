@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -177,15 +178,20 @@ test('[M2.4-cadence] 统计逻辑: 固定行样本独立验证中位数、分布
   });
 });
 
-test('[M2.4-cadence] 固定样本基准 aeaa0f1: 旧玩法数值(44 回合/25 次履职)单独成组', () => {
-  // 这些数值绑定 aeaa0f1 的固定种子玩法行为,不是统计公式正确性的证据。
-  // 玩法有意变更导致失败时,先对照 /tmp 旧基准确认差异再更新本组;
-  // 统计口径由「统计逻辑」与「轨迹核对」两个测试独立保护。
+function cadenceFixture(commit: string) {
+  return JSON.parse(readFileSync(resolve(ROOT, 'docs/phase1', `cadence-${commit}.json`), 'utf8'));
+}
+
+test('[M2.4-cadence] 组合版种子 1–3 的全部指标可复现', () => {
   const args = ['--seeds=1-3', '--max-turns=100'];
   const first = runCadence(args);
   const second = runCadence(args);
   assert.equal(first, second, '固定样本输出必须逐字节可复现');
-  const out = JSON.parse(first);
+  assert.deepEqual(JSON.parse(first), cadenceFixture('b31e1dd'));
+});
+
+test('[M2.4-cadence] 留存 aeaa0f1 旧基准，便于同种对照', () => {
+  const out = cadenceFixture('aeaa0f1');
   assert.equal(out.schema, 'phase1-m24-cadence');
   assert.equal(out.diagnosticOnly, true);
   assert.equal(out.baseCommit, '5bdd4384964a6d0eaecb3b545659e99d96dd8516');
@@ -267,6 +273,9 @@ test('[M2.4-cadence] 固定样本基准 aeaa0f1: 旧玩法数值(44 回合/25 �
     total: 75,
   });
 
+});
+
+test('[M2.4-cadence] 十回合截断样本保持原统计', () => {
   const short = JSON.parse(runCadence(['--seeds=1-2', '--max-turns=10']));
   assert.deepEqual(short.seeds, { from: 1, to: 2, count: 2 });
   assert.equal(short.maxTurns, 10);
