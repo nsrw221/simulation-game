@@ -236,13 +236,20 @@ function immediateGainText(opt: { cashDelta: number; healthDelta: number; spirit
   return parts.length ? parts.join('、') : '无即时收益';
 }
 
+const EARLY_REASONS: Partial<Record<string, string>> = {
+  g10: '精力降至 20 或以下',
+  g11: '筹备独立项目时人脉达到 45',
+  g12: '评审失利，可趁等待期补专业',
+};
+
 export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
   if (!isV2(state)) return [];
   const list: LifeOffer[] = [];
   for (const group of URBAN_EVENT_GROUPS) {
     if (!isWindowOpen(state, group)) continue;
     const opp = findOpp(state, group.id)!;
-    const windowText = `窗口剩余 ${opp.windowLeft} 个可行动回合`;
+    const reason = opp.since < group.triggerTurn ? EARLY_REASONS[group.id] : undefined;
+    const windowText = `${reason ? reason + '，提前开放。' : ''}窗口剩余 ${opp.windowLeft} 个可行动回合`;
     const partner = group.pair ? GROUP_MAP.get(group.pair)! : undefined;
     const partnerOpen = partner !== undefined && isWindowOpen(state, partner);
     const isRestPending = state.pending?.eventId === REST_EVENT_ID;
@@ -544,7 +551,15 @@ export function advanceUrbanV2Events(next: WorldState): void {
       const earlyFinance = unit[0] === 'g07' && turn < GROUP_MAP.get('g07')!.triggerTurn
         && work.flags.includes('lead') && work.timeline.at(-1)?.eventId === 'life-steady-work'
         && life.cash >= 60;
-      if (!inTrigger && !earlyFinance) continue;
+      // 原定配对在前，仍共用每回合一个单元、最多四扇窗口的限制。
+      const { health, spirit } = work.characters[work.playerId].stats;
+      const earlyPersonal = turn < GROUP_MAP.get(unit[0])!.triggerTurn && (
+        (unit[0] === 'g10' && life.work === 'normal' && health > 0 && health <= 20)
+        || (unit[0] === 'g11' && lastTimelineId === 'life-indie-prep' && spirit >= 45)
+        || (unit[0] === 'g12' && lastTimelineId === 'life-accept-review'
+          && life.goals.some(goal => goal.id === 'promotion' && goal.status === 'cooldown'))
+      );
+      if (!inTrigger && !earlyFinance && !earlyPersonal) continue;
       const openSoFar = (life.opportunities ?? []).filter((o) => o.id.startsWith('opp-ev-') && o.status === 'offered').length;
       if (openSoFar + unit.length > 4) continue;
       const created: typeof life.opportunities = [];

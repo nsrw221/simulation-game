@@ -701,3 +701,10 @@ body.game-active { overflow: hidden; }
 .life-funding-tip { border-top: 1px solid #32404d; padding-top: 5px; color: #bdcbd8; }
 .life-funding-tip strong { color: #9bdcc9; }
 .life-energy-tip { color: #f6c481; }
+
+.window-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; font-size: .86rem; }
+.window-links span { opacity: .8; flex-basis: 65%; }
+.window-links button { padding: 6px 10px; min-height: 40px; max-width: 100%; white-space: normal; font: inherit; background: #182631; border: 1px solid #42586a; border-radius: 8px; color: #c2dfef; }
+.window-links button.due-now { background: #332717; border-color: #946e36; color: #ffda99; }
+.window-links button:hover { border-color: currentColor; }
+.window-links button:focus-visible, .life-offer-button:focus { outline: 2px solid currentColor; outline-offset: 2px; }

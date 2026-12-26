@@ -1098,6 +1098,8 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     'apply-review': 'opp-review', 'reapply-review': 'opp-review',
     'accept-review': 'opp-review', 'defer-review': 'opp-review', 'decline-review': 'opp-review',
     'take-lead': 'opp-lead', 'join-partner': 'opp-partner', 'go-independent': 'opp-independent',
+    'take-referral': 'opp-review', 'teach-team': 'opp-lead',
+    'sell-share': 'opp-partner', 'license-project': 'opp-independent',
   };
   const OPPORTUNITY_STAGE_LABELS: Record<string, string> = {
     review: '评审', lead: '带队', partner: '合伙', independent: '独立',
@@ -1110,6 +1112,25 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     const evals = life.evaluations.map((item) =>
       `<span class="life-fact">评价·${ROUTE_LABELS[item.routeId] ?? item.routeId}:${esc(item.rank)}（${item.completion}%）</span>`).join('');
     return `<div class="life-evaluations">${evals}</div>`;
+  }
+
+  function renderWindowLinks(s: WorldState, available: LifeOffer[]): string {
+    if (s.scenarioId !== 'urban-life' || s.life?.contract !== 2 || s.autoPlay || busy || s.status !== 'playing') return '';
+    const links: { left: number; id: string; label: string }[] = [];
+    for (const opp of s.life.opportunities ?? []) {
+      if (!['offered', 'accepted'].includes(opp.status) || opp.windowLeft <= 0) continue;
+      const event = opp.id.startsWith('opp-ev-');
+      const offer = available.find(item => event
+        ? item.id.startsWith(opp.id.slice(4) + '-')
+        : OPPORTUNITY_OF_OFFER[item.id] === opp.id);
+      if (!offer) continue;
+      const label = event ? offer.label.split(':')[0] : OPPORTUNITY_STAGE_LABELS[opp.stage];
+      if (label) links.push({ left: opp.windowLeft, id: offer.id, label });
+    }
+    if (!links.length) return '';
+    const buttons = links.sort((a, b) => a.left - b.left).map(({ left, id, label }) =>
+      `<button type="button" data-window-jump="${esc(id)}"${left === 1 ? ' class="due-now"' : ''}>${esc(label)} · ${left === 1 ? '本回合截止' : '剩 ' + left + ' 回合'}</button>`).join('');
+    return `<nav class="window-links" aria-label="限时机会"><strong>限时机会</strong><span>点击定位，不消耗回合</span>${buttons}</nav>`;
   }
 
   function renderLifeOffers(currentState: WorldState): string {
@@ -1149,6 +1170,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       : '';
     return `<section class="panel life-offers" data-life-offers aria-label="主动行动">
       <div class="life-offers-head"><strong class="life-title">主动行动</strong><span class="life-offers-hint">${availableOffers.length} 项可执行</span></div>
+      ${renderWindowLinks(currentState, availableOffers)}
       ${availableList}
       ${unavailable}
     </section>`;
@@ -1541,6 +1563,13 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     root.querySelector('[data-action="toggle-auto"]')?.addEventListener('click', () => {
       if (!state) return;
       session.setPaused(!(state.paused ?? false));
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-window-jump]').forEach(link => {
+      link.addEventListener('click', () => {
+        const target = root.querySelector<HTMLButtonElement>(`[data-offer-id="${link.dataset.windowJump}"] button:enabled`);
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView?.({ block: 'center' });
+      });
     });
     root.querySelector('[data-action="speed"]')?.addEventListener('click', () => {
       speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
