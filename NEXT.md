@@ -1,5 +1,32 @@
 # simulation-game 开发续接
 
+## 2026-12-27 r50 M2.4 迭代中途交接（room/tbd9q）
+
+**新对话从 `/root/workspace/simulation-m24-iteration/NEXT.md` 开始。** 茉莉（Codex）负责协调与唯一整合。按制作人要求，先用桂花（Kimi），其次薄荷（DeepSeek）。此次按要求停在交接点，未合并新迭代、未推送、未发布，未进入 M3。
+
+### 版本和在途工作
+
+上轮 `tj50sg` 已结项。远端已核对 `phase1/m24-repair` 为 `5bdd4384964a6d0eaecb3b545659e99d96dd8516`。这是下列三树的共同基线。上轮 621 项通过，详见[返修报告](docs/phase1/m24-repair.md)。本轮为直接派单，房间旧任务全部完成不代表本轮已验收。
+
+| /root/workspace 下的目录 | 本地分支与进度 | 接手说明 |
+|---|---|---|
+| simulation-m24-iteration | phase1/m24-iteration，茉莉代码 `8b77c9a`，另有本交接 | [事件表](docs/phase1/m24-events.md)与 urban-events-v2.ts、app.ts、style.css、phase1-window-guide.test.ts。低精力、独立筹备和评审失利可提前触发事件，限时入口只定位。待非作者独审。 |
+| simulation-m24-cadence | phase1/m24-cadence，桂花直派 a3，HEAD 仍为 `5bdd438` | **未提交**。保留已改的 src/scenarios/urban-life-v1.ts 和未跟踪的 src/phase1-cadence.test.ts。原树原地继续，勿清理、重置或重复套补丁。已备份到 /mnt/data/m24-cadence-wip.patch，试验树 git apply --check 通过，仅在原改动丢失时用于恢复。 |
+| simulation-m24-measure | phase1/m24-measure，薄荷直派 a4，`aeaa0f1`，干净 | 仅 scripts/phase1-cadence.mjs、src/phase1-cadence-metrics.test.ts，测看海与无债自筹。分支单测套件 624 项通过，未合入迭代树。 |
+
+### 实测和风险
+
+- 茉莉首轮 624 项通过，随后补了替代行动定位和样式。提交版构建通过，仍有大包警告。Chromium 390×844、1280×800 各实点三条路线，验证定位不推进、刷新一致、无页面报错。事业分别 13/13 回合，安稳 17/18，自筹独立 50/49，均 S。尚未在最终合并版复测。
+- 上轮 200 局随机看海有 164 局过劳、132 局百回合未完。当前仅茉莉树种子 1–100，85 局过劳，69 局未完，事业 8、独立 12、安稳 0、其他正常离开 11。未完局中 61 局库存工具超过一件，49 局精力低于 20。样本不同，不能断言改善。备用工具换项目精力仅为待验证设想，未实施。
+- 本机临时留证 /tmp/iteration/ 下 test1、build1、routes1.log、pre.json、diag.mjs。before.json 为空，200 局基准没有跑完，不能引用。临时脚本依赖本机路径，不能取代仓库测试。
+
+### 新对话按此顺序继续
+
+1. 三树先查 git status -sb 和 git log -1。请桂花续做 a3，先复核强休后直接补至 32 的风险。session.commitState 中 afterTurn 晚于休整时间线差值计算，需保证显示与实收一致，避免过劳比主动作息划算。检查旧契约无稳健履职、精力提示与实际恢复量、种子 2958526563 第 49 回合授权、种子 11 回访过劳及正式三路线小样。禁止改旧断言迁就实现。
+2. 请薄荷在 measure 树先跑 npm run build 和 node scripts/phase1-cadence.mjs 保存原基准。新增指标测试绑定旧样本的 44 回合和 25 次履职等数值，先区分固定基准和统计逻辑，核验当前输出与实际轨迹一致，避免将玩法改动误判为统计错误。保留旧基准证据。
+3. 茉莉逐项独审后只在 iteration 树整合。按[验收标准](docs/PHASE1_ACCEPTANCE.md)跑 npm test、npm run build、git diff --check。执行下列脚本时使用完整文件名，如 node scripts/phase1-observe.mjs。baseline 对照 docs/phase1/m0-baseline.json，compare 800 局、observe 1800 局、paths 和 cadence 各双跑 cmp。同种对照过劳、重复过劳、百回合未完、自筹履职中位数、完成回合及评级。复跑双宽、旧档与在途 g11 合同。正式策略、M0、旧档和自动池保持不变。
+4. 验收后更新 NEXT 和报告，仅同步隔离分支并由非推送人回读。真人体验、真机和付费 API 未验。茉莉使用 Codex，桂花使用 Kimi Code，薄荷使用 DSH，实际后端和剩余额度未独立核实，未调用付费游戏 API。
+
 ## 2026-12-26 r49 M2.4 补丁终验（ti12be、tj50sg）
 
 茉莉负责指挥、独审和整合。恢复树为 `/root/workspace/simulation-m24-repair`，分支 `phase1/m24-repair`，基线 `6d033b1`，最终代码 `40f94a655a8109bfef4437cd2470f3baf3f706f7`。以包含本条交接的分支顶端为同步目标，推送结果按房间和远端回读核实。桂花和薄荷的代码已全部合入，无在途代码。桂花的界面与后续修补使用单独的 simulation-m24-repair-ui 树。
