@@ -1,17 +1,17 @@
 import { decodeLife } from '../core/life-contract.js';
-import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
+import { applyLifeTransaction, enterOverworkInsteadOfEnding, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
 import type { LifeCauseChange, LifeCheck, LifeCommand, LifeOffer, LifeResult, LifeState, WorldState } from '../core/types.js';
 import { appendCauseRecord } from './urban-causes.js';
 
 /**
  * urban-v2 十二组真实代表事件(M2.4 返修)。
- * 效果与文案共用单一效果表 EFFECTS,保证展示与实际结算严格一致。
+ * 效果与文案共用 EFFECT_TEXT 与 applyEffect,保证展示与实际结算严格一致。
  * 仅 catalog='urban-v2' 生效,不改 v1、不写世界卡、零网络。
  */
 
 type EffectId =
   | 'skill-plus-5' | 'skill-plus-4' | 'skill-plus-3'
-  | 'cash-plus-165' | 'cash-plus-138' | 'cash-plus-90' | 'cash-plus-80' | 'cash-plus-60' | 'cash-plus-70' | 'cash-plus-50'
+  | 'cash-plus-165' | 'cash-plus-138' | 'cash-plus-90' | 'cash-plus-80' | 'cash-plus-60' | 'cash-plus-70' | 'cash-plus-50' | 'cash-plus-260'
   | 'health-plus-8' | 'health-plus-4' | 'repair-share'
   | 'penalty-health-6' | 'penalty-health-4' | 'penalty-rent-50' | 'penalty-friend';
 
@@ -26,6 +26,7 @@ const EFFECT_TEXT: Record<EffectId, string> = {
   'cash-plus-60': '现金 +60',
   'cash-plus-70': '现金 +70',
   'cash-plus-50': '现金 +50',
+  'cash-plus-260': '现金 +260(本金 200 与分成 60)',
   'health-plus-8': '精力 +8',
   'health-plus-4': '精力 +4',
   'repair-share': '分摊(至多 60 现金)、精力 +4',
@@ -154,8 +155,8 @@ export const URBAN_EVENT_GROUPS: readonly UrbanEventGroupSpec[] = [
     id: 'g10', title: '年度体检异常复查', goalId: 'project', stage: 'stable',
     triggerTurn: 17, windowTurns: 3,
     options: [
-      OPT('a', '专家深度复查 120', -120, -2, { followUp: FU(2, 'health-plus-8') }),
-      OPT('b', '自我调息观察一周', 0, 6, { followUp: FU(2, 'health-plus-4') }),
+      OPT('a', '专家深度复查 120', -120, 4, { followUp: FU(2, 'health-plus-8') }),
+      OPT('b', '自我调息观察一周', 0, 3, { followUp: FU(2, 'health-plus-4') }),
     ],
     exit: { name: '忽略体检报告', followUp: FU(1, 'penalty-health-6') },
   },
@@ -163,7 +164,7 @@ export const URBAN_EVENT_GROUPS: readonly UrbanEventGroupSpec[] = [
     id: 'g11', title: '旧友工作室邀约', goalId: 'promotion', stage: 'independent',
     triggerTurn: 24, windowTurns: 3,
     options: [
-      OPT('a', '小额入股 200 接外单', -200, -3, { spiritDelta: 3, followUp: FU(2, 'cash-plus-80') }),
+      OPT('a', '小额入股 200 接外单', -200, -3, { spiritDelta: 3, followUp: FU(2, 'cash-plus-260') }),
       OPT('b', '不投钱只帮技术忙', 0, -8, { spiritDelta: 6, followUp: FU(2, 'cash-plus-60') }),
     ],
     exit: { name: '婉拒旧友邀约', followUp: FU(1, 'penalty-friend') },
@@ -240,7 +241,7 @@ export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
     const opp = findOpp(state, group.id)!;
     const windowText = `窗口剩余 ${opp.windowLeft} 个可行动回合`;
     const pairText = group.pair
-      ? `；互斥「${GROUP_MAP.get(group.pair)!.title}」:选 A/B 即关闭对方`
+      ? `；互斥「${GROUP_MAP.get(group.pair)!.title}」:选本组任一行动关闭对方,过窗未选则两组均错过`
       : '';
     for (const option of group.options) {
       const blocked = optionBlocker(state, group, option.key);
@@ -248,9 +249,9 @@ export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
       list.push({
         id: `ev-${group.id}-${option.key}`,
         label: `${group.title}:${option.name}`,
-        needs: option.itemAdd ? ['需购入工具'] : [],
-        costs: [immediateCostText(option), `窗口剩余 ${opp.windowLeft} 回合`],
-        risks: [`即时收益:${immediateGainText(option)}；后续 ${fuText}${pairText}；${windowText}`],
+        needs: [],
+        costs: [immediateCostText(option)],
+        risks: [`即时收益:${immediateGainText(option)}；后续 ${fuText}${pairText}`, windowText],
         goals: [],
         ...(blocked ? { blocked } : {}),
       });
@@ -260,10 +261,10 @@ export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
       id: `ev-${group.id}-x`,
       label: `${group.title}:${group.exit.name}`,
       needs: [],
-      costs: ['放弃本窗口'],
+      costs: ['仅放弃本组,不影响配对窗口'],
       risks: [group.exit.followUp
-        ? `拒绝后果:${group.exit.followUp.delay} 回合后 ${EFFECT_TEXT[group.exit.followUp.effect]}；本组不再重推`
-        : '本组不再重推', windowText],
+        ? `拒绝后果(仅拒本组,配对窗口仍保留):${group.exit.followUp.delay} 回合后 ${EFFECT_TEXT[group.exit.followUp.effect]}；本组不再重推`
+        : '本组不再重推(配对窗口仍保留)', windowText],
       goals: [],
       ...(exitBlocked ? { blocked: exitBlocked } : {}),
     });
@@ -315,6 +316,7 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
   const me = next.characters[next.playerId];
   const cashBefore = life.cash;
   const healthBefore = me.stats.health;
+  const spiritBefore = me.stats.spirit;
   const commitmentsAdd: string[] = [];
   let tx: LifeState | null;
 
@@ -345,12 +347,19 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
   const selfOpp = nextLife.opportunities?.find((item) => item.id === oppIdOf(group.id));
   if (selfOpp) selfOpp.status = parsed.key === 'x' ? 'declined' : 'resolved';
 
+  const change: LifeCauseChange[] = [];
+  const pushDelta = (path: string, before: number, after: number) => {
+    if (before !== after) change.push({ path, before, after });
+  };
+  pushDelta('life.cash', cashBefore, nextLife.cash);
+  pushDelta('player.health', healthBefore, me.stats.health);
+  pushDelta('player.spirit', spiritBefore, me.stats.spirit);
+  for (const itemId of new Set([...Object.keys(state.life!.items), ...Object.keys(nextLife.items)])) {
+    pushDelta(`life.items.${itemId}`, state.life!.items[itemId] ?? 0, nextLife.items[itemId] ?? 0);
+  }
   const rootCause = appendCauseRecord(nextLife, {
     idPrefix: `cause-ev-${group.id}-${parsed.key}`, turn, kind: 'choice',
-    change: [
-      { path: 'life.cash', before: cashBefore, after: nextLife.cash },
-      { path: 'player.health', before: healthBefore, after: me.stats.health },
-    ],
+    change,
     visibility: 'public',
     result: `ev-${group.id}-${parsed.key}-chosen`,
     choiceId: `${group.id}-${parsed.key}`,
@@ -386,7 +395,7 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
 
 /**
  * 回合推进后的生命周期:整体在临时副本上执行并一次性校验提交,
- * 回访与因果/标记消费原子;ended 或非 v2 一律原样不动。
+ * 回访与因果/标记消费原子,回访批结束后精力归零同步进入过劳;ended 或非 v2 一律原样不动。
  */
 export function advanceUrbanV2Events(next: WorldState): void {
   if (!isV2(next) || !next.life || next.status === 'ended') return;
@@ -534,6 +543,10 @@ export function advanceUrbanV2Events(next: WorldState): void {
     }
   }
 
+  if (work.status !== 'ended' && work.characters[work.playerId].stats.health <= 0) {
+    enterOverworkInsteadOfEnding(work);
+  }
+
   pruneClosedEventOpps(life);
   // 原子提交前结构复核;不满足则完全不写回
   const checked = decodeLife(JSON.parse(JSON.stringify(life)), turn);
@@ -613,6 +626,7 @@ function applyEffect(next: WorldState, effect: EffectId): LifeCauseChange[] {
     case 'cash-plus-60': cash(60); break;
     case 'cash-plus-70': cash(70); break;
     case 'cash-plus-50': cash(50); break;
+    case 'cash-plus-260': cash(260); break;
     case 'health-plus-8': health(8); break;
     case 'health-plus-4': health(4); break;
     case 'repair-share': cash(-Math.min(60, life.cash)); health(4); break;

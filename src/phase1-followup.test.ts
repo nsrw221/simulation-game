@@ -1,0 +1,236 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GameSession, type GameSessionDeps } from './core/session.js';
+import { LocalDriver } from './core/local-driver.js';
+import { REST_CHOICE_ID, REST_EVENT_ID, REST_RECOVERY_HEALTH } from './core/life-runtime.js';
+import { getBuiltinScenario } from './scenarios/registry.js';
+import { urbanLifeRules, urbanLifePriority } from './scenarios/urban-life-v1.js';
+import { advanceUrbanV2Events, urbanV2EventResolve, URBAN_EVENT_GROUPS } from './scenarios/urban-events-v2.js';
+import { createGame } from './core/engine.js';
+import type { WorldState } from './core/types.js';
+import type { KeyValueStorage } from './core/storage.js';
+
+function memoryStorage(): KeyValueStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) };
+}
+
+function makeDeps(storage: KeyValueStorage): GameSessionDeps {
+  return {
+    storage,
+    saveKey: 'm24-followup',
+    resolveScenario: (worldId) => {
+      const scenario = getBuiltinScenario(worldId);
+      assert.ok(scenario);
+      return scenario;
+    },
+    initialWorldId: 'urban-life',
+    createDriver: () => new LocalDriver(),
+    lifeRules: urbanLifeRules,
+    lifePriority: urbanLifePriority,
+  };
+}
+
+test('[A 回访过劳] seed11 回访扣精力归零进入过劳强休,不能作息绕过,刷新不重复且恢复后可行动', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(makeDeps(storage));
+  const started = await session.start('local', false, (s) => ({ ...s, seed: 11, rngState: 11 }), { phase1Rules: true, storyEvents: false });
+  assert.equal(started.ok, true);
+
+  for (const id of [...Array(11).fill('life:prepare-skill'), 'life:project-advance', 'life:keep-job', 'life:ev-g05-x']) {
+    const r = await session.choose(id);
+    assert.equal(r.ok, true, `choose ${id} should succeed: ${r.error ?? ''}`);
+  }
+
+  const afterPenalty = session.getState()!;
+  assert.equal(afterPenalty.turn, 14);
+  assert.equal(afterPenalty.status, 'playing');
+  assert.equal(afterPenalty.ending, undefined, '精力耗尽不得陨落');
+  assert.equal(afterPenalty.life?.work, 'overwork', '回访归零必须进入过劳');
+  assert.equal(afterPenalty.characters[afterPenalty.playerId].stats.health, 1, '过劳先恢复最低精力下限');
+  assert.equal(afterPenalty.life?.until, 15);
+  assert.equal(afterPenalty.pending?.eventId, REST_EVENT_ID, '下一待选必须是强制休整');
+  assert.ok(afterPenalty.pending?.choices.some((c) => c.id === REST_CHOICE_ID));
+  assert.ok(!afterPenalty.pending?.choices.some((c) => c.id === 'life:maintain-health'), '强休待选不得含作息按钮');
+
+  const followupCauses = () => (session.getState()!.life?.causes ?? []).filter((c) => c.result === 'ev-g05-followup-x').length;
+  assert.equal(followupCauses(), 1, '回访只结算一次');
+
+  const escaped = await session.choose('life:maintain-health');
+  assert.equal(escaped.ok, false, '过劳强休待选不能选作息绕过');
+  assert.equal(session.getState()!.turn, 14, '拒绝选项不推进回合');
+
+  const reloaded = new GameSession(makeDeps(storage));
+  assert.equal(reloaded.getSnapshot().loadStatus, 'ok');
+  assert.deepEqual(reloaded.getState(), session.getState(), '刷新后存档与待选无损一致');
+  assert.equal(followupCauses(), 1, '刷新不重复结算回访');
+
+  const rested = await reloaded.choose(REST_CHOICE_ID);
+  assert.equal(rested.ok, true, `休整应成功: ${rested.error ?? ''}`);
+  const afterRest = reloaded.getState()!;
+  assert.equal(afterRest.turn, 15);
+  assert.equal(afterRest.life?.work, 'normal');
+  assert.equal(afterRest.life?.until, undefined);
+  assert.ok(afterRest.characters[afterRest.playerId].stats.health >= REST_RECOVERY_HEALTH);
+  assert.equal(afterRest.status, 'playing');
+  const nextLifeAction = afterRest.pending?.choices.find((c) => c.id.startsWith('life:') && c.id !== REST_CHOICE_ID)
+    ?? afterRest.pending?.choices[0];
+  assert.ok(nextLifeAction, '恢复后必须有可行动选项');
+  const resumed = await reloaded.choose(nextLifeAction.id);
+  assert.equal(resumed.ok, true, `恢复后行动应成功: ${resumed.error ?? ''}`);
+  assert.equal(reloaded.getState()!.turn, 16);
+});
+
+test('[A 回访过劳] 回访未归零不误入过劳,ended 局回访不改写', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(makeDeps(storage));
+  await session.start('local', false, (s) => ({ ...s, seed: 11, rngState: 11 }), { phase1Rules: true, storyEvents: false });
+  const base = structuredClone(session.getState()!);
+
+  const openAtFour = structuredClone(base);
+  openAtFour.turn = 13;
+  openAtFour.life!.commitments.push('evp-g05-x-t13');
+  openAtFour.life!.causes!.push({
+    id: 'cause-ev-g05-x-12-0', turn: 12, kind: 'choice', result: 'ev-g05-x-chosen',
+    change: [], visibility: 'public', causeIds: [],
+  });
+  openAtFour.characters[openAtFour.playerId].stats.health = 6;
+  advanceUrbanV2Events(openAtFour);
+  assert.equal(openAtFour.characters[openAtFour.playerId].stats.health, 2);
+  assert.equal(openAtFour.life!.work, 'normal', '回访后精力仍为正不触发过劳');
+
+  const ended = structuredClone(openAtFour);
+  ended.status = 'ended';
+  const snapshot = structuredClone(ended);
+  advanceUrbanV2Events(ended);
+  assert.deepEqual(ended, snapshot, 'ended 局 afterTurn 原样不动');
+});
+
+
+
+function eventGame(seed = 11, cash = 1000): WorldState {
+  const state = createGame(getBuiltinScenario('urban-life')!, 'local', seed, { phase1Rules: true, storyEvents: false });
+  state.life!.cash = cash;
+  return state;
+}
+
+function stepEventWorld(state: WorldState): WorldState {
+  const next = structuredClone(state);
+  next.turn += 1;
+  next.timeline = [...next.timeline, {
+    year: next.year, age: next.characters[next.playerId].age, title: 't', narration: 'n', deltas: [],
+    eventId: 'life-socialize',
+  }];
+  advanceUrbanV2Events(next);
+  return next;
+}
+
+function openEventGroup(id: string, cash = 1000): WorldState {
+  const group = URBAN_EVENT_GROUPS.find((g) => g.id === id)!;
+  let state = eventGame(11, cash);
+  for (let i = 0; i < group.triggerTurn; i += 1) state = stepEventWorld(state);
+  return state;
+}
+
+function resolveEventDirect(state: WorldState, offerId: string): WorldState {
+  const r = urbanV2EventResolve(state, {
+    runId: state.runId!, turn: state.turn, eventId: 'ev-window', choiceId: `life:${offerId}`,
+  });
+  assert.ok(r && r.ok, `resolve ${offerId} should succeed: ${r && !r.ok ? r.reason : 'null'}`);
+  return r.state;
+}
+
+test('[C D4] 互斥文案明确: x 只拒本组、行动关对方、过窗双方错过,保留旧 label 且不重复期限', () => {
+  const state = openEventGroup('g01', 1000);
+  const offers = urbanLifeRules.offers(state);
+  const x = offers.find((o) => o.id === 'ev-g01-x')!;
+  const a = offers.find((o) => o.id === 'ev-g01-a')!;
+  assert.equal(x.label, '季度外部集训:本窗口两项不接', 'x 标签保持旧待选兼容');
+  assert.equal(a.label, '季度外部集训:自费参训', 'A 标签不变');
+  const xText = [...x.costs, ...x.risks].join('；');
+  assert.match(xText, /仅.*本组|只.*本组/, 'x 文案明确只放弃本组');
+  assert.match(xText, /配对|对方/, 'x 文案说明配对窗口');
+  assert.match(xText, /保留|不受影响|仍开放/, 'x 文案明确配对机会仍保留');
+  const aText = [...a.costs, ...a.risks].join('；');
+  assert.match(aText, /关闭对方|关闭.*配对/, 'A/B 文案说明选择关闭对方');
+  assert.match(aText, /过窗|到期未选/, 'A/B 文案说明过窗后果');
+  assert.match(aText, /两组|双方|两项/, 'A/B 文案说明过窗双方后果');
+  const windowCount = [...a.costs, ...a.risks].filter((s) => s.includes('窗口剩余')).length;
+  assert.equal(windowCount, 1, '窗口剩余不再重复出现两次');
+  assert.ok(a.risks.some((r) => /剩余|可行动/.test(r)));
+
+  const afterX = resolveEventDirect(state, 'ev-g01-x');
+  assert.equal(afterX.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
+  assert.equal(afterX.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'offered', 'x 只拒本组,伙伴仍 offered');
+
+  let timeout = state;
+  for (let i = 0; i < 3; i += 1) timeout = stepEventWorld(timeout);
+  assert.equal(timeout.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'missed');
+  assert.equal(timeout.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'missed', '过窗双方均 missed');
+});
+
+test('[C D5] 选择根因 change 记录真实物品/人脉/现金/精力差值且不写零差值项', () => {
+  const g5 = openEventGroup('g05', 1000);
+  const s5 = resolveEventDirect(g5, 'ev-g05-a');
+  const c5 = s5.life!.causes!.find((c) => c.result === 'ev-g05-a-chosen')!;
+  const itemEntry = c5.change.find((ch) => ch.path === 'life.items.workstation');
+  assert.ok(itemEntry, '根因记录 workstation 物品变化');
+  assert.equal(itemEntry!.before, 0);
+  assert.equal(itemEntry!.after, 1);
+  assert.ok(c5.change.some((ch) => ch.path === 'life.cash' && Number(ch.after) - Number(ch.before) === -200));
+  assert.ok(c5.change.every((ch) => ch.before !== ch.after), '不写 before==after 的零差值项');
+
+  const g6 = openEventGroup('g06', 1000);
+  const s6 = resolveEventDirect(g6, 'ev-g06-b');
+  const c6 = s6.life!.causes!.find((c) => c.result === 'ev-g06-b-chosen')!;
+  assert.ok(c6.change.some((ch) => ch.path === 'player.spirit' && Number(ch.after) - Number(ch.before) === -5), '根因记录 spirit -5');
+  assert.ok(c6.change.every((ch) => ch.before !== ch.after));
+
+  const xState = openEventGroup('g09', 1000);
+  const sx = resolveEventDirect(xState, 'ev-g09-x');
+  const cx = sx.life!.causes!.find((c) => c.result === 'ev-g09-x-chosen')!;
+  assert.deepEqual(cx.change, [], 'x 无即时数值变化时 change 为空数组');
+});
+
+test('[C D6] itemAdd 选项不再把所得写成前置「需购入工具」条件,收益文案保留工具', () => {
+  for (const id of ['ev-g05-a', 'ev-g06-a']) {
+    const groupId = id === 'ev-g05-a' ? 'g05' : 'g06';
+    const st = openEventGroup(groupId, 1000);
+    const offer = urbanLifeRules.offers(st).find((o) => o.id === id)!;
+    assert.deepEqual(offer.needs, [], `${id} 无前置工具条件`);
+    assert.ok(offer.risks.join('；').includes('专业工具 ×1'), `${id} 所得文案含专业工具`);
+  }
+});
+
+type NetVec = { cash: number; health: number; spirit: number; comp: number; tool: number };
+const EFFECT_DELTA: Record<string, Partial<NetVec>> = {
+  'skill-plus-5': { comp: 5 }, 'skill-plus-4': { comp: 4 }, 'skill-plus-3': { comp: 3, health: 2 },
+  'cash-plus-165': { cash: 165 }, 'cash-plus-138': { cash: 138 }, 'cash-plus-90': { cash: 90 },
+  'cash-plus-80': { cash: 80 }, 'cash-plus-60': { cash: 60 }, 'cash-plus-70': { cash: 70 }, 'cash-plus-50': { cash: 50 },
+  'cash-plus-260': { cash: 260 },
+  'health-plus-8': { health: 8 }, 'health-plus-4': { health: 4 },
+  'repair-share': { cash: -60, health: 4 },
+  'penalty-health-6': { health: -6 }, 'penalty-health-4': { health: -4 }, 'penalty-rent-50': { cash: -50 }, 'penalty-friend': { spirit: -4 },
+};
+function netOf(opt: { cashDelta: number; healthDelta: number; spiritDelta?: number; itemAdd?: string; followUp?: { effect: string } }): NetVec {
+  const out: NetVec = { cash: opt.cashDelta, health: opt.healthDelta, spirit: opt.spiritDelta ?? 0, comp: 0, tool: opt.itemAdd ? 1 : 0 };
+  const fu = opt.followUp ? EFFECT_DELTA[opt.followUp.effect] ?? {} : {};
+  for (const k of ['cash', 'health', 'spirit', 'comp', 'tool'] as const) out[k] += fu[k] ?? 0;
+  return out;
+}
+function strictlyDominates(a: NetVec, b: NetVec): boolean {
+  return a.cash >= b.cash && a.health >= b.health && a.spirit >= b.spirit && a.comp >= b.comp && a.tool >= b.tool
+    && (a.cash > b.cash || a.health > b.health || a.spirit > b.spirit || a.comp > b.comp || a.tool > b.tool);
+}
+
+test('[C 平衡] g10/g11 的 A 与 B 不再严格支配,各有取舍维度', () => {
+  for (const id of ['g10', 'g11']) {
+    const g = URBAN_EVENT_GROUPS.find((x) => x.id === id)!;
+    const A = netOf(g.options[0]);
+    const B = netOf(g.options[1]);
+    assert.equal(strictlyDominates(A, B), false, `${id} A 不得严格支配 B`);
+    assert.equal(strictlyDominates(B, A), false, `${id} B 不得严格支配 A`);
+  }
+  const g10 = URBAN_EVENT_GROUPS.find((g) => g.id === 'g10')!;
+  assert.ok(g10.options[0].cashDelta < 0 && g10.options[1].cashDelta === 0, 'g10 保留付费档与免费档区分');
+});
