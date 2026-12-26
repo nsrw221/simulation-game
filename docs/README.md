@@ -2,6 +2,10 @@
 
 [试玩与安装](../README.md) · [当前交接](../NEXT.md) · [协作约定](../AGENTS.md) · [工程文档规范](DOCUMENTATION.md)
 
+## 先看方向，再看当前工作
+
+[工程总纲](DEVELOPMENT_PLAN.md)统一长期目标和推进顺序。[当前交接](../NEXT.md)记录本轮进度与下一步。历史排期只供追溯。
+
 ## 按任务开始
 
 | 我要做什么 | 建议阅读顺序 |
@@ -12,6 +16,8 @@
 | 发布与恢复 | [版本与发布规则](VERSIONING.md) → [变更日志](CHANGELOG.md) → [v0.11.0 核验](reviews/2026-12-27-release-0.11.0.md) |
 
 ## 都市人生的依据与记录
+
+- [百回合未完与提前退场复盘](phase1/tail-review.md)分开统计机会未出现、出现后仍未完成与非路线退场。
 
 - 测量方法包括 [M0 历史四策略](phase1/m0-method.md)、[M2.4 九策略与双窗口](phase1/m24-method.md)。
 - 设计与准备包括 [M2.1 审计](PHASE1_M2_1_AUDIT.md)、[代表事件](phase1/m24-events.md)、[事件与平衡验收准备](phase1/m24-gates.md)。
@@ -29,9 +35,10 @@
 
 这些材料按当时版本解读。当前操作与权限请回到页首入口。
 
+- 旧规划原稿包括[工程 v1.8](archive/development-v1.8.md)、[内容 v1.7](archive/content-v1.7.md)、[都市试点启动清单](archive/phase1-start.md)。
 - 综合研究包括 [P0 审计](AUDIT_REPORT.md)、[参考工程](REFERENCE_PROJECTS.md)、[成长系统调研](research/GROWTH_SYSTEMS_RESEARCH.md)。
 - 修仙长局见[决策稿](CULTIVATION_REVIEW.md)、[事件重复诊断](EVENT_HYBRID_AUDIT.md)、[成长基线](GROWTH_BASELINE.md)、[成本模型](GROWTH_COST_MODEL.md)。
 - P3.1 保护测试见 [A 依赖审计](P3_1_A_DEPENDENCY_AUDIT.md)、[B 特征测试](P3_1_B_TEST_REPORT.md)、[C 缺陷复现](P3_1_C_TEST_REPORT.md)。
 - 专题审查包括[组合事件](reviews/2026-12-18-event-composition.md)与[移动端时间线](reviews/2026-12-18-mobile-timeline-ui.md)。
-- 历史交接分为[截至 r43](phase1/handoff-archive-r43.md)、[r44–r52](phase1/handoff-archive-r52.md)。
+- 历史交接分为[截至 r43](phase1/handoff-archive-r43.md)、[r44–r52](phase1/handoff-archive-r52.md)、[r53 发布](archive/handoff-r53.md)。
 - 历次独立发布核验见 [0.6.0](reviews/2026-12-18-release-0.6.0.md)、[0.7.0](reviews/2026-12-18-release-0.7.0.md)、[0.7.1](reviews/2026-12-19-release-0.7.1.md)、[0.8.0](reviews/2026-12-19-release-0.8.0.md)、[0.8.5](reviews/2026-12-19-release-0.8.5.md)、[0.8.6](reviews/2026-12-19-release-0.8.6.md)、[0.9.0](reviews/2026-12-20-release-0.9.0.md)。

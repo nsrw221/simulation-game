@@ -1,9 +1,9 @@
 # 开发交接
 
-## 2026-12-27 r53 都市人生发布与文档整理
+## 2026-12-27 r54 统一规划与都市复盘
 
-制作人授权在 room/8j2sc 发布。石青（Codex）负责整合，从 v0.10.1 的 1127935 快进至已复验的 a8f2d57，在独立工作树 simulation-release0110 的 release/0.11.0 分支整理文档与版本。正式交付以 main 和附注标签 v0.11.0 同指的提交为准，部署查 [Pages 记录](https://github.com/nsrw221/simulation-game/actions/workflows/deploy-pages.yml)。
+room/8j2sc，石青（Codex）负责整合。v0.11.0 已发布，主线发布基线 ebdc0d5。[发布记录](https://github.com/nsrw221/simulation-game/releases/tag/v0.11.0)与[上一轮交接](docs/archive/handoff-r53.md)可查。当前工作树 simulation-roadmap-review，分支 phase1/roadmap-review。
 
-- 先看[发布核验](docs/reviews/2026-12-27-release-0.11.0.md)和[节律复验](docs/phase1/m24-iteration.md)。缃色与黛蓝的代码均已纳入，原三棵开发树保留。未进入 M3。
-- 下一步复盘 127 局百回合未完的最后 20 回合，并分开看 27 局主动离职和 4 局失业。保留 M0、正式策略和旧档。真人体验、真机及付费 API 未验。模型额度与重置时间未知。
-- 编辑前查[文档导航](docs/README.md)和[工程文档规范](docs/DOCUMENTATION.md)。此前交接见 [r44–r52](docs/phase1/handoff-archive-r52.md) 与 [截至 r43](docs/phase1/handoff-archive-r43.md)。
+1. 先看[工程总纲](docs/DEVELOPMENT_PLAN.md)和[文档导航](docs/README.md)。旧规划、都市启动指令和交接已归档。现行规则查[契约](docs/PHASE1_CONTRACT.md)，验收查[统一标准](docs/PHASE1_ACCEPTANCE.md)。
+2. [200 局复盘](docs/phase1/tail-review.md)已完成。127 局未完中，73 局没有出现过路线收尾行动。31 局非路线退场中 22 局首回合离职。下一步逐路线复核这 73 局的前置条件、有效窗口和互斥承诺，再决定是否调整规则。
+3. 本轮增加只读测量，游戏运行代码、M0、正式策略、旧档和已发布标签保持不变。M3 尚未验收。真人体验、真机与付费 API 未验，模型额度和重置时间未知。

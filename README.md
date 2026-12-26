@@ -2,7 +2,7 @@
 
 参照 [rockbenben/thousand-lives](https://github.com/rockbenben/thousand-lives) 与 [4thfever/cultivation-world-simulator](https://github.com/4thfever/cultivation-world-simulator) 设计的文字模拟游戏骨架。
 
-[在线试玩](https://nsrw221.github.io/simulation-game/) · [文档导航](docs/README.md) · [更新日志](docs/CHANGELOG.md) · [工程文档规范](docs/DOCUMENTATION.md)
+[在线试玩](https://nsrw221.github.io/simulation-game/) · [工程总纲](docs/DEVELOPMENT_PLAN.md) · [文档导航](docs/README.md) · [更新日志](docs/CHANGELOG.md) · [工程文档规范](docs/DOCUMENTATION.md)
 
 ## 试玩都市人生
 
