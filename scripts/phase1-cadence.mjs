@@ -117,7 +117,11 @@ function completionBucket(rows) {
   };
 }
 
-function aggregatePolicy(policyId, rows) {
+/**
+ * 纯聚合：只把已收集的单局行换算成统计结果，不读取种子、时间线或玩法状态。
+ * 导出供指标测试用固定行样本单独验证统计逻辑，避免与固定玩法基准混在一起。
+ */
+export function aggregateCadenceRows(policyId, rows) {
   const meta = POLICY_META[policyId];
   const runs = rows.length;
   const exitReasonCounts = Object.fromEntries(EXIT_REASON_KEYS.map((key) => [key, 0]));
@@ -252,7 +256,7 @@ export async function buildCadenceOutput(options = {}) {
     for (let seed = seedFrom; seed <= seedTo; seed += 1) {
       rows.push(await collectCadenceRun(policyId, seed, maxTurns));
     }
-    policies.push(aggregatePolicy(policyId, rows));
+    policies.push(aggregateCadenceRows(policyId, rows));
   }
   return {
     schema: 'phase1-m24-cadence',

@@ -6,6 +6,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+type CadenceRow = {
+  policyId: string;
+  seed: number;
+  status: string;
+  turns: number;
+  route: string;
+  exitReason: string;
+  endingRank: string;
+  overworkEntries: number;
+  forcedRestTurns: number;
+  actualDutyActions: number;
+};
+
 function runCadence(args: string[], timeout = 30000): string {
   return execFileSync(process.execPath, [resolve(ROOT, 'scripts/phase1-cadence.mjs'), ...args], {
     cwd: ROOT,
@@ -36,11 +49,142 @@ function sumValues(record: Record<string, number>): number {
   return Object.values(record).reduce((sum, value) => sum + value, 0);
 }
 
-test('[M2.4-cadence] 看海与自筹小样: 指标、重复过劳、履职分布和完成等级可复现', () => {
+test('[M2.4-cadence] 统计逻辑: 固定行样本独立验证中位数、分布和合计', async () => {
+  const cadence = await module('phase1-cadence');
+  assert.equal(typeof cadence.aggregateCadenceRows, 'function');
+  const rows: CadenceRow[] = [
+    {
+      policyId: 'random-seas', seed: 1, status: 'ended', turns: 10, route: 'career-achieved',
+      exitReason: 'career-achieved', endingRank: 'S', overworkEntries: 0, forcedRestTurns: 0,
+      actualDutyActions: 0,
+    },
+    {
+      policyId: 'random-seas', seed: 2, status: 'ended', turns: 11, route: 'career-achieved',
+      exitReason: 'career-achieved', endingRank: 'A', overworkEntries: 1, forcedRestTurns: 1,
+      actualDutyActions: 0,
+    },
+    {
+      policyId: 'random-seas', seed: 3, status: 'ended', turns: 12, route: 'stable-achieved',
+      exitReason: 'stable-achieved', endingRank: 'B', overworkEntries: 3, forcedRestTurns: 2,
+      actualDutyActions: 1,
+    },
+    {
+      policyId: 'random-seas', seed: 4, status: 'playing', turns: 13, route: 'none',
+      exitReason: 'still-playing', endingRank: 'none', overworkEntries: 1, forcedRestTurns: 0,
+      actualDutyActions: 2,
+    },
+    {
+      policyId: 'random-seas', seed: 5, status: 'ended', turns: 14, route: 'none',
+      exitReason: 'normal-exit', endingRank: 'none', overworkEntries: 2, forcedRestTurns: 2,
+      actualDutyActions: 5,
+    },
+    {
+      policyId: 'random-seas', seed: 6, status: 'ended', turns: 15, route: 'independent-achieved',
+      exitReason: 'independent-achieved', endingRank: 'S', overworkEntries: 0, forcedRestTurns: 0,
+      actualDutyActions: 8,
+    },
+  ];
+
+  const out = cadence.aggregateCadenceRows('random-seas', rows);
+  assert.equal(out.runs, 6);
+  assert.equal(out.stillPlayingRuns, 1);
+  assert.deepEqual(out.routeDistribution, { career: 2, stable: 1, independent: 1, none: 2 });
+  assert.deepEqual(out.exitReasonCounts, {
+    'career-achieved': 2,
+    'stable-achieved': 1,
+    'independent-achieved': 1,
+    'normal-exit': 1,
+    'still-playing': 1,
+    'unexpected-death': 0,
+  });
+  assert.deepEqual(out.overwork, {
+    runs: 4,
+    repeatedRuns: 2,
+    entries: 7,
+    byRunDistribution: { '0': 2, '1': 2, '2': 1, '3': 1 },
+  });
+  assert.deepEqual(out.forcedRest, {
+    runs: 3,
+    turns: 5,
+    byRunDistribution: { '0': 3, '1': 1, '2': 2 },
+  });
+  assert.deepEqual(out.completion, {
+    runs: 4,
+    medianTurns: 11.5,
+    turnHistogram: { '10': 1, '11': 1, '12': 1, '15': 1 },
+    endingRankDistribution: { A: 1, B: 1, S: 2 },
+    byRoute: {
+      career: {
+        runs: 2,
+        medianTurns: 10.5,
+        turnHistogram: { '10': 1, '11': 1 },
+        endingRankDistribution: { A: 1, S: 1 },
+      },
+      stable: {
+        runs: 1,
+        medianTurns: 12,
+        turnHistogram: { '12': 1 },
+        endingRankDistribution: { B: 1 },
+      },
+      independent: {
+        runs: 1,
+        medianTurns: 15,
+        turnHistogram: { '15': 1 },
+        endingRankDistribution: { S: 1 },
+      },
+    },
+  });
+  assert.deepEqual(out.actualDutyActions, {
+    runs: 6,
+    distribution: { '0': 2, '1': 1, '2': 1, '5': 1, '8': 1 },
+    median: 1.5,
+    minimum: 0,
+    maximum: 8,
+    total: 16,
+  });
+
+  const empty = cadence.aggregateCadenceRows('independent-debt-free', []);
+  assert.equal(empty.runs, 0);
+  assert.equal(empty.stillPlayingRuns, 0);
+  assert.deepEqual(empty.routeDistribution, { career: 0, stable: 0, independent: 0, none: 0 });
+  assert.deepEqual(empty.exitReasonCounts, {
+    'career-achieved': 0,
+    'stable-achieved': 0,
+    'independent-achieved': 0,
+    'normal-exit': 0,
+    'still-playing': 0,
+    'unexpected-death': 0,
+  });
+  assert.deepEqual(empty.overwork, {
+    runs: 0, repeatedRuns: 0, entries: 0, byRunDistribution: {},
+  });
+  assert.deepEqual(empty.forcedRest, {
+    runs: 0, turns: 0, byRunDistribution: {},
+  });
+  assert.deepEqual(empty.completion, {
+    runs: 0,
+    medianTurns: null,
+    turnHistogram: {},
+    endingRankDistribution: {},
+    byRoute: {
+      career: { runs: 0, medianTurns: null, turnHistogram: {}, endingRankDistribution: {} },
+      stable: { runs: 0, medianTurns: null, turnHistogram: {}, endingRankDistribution: {} },
+      independent: { runs: 0, medianTurns: null, turnHistogram: {}, endingRankDistribution: {} },
+    },
+  });
+  assert.deepEqual(empty.actualDutyActions, {
+    runs: 0, distribution: {}, median: null, minimum: null, maximum: null, total: 0,
+  });
+});
+
+test('[M2.4-cadence] 固定样本基准 aeaa0f1: 旧玩法数值(44 回合/25 次履职)单独成组', () => {
+  // 这些数值绑定 aeaa0f1 的固定种子玩法行为,不是统计公式正确性的证据。
+  // 玩法有意变更导致失败时,先对照 /tmp 旧基准确认差异再更新本组;
+  // 统计口径由「统计逻辑」与「轨迹核对」两个测试独立保护。
   const args = ['--seeds=1-3', '--max-turns=100'];
   const first = runCadence(args);
   const second = runCadence(args);
-  assert.equal(first, second, '小样输出必须逐字节可复现');
+  assert.equal(first, second, '固定样本输出必须逐字节可复现');
   const out = JSON.parse(first);
   assert.equal(out.schema, 'phase1-m24-cadence');
   assert.equal(out.diagnosticOnly, true);
@@ -53,23 +197,8 @@ test('[M2.4-cadence] 看海与自筹小样: 指标、重复过劳、履职分布
   assert.equal(JSON.stringify(out).includes('generatedAt'), false);
 
   const byId = Object.fromEntries(out.policies.map((policy: { id: string }) => [policy.id, policy]));
-  for (const policy of out.policies) {
-    assert.equal(policy.runs, 3);
-    assert.equal(sumValues(policy.routeDistribution), policy.runs);
-    assert.equal(sumValues(policy.exitReasonCounts), policy.runs);
-    assert.equal(sumValues(policy.overwork.byRunDistribution), policy.runs);
-    assert.equal(sumValues(policy.forcedRest.byRunDistribution), policy.runs);
-    assert.equal(sumValues(policy.actualDutyActions.distribution), policy.runs);
-    assert.ok(policy.overwork.repeatedRuns <= policy.overwork.runs);
-    assert.ok(policy.forcedRest.runs <= policy.runs);
-    const byRouteRuns = Object.values(policy.completion.byRoute)
-      .reduce((sum: number, bucket: any) => sum + bucket.runs, 0);
-    assert.equal(byRouteRuns, policy.completion.runs);
-    assert.equal(sumValues(policy.completion.turnHistogram), policy.completion.runs);
-    assert.equal(sumValues(policy.completion.endingRankDistribution), policy.completion.runs);
-  }
-
   const sea = byId['random-seas'];
+  assert.equal(sea.runs, 3);
   assert.equal(sea.stillPlayingRuns, 3);
   assert.deepEqual(sea.routeDistribution, { career: 0, stable: 0, independent: 0, none: 3 });
   assert.deepEqual(sea.exitReasonCounts, {
@@ -105,6 +234,7 @@ test('[M2.4-cadence] 看海与自筹小样: 指标、重复过劳、履职分布
   });
 
   const solo = byId['independent-debt-free'];
+  assert.equal(solo.runs, 3);
   assert.equal(solo.stillPlayingRuns, 0);
   assert.deepEqual(solo.routeDistribution, { career: 0, stable: 0, independent: 3, none: 0 });
   assert.equal(solo.exitReasonCounts['independent-achieved'], 3);
@@ -136,18 +266,18 @@ test('[M2.4-cadence] 看海与自筹小样: 指标、重复过劳、履职分布
     maximum: 25,
     total: 75,
   });
-});
 
-test('[M2.4-cadence] 短回合样本支持且与既有两条路径逐局一致', async () => {
-  const out = JSON.parse(runCadence(['--seeds=1-2', '--max-turns=10']));
-  assert.deepEqual(out.seeds, { from: 1, to: 2, count: 2 });
-  assert.equal(out.maxTurns, 10);
-  const byId = Object.fromEntries(out.policies.map((policy: { id: string }) => [policy.id, policy]));
-  const sea = byId['random-seas'];
-  assert.equal(sea.stillPlayingRuns, 2);
-  assert.equal(sea.completion.runs, 0);
-  assert.equal(sea.completion.medianTurns, null);
-  assert.deepEqual(sea.actualDutyActions, {
+  const short = JSON.parse(runCadence(['--seeds=1-2', '--max-turns=10']));
+  assert.deepEqual(short.seeds, { from: 1, to: 2, count: 2 });
+  assert.equal(short.maxTurns, 10);
+  const shortById = Object.fromEntries(
+    short.policies.map((policy: { id: string }) => [policy.id, policy]),
+  );
+  const shortSea = shortById['random-seas'];
+  assert.equal(shortSea.stillPlayingRuns, 2);
+  assert.equal(shortSea.completion.runs, 0);
+  assert.equal(shortSea.completion.medianTurns, null);
+  assert.deepEqual(shortSea.actualDutyActions, {
     runs: 2,
     distribution: { '0': 1, '1': 1 },
     median: 0.5,
@@ -155,11 +285,11 @@ test('[M2.4-cadence] 短回合样本支持且与既有两条路径逐局一致',
     maximum: 1,
     total: 1,
   });
-  const solo = byId['independent-debt-free'];
-  assert.equal(solo.stillPlayingRuns, 2);
-  assert.equal(solo.completion.runs, 0);
-  assert.equal(solo.completion.medianTurns, null);
-  assert.deepEqual(solo.actualDutyActions, {
+  const shortSolo = shortById['independent-debt-free'];
+  assert.equal(shortSolo.stillPlayingRuns, 2);
+  assert.equal(shortSolo.completion.runs, 0);
+  assert.equal(shortSolo.completion.medianTurns, null);
+  assert.deepEqual(shortSolo.actualDutyActions, {
     runs: 2,
     distribution: { '3': 2 },
     median: 3,
@@ -167,6 +297,93 @@ test('[M2.4-cadence] 短回合样本支持且与既有两条路径逐局一致',
     maximum: 3,
     total: 6,
   });
+});
+
+test('[M2.4-cadence] 轨迹核对: 统计与逐回合选择和终局时间线一致', async () => {
+  const cadence = await module('phase1-cadence');
+  const strategies = await module('phase1-strategies');
+  const paths = await module('phase1-paths');
+
+  for (const seed of [1, 2, 3]) {
+    const base = await strategies.simulateSeedForCheck('random-seas', seed, 100, true);
+    const row = await cadence.collectCadenceRun('random-seas', seed, 100);
+    assert.equal(base.trace.turns.length, base.summary.turns);
+    assert.equal(base.finalState.timeline.length, base.summary.turns);
+
+    let workBefore = strategies.createObservationInitialState(seed).life?.work ?? 'normal';
+    let overworkEntries = 0;
+    let forcedRestTurns = 0;
+    let actualDutyActions = 0;
+    for (const played of base.trace.turns) {
+      const workAfter = played.after.life?.work;
+      if (workAfter === 'overwork' && workBefore !== 'overwork') overworkEntries += 1;
+      workBefore = workAfter;
+      if (played.selectedId === 'life:rest') forcedRestTurns += 1;
+      if (played.selectedId === 'life:steady-work') actualDutyActions += 1;
+    }
+    const timelineForcedRests = base.finalState.timeline
+      .filter((entry: { eventId?: string }) => entry.eventId === 'life-rest').length;
+    const timelineDuties = base.finalState.timeline
+      .filter((entry: { eventId?: string }) => entry.eventId === 'life-steady-work').length;
+
+    assert.equal(row.policyId, 'random-seas');
+    assert.equal(row.seed, seed);
+    assert.equal(row.status, base.summary.status);
+    assert.equal(row.turns, base.summary.turns);
+    assert.equal(row.route, base.summary.route);
+    assert.equal(row.exitReason, base.summary.exitReason);
+    assert.equal(row.endingRank, base.summary.endingRank?.rank ?? 'none');
+    assert.equal(row.overworkEntries, base.summary.rest.overworkEntries);
+    assert.equal(row.overworkEntries, overworkEntries);
+    assert.equal(row.forcedRestTurns, base.summary.rest.forcedRestTurns);
+    assert.equal(row.forcedRestTurns, forcedRestTurns);
+    assert.equal(row.forcedRestTurns, timelineForcedRests);
+    assert.equal(row.actualDutyActions, actualDutyActions);
+    assert.equal(row.actualDutyActions, timelineDuties);
+  }
+
+  for (const seed of [1, 2, 3]) {
+    const base = await paths.simulatePathRun('independent-debt-free', seed, 100);
+    const row = await cadence.collectCadenceRun('independent-debt-free', seed, 100);
+    assert.equal(base.finalState.timeline.length, base.summary.turns);
+    const timelineForcedRests = base.finalState.timeline
+      .filter((entry: { eventId?: string }) => entry.eventId === 'life-rest').length;
+    const timelineDuties = base.finalState.timeline
+      .filter((entry: { eventId?: string }) => entry.eventId === 'life-steady-work').length;
+
+    assert.equal(row.policyId, 'independent-debt-free');
+    assert.equal(row.seed, seed);
+    assert.equal(row.status, base.summary.status);
+    assert.equal(row.turns, base.summary.turns);
+    assert.equal(row.route, base.summary.route);
+    assert.equal(row.exitReason, base.summary.exitReason);
+    assert.equal(row.endingRank, base.summary.endingRank?.rank ?? 'none');
+    assert.equal(row.overworkEntries, base.summary.rest.overworkEntries);
+    assert.equal(row.forcedRestTurns, base.summary.rest.forcedRestTurns);
+    assert.equal(row.forcedRestTurns, timelineForcedRests);
+    assert.equal(row.actualDutyActions, timelineDuties);
+  }
+});
+
+test('[M2.4-cadence] 复用路径: 短回合样本与两条既有路径逐局一致且结构自洽', async () => {
+  const out = JSON.parse(runCadence(['--seeds=1-2', '--max-turns=10']));
+  assert.deepEqual(out.seeds, { from: 1, to: 2, count: 2 });
+  assert.equal(out.maxTurns, 10);
+  for (const policy of out.policies) {
+    assert.equal(policy.runs, 2);
+    assert.equal(sumValues(policy.routeDistribution), policy.runs);
+    assert.equal(sumValues(policy.exitReasonCounts), policy.runs);
+    assert.equal(sumValues(policy.overwork.byRunDistribution), policy.runs);
+    assert.equal(sumValues(policy.forcedRest.byRunDistribution), policy.runs);
+    assert.equal(sumValues(policy.actualDutyActions.distribution), policy.runs);
+    assert.ok(policy.overwork.repeatedRuns <= policy.overwork.runs);
+    assert.ok(policy.forcedRest.runs <= policy.runs);
+    const byRouteRuns = Object.values(policy.completion.byRoute)
+      .reduce((sum: number, bucket: any) => sum + bucket.runs, 0);
+    assert.equal(byRouteRuns, policy.completion.runs);
+    assert.equal(sumValues(policy.completion.turnHistogram), policy.completion.runs);
+    assert.equal(sumValues(policy.completion.endingRankDistribution), policy.completion.runs);
+  }
 
   const cadence = await module('phase1-cadence');
   const strategies = await module('phase1-strategies');
