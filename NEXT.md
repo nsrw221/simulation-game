@@ -2,6 +2,8 @@
 
 ## 2026-12-26 r45 M2.4 继续打磨（room/tbd9q，t067kg）
 
+**续记**　t067kg 交接提交 `f653b27`。茉莉已接手并完成 t9lbn9 开发，自测候选 `phase1/m24-guidance @ 2b78fcf`，596/596、构建、差异检查均通过。Chromium 390/1280 实测预支、准备、刷新、低精力、强休与恢复，未测真机。薄荷完成 tbwbvh 后执行 trmu0p 只读独审。te0jd1 须核对该结论后才能放行界面，禁止自审签收。
+
 制作人要求安排开发。茉莉（Codex）统筹、唯一整合并编辑本交接，荔枝第二顺位。以本地 `simulation-m24-control` 的 `5f7d2b9ca2c6746ca2fc929612c604d1fd8b12e3` 为共同起点。远端 integration 仍为 `eaf7024`，本轮核对差异格式和 M0 基准文件、脚本无改动。沿用 r44 的 593 项测试与[冻结报告](docs/phase1/m24-report.md)，未重跑，不作新批次验收。
 
 - `t067kg` 茉莉在 `phase1/m24-handoff` 仅写 NEXT.md。旧任务截至 tei8x7 和 tydf3p 均已结项，无需再合旧草稿。
