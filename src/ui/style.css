@@ -696,3 +696,8 @@ body.game-active { overflow: hidden; }
 }
 .choice.rest-choice { border-color: #b08a4d; background: #2f281b; color: #fff1d6; }
 .choice.rest-choice:active { background: #3d3221; }
+
+.life-funding-tip, .life-energy-tip { margin: 6px 0 0; font-size: .8rem; line-height: 1.55; overflow-wrap: anywhere; }
+.life-funding-tip { border-top: 1px solid #32404d; padding-top: 5px; color: #bdcbd8; }
+.life-funding-tip strong { color: #9bdcc9; }
+.life-energy-tip { color: #f6c481; }
