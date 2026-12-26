@@ -364,7 +364,7 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'sign-exclusive': {
       id, label: '独家签约', needs: [],
-      costs: ['绑定独家合作'],
+      costs: [life?.contract === 2 ? '绑定独家合作' : '签约获得现金 1500'],
       risks: life?.contract === 2
         ? (life.commitments.includes('exclusive-signed')
           ? ['已签独家协议', '与留任路线互斥']
@@ -690,10 +690,11 @@ export const urbanLifeRules: LifeRules = {
         const amount = Math.min(URBAN_RETURN_CAP, life.debt);
         const cleared = life.debt - amount <= 0;
         const hadProjectSponsor = life.commitments.includes('project-sponsor');
+        const completesProject = cleared && (life.contract !== 2 || hadProjectSponsor);
         tx = applyLifeTransaction(life, turn, {
           cash: -amount, debt: -amount,
           ...(cleared && hadProjectSponsor ? { commitments: { remove: ['project-sponsor'] } } : {}),
-          ...(cleared && hadProjectSponsor ? { goals: [{ id: 'project', status: 'achieved', since: turn }] } : {}),
+          ...(completesProject ? { goals: [{ id: 'project', status: 'achieved', since: turn }] } : {}),
           history,
         });
         break;
