@@ -234,3 +234,72 @@ test('[C 平衡] g10/g11 的 A 与 B 不再严格支配,各有取舍维度', () 
   const g10 = URBAN_EVENT_GROUPS.find((g) => g.id === 'g10')!;
   assert.ok(g10.options[0].cashDelta < 0 && g10.options[1].cashDelta === 0, 'g10 保留付费档与免费档区分');
 });
+
+test('[t4uicn 配对提示] g09-g12 无配对组 x 不声称配对保留,标签不变', () => {
+  for (const id of ['g09', 'g10', 'g11', 'g12']) {
+    const st = openEventGroup(id, 1000);
+    const g = URBAN_EVENT_GROUPS.find((x) => x.id === id)!;
+    const xOffer = urbanLifeRules.offers(st).find((o) => o.id === `ev-${id}-x`)!;
+    assert.equal(xOffer.label, `${g.title}:${g.exit.name}`, `${id} label 兼容不变`);
+    const text = [...xOffer.costs, ...xOffer.risks].join('；');
+    assert.doesNotMatch(text, /配对|对方/, `${id} 无配对不应提及配对窗口保留`);
+  }
+});
+
+test('[t4uicn 配对提示] g01-x 后伙伴 g02 已关闭信息如实,不再声称本组关闭对方或过窗两组均错过', () => {
+  const g1 = openEventGroup('g01', 1000);
+  const afterX = resolveEventDirect(g1, 'ev-g01-x');
+  assert.equal(afterX.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
+  const offers = urbanLifeRules.offers(afterX);
+  const a2 = offers.find((o) => o.id === 'ev-g02-a')!;
+  const x2 = offers.find((o) => o.id === 'ev-g02-x')!;
+  assert.equal(a2.label, '季度项目奖金:领个人项目奖金');
+  assert.equal(x2.label, '季度项目奖金:放弃本次分配');
+  const aText = [...a2.costs, ...a2.risks].join('；');
+  const xText = [...x2.costs, ...x2.risks].join('；');
+  assert.doesNotMatch(aText, /关闭对方|两组均错过/, '伙伴已 declined 后不再声称能关闭对方或两组均错过');
+  assert.match(aText, /已关闭|已关闭不再/, 'A/B 提示对方已关闭');
+  assert.doesNotMatch(xText, /配对窗口仍保留/, 'x 不再声称配对窗口仍保留');
+  assert.match(xText, /已关闭/, 'x 说明配对已关闭');
+
+  // 行为对照: 此时选 g02-a 不再改 g01 状态,也不写假 mutex 因果
+  const afterA2 = resolveEventDirect(afterX, 'ev-g02-a');
+  assert.equal(afterA2.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
+  assert.ok(!afterA2.life!.causes!.some((c) => c.result === 'mutex-g02-closes-g01' && c.turn === afterX.turn && c.change.some((ch) => ch.path === 'opp-ev-g01.status')), '不写假关闭因果');
+});
+
+test('[t4uicn 配对提示] 伙伴仅剩最后1回合时 x 不再误称保留,文案与当轮结算结果一致', async () => {
+  const storage = memoryStorage();
+  const session = new GameSession(makeDeps(storage));
+  await session.start('local', false, (s) => ({ ...s, seed: 20, rngState: 20 }), { phase1Rules: true, storyEvents: false });
+  const findOffer = (offerId: string) => urbanLifeRules.offers(session.getState()!).find((o) => o.id === offerId)!;
+
+  while (true) {
+    const st = session.getState()!;
+    const opp1 = st.life!.opportunities!.find((o) => o.id === 'opp-ev-g01');
+    if (opp1?.status === 'offered' && opp1.windowLeft === 1) break;
+    const ids = st.pending!.choices.map((c) => c.id);
+    const pick = ids.find((id) => !id.startsWith('life:ev-'))!;
+    assert.ok(pick, '有可点的非事件选项');
+    assert.equal((await session.choose(pick)).ok, true);
+  }
+
+  // 中间态 windowLeft=2 对照: x 后对方确实仍开放,应允许写保留
+  const twoState = openEventGroup('g01', 1000);
+  const twoAfter1 = stepEventWorld(twoState);
+  assert.equal(twoAfter1.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.windowLeft, 2);
+  assert.match([...urbanLifeRules.offers(twoAfter1).find((o) => o.id === 'ev-g01-x')!.costs].join('；'), /保留|不影响/);
+
+  // 最后 1 回合: x 后对方当轮倒计时归零 missed,文案不得声称保留
+  const xOffer = findOffer('ev-g01-x');
+  const xText = [...xOffer.costs, ...xOffer.risks].join('；');
+  assert.doesNotMatch(xText, /配对窗口仍保留/, '最后 1 回合 x 不得声称配对窗口仍保留');
+  assert.match(xText, /本轮|本回合|最后/, '文案指出对方窗口本轮到期');
+  assert.match(xText, /关闭|错过|到期/, '文案指出对方也会关闭/错过');
+
+  const r = await session.choose('life:ev-g01-x');
+  assert.equal(r.ok, true);
+  const after = session.getState()!;
+  assert.equal(after.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
+  assert.equal(after.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'missed', '实测 x 当轮后伙伴因窗口到期 missed,与文案一致');
+});

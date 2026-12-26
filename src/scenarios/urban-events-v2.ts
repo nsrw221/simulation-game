@@ -1,5 +1,5 @@
 import { decodeLife } from '../core/life-contract.js';
-import { applyLifeTransaction, enterOverworkInsteadOfEnding, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
+import { applyLifeTransaction, enterOverworkInsteadOfEnding, LIFE_CHOICE_PREFIX, REST_EVENT_ID } from '../core/life-runtime.js';
 import type { LifeCauseChange, LifeCheck, LifeCommand, LifeOffer, LifeResult, LifeState, WorldState } from '../core/types.js';
 import { appendCauseRecord } from './urban-causes.js';
 
@@ -240,9 +240,16 @@ export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
     if (!isWindowOpen(state, group)) continue;
     const opp = findOpp(state, group.id)!;
     const windowText = `窗口剩余 ${opp.windowLeft} 个可行动回合`;
-    const pairText = group.pair
-      ? `；互斥「${GROUP_MAP.get(group.pair)!.title}」:选本组任一行动关闭对方,过窗未选则两组均错过`
-      : '';
+    const partner = group.pair ? GROUP_MAP.get(group.pair)! : undefined;
+    const partnerOpen = partner !== undefined && isWindowOpen(state, partner);
+    const isRestPending = state.pending?.eventId === REST_EVENT_ID;
+    const partnerLeftAfterThisTurn = partnerOpen
+      ? (isRestPending ? partnerOppLeft(state, partner!.id) : Math.max(0, partnerOppLeft(state, partner!.id) - 1))
+      : 0;
+    const pairText = !partner ? ''
+      : partnerOpen
+        ? `；互斥「${partner.title}」:选本组任一行动关闭对方,过窗未选则两组均错过`
+        : `；互斥「${partner.title}」已关闭,本组选择不再影响对方`;
     for (const option of group.options) {
       const blocked = optionBlocker(state, group, option.key);
       const fuText = option.followUp ? `${option.followUp.delay} 回合后:${EFFECT_TEXT[option.followUp.effect]}` : '无延迟结算';
@@ -257,19 +264,34 @@ export function urbanV2EventOffers(state: Readonly<WorldState>): LifeOffer[] {
       });
     }
     const exitBlocked = optionBlocker(state, group, 'x');
+    const exitDelay = group.exit.followUp ? `${group.exit.followUp.delay} 回合后 ${EFFECT_TEXT[group.exit.followUp.effect]}` : '无延迟后果';
+    let exitCost = '放弃本组窗口';
+    let exitLead = `拒绝后果:${exitDelay}；本组不再重推`;
+    if (partner && partnerOpen && partnerLeftAfterThisTurn > 0) {
+      exitCost = '仅放弃本组,不影响配对窗口';
+      exitLead = `拒绝后果(仅拒本组,配对窗口仍保留):${exitDelay}；本组不再重推`;
+    } else if (partner && partnerOpen) {
+      exitCost = '仅放弃本组（对方窗口本轮到期）';
+      exitLead = `拒绝后果:${exitDelay}；本组不再重推（对方窗口也仅剩本回合，本次行动后同因过窗关闭）`;
+    } else if (partner) {
+      exitCost = '放弃本组窗口（配对已关闭）';
+      exitLead = `拒绝后果:${exitDelay}；本组不再重推（配对已关闭，本项不再影响对方）`;
+    }
     list.push({
       id: `ev-${group.id}-x`,
       label: `${group.title}:${group.exit.name}`,
       needs: [],
-      costs: ['仅放弃本组,不影响配对窗口'],
-      risks: [group.exit.followUp
-        ? `拒绝后果(仅拒本组,配对窗口仍保留):${group.exit.followUp.delay} 回合后 ${EFFECT_TEXT[group.exit.followUp.effect]}；本组不再重推`
-        : '本组不再重推(配对窗口仍保留)', windowText],
+      costs: [exitCost],
+      risks: [exitLead, windowText],
       goals: [],
       ...(exitBlocked ? { blocked: exitBlocked } : {}),
     });
   }
   return list;
+}
+
+function partnerOppLeft(state: Readonly<WorldState>, groupId: string): number {
+  return findOpp(state, groupId)?.windowLeft ?? 0;
 }
 
 /** 拒绝项与 A/B 共用同一并发延迟权限槽。 */
