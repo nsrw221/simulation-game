@@ -1,4 +1,12 @@
 # simulation-game 开发续接
+## 2026-12-27 r51 M2.4 接管（room/8j2sc，tgg4jq）
+
+制作人要求接管工程。原协调人茉莉在 r50 停工交接，石青（Codex）从本房间领取 tgg4jq 起负责协调与唯一整合，继续使用本树 phase1/m24-iteration。以下为接手时快照，完整验收顺序见 r50。
+
+- 远端只读回查 main 为 1127935，phase1/m24-repair 为 5bdd438，与三树共同基线一致。iteration、cadence、measure 三支尚未推送。
+- iteration 在 0ddf20c 干净，代码 8b77c9a。已核对事件提前条件及限时入口定位，npm test 624/624，npm run build 通过（仍有大包警告），git diff --check 5bdd438..HEAD 通过。结果仅覆盖整合前本树。
+- 缃色接续 a3（tpfn1x），保留 cadence 的两个在途文件，另独审 8b77c9a。黛蓝接续 a4（tx4528），从 measure 干净提交 aeaa0f1 留存原始测量。两项完成后由石青执行 teo8jk 独审、整合与复验。尚未验收或进入 M3。
+- 本房间席位和终端可用，实际后端模型、余额、重置与限流读数未知，未调用付费游戏 API。
 
 ## 2026-12-27 r50 M2.4 迭代中途交接（room/tbd9q）
 
