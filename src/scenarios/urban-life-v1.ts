@@ -1,6 +1,6 @@
 import { clampGrowthStat } from '../core/stat-capacity.js';
 import { decodeLife } from '../core/life-contract.js';
-import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
+import { applyLifeTransaction, LIFE_CHOICE_PREFIX, REST_EVENT_ID } from '../core/life-runtime.js';
 import { opportunityOpen, settleOpportunity, type LifeOpportunitySpec } from '../core/life-opportunity.js';
 import { projectNpcVisibility } from './urban-npc.js';
 import {
@@ -36,6 +36,8 @@ export const URBAN_RETURN_CAP = 500;
 export const URBAN_REVIEW_COOLDOWN = 2;
 export const URBAN_EXCLUSIVE_SIGNING = 1500;
 export const URBAN_RETENTION_BONUS = 10;
+export const URBAN_PROFICIENCY_BONUS = 25;
+export const URBAN_REST_WORK_BUFFER = 32;
 
 type OfferId =
   | 'apply-review' | 'take-referral' | 'reapply-review' | 'accept-review' | 'defer-review' | 'decline-review'
@@ -287,11 +289,30 @@ function projectIncome(state: Readonly<WorldState>) {
   return Math.min(400, rate + (life.commitments.includes('tool-ready') ? 100 : 0));
 }
 
+/** 熟练津贴在既有「履职三次且主管好感 60」津贴之上叠加:还需专业 55/人脉 45/备好工具。 */
+function hasDutyProficiency(state: Readonly<WorldState>, life: NonNullable<WorldState['life']>): boolean {
+  const me = state.characters[state.playerId];
+  return life.commitments.includes('duty-3')
+    && (state.characters['npc-mentor']?.affinity ?? 0) >= 60
+    && (me.stats.comprehension >= 55 || me.stats.spirit >= 45 || life.commitments.includes('tool-ready'));
+}
+
 function dutyIncome(state: Readonly<WorldState>) {
-  if (state.life?.contract !== 2) return 100;
+  const life = state.life;
+  if (life?.contract !== 2) return 100;
   const base = { 收缩: 50, 平稳: 65, 旺季: 80 }[urbanMarket(state)];
-  const retention = state.life.commitments.includes('stay-kept') ? URBAN_RETENTION_BONUS : 0;
-  return base + retention + (state.life.commitments.includes('duty-3') && (state.characters['npc-mentor']?.affinity ?? 0) >= 60 ? 10 : 0);
+  const retention = life.commitments.includes('stay-kept') ? URBAN_RETENTION_BONUS : 0;
+  const proficiency = hasDutyProficiency(state, life) ? URBAN_PROFICIENCY_BONUS : 0;
+  return base + retention + (life.commitments.includes('duty-3') && (state.characters['npc-mentor']?.affinity ?? 0) >= 60 ? 10 : 0)
+    + proficiency;
+}
+
+/** 经历过强制休整后学会真正休息:精力 20–49 档恢复 16,其余口径不变。 */
+function maintainHealthRecovery(state: Readonly<WorldState>): number {
+  if (state.life?.contract !== 2) return 8;
+  const health = player(state).stats.health;
+  if (health < 20 || health >= 50) return 8;
+  return state.timeline.some((entry) => entry.eventId === REST_EVENT_ID) ? 16 : 8;
 }
 
 function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
@@ -387,11 +408,11 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     resign: resignationOffer(state),
     'steady-work': {
       id, label: '稳健履职', needs: ['工作状态正常'],
-      costs: ['精力 2'], risks: market ? [`订单${market}，收入 ${dutyIncome(state)}，履职三次后主管好感达 60 可获津贴`] : [], goals: [],
+      costs: ['精力 2'], risks: market ? [`订单${market}，收入 ${dutyIncome(state)}，履职三次后主管好感达 60 可获津贴；主管好感 60 且专业 55/人脉 45/备好工具再享熟练津贴 +${URBAN_PROFICIENCY_BONUS}`] : [], goals: [],
     },
     'maintain-health': {
       id, label: '规律作息', needs: [],
-      costs: ['现金 50'], risks: [], goals: [],
+      costs: ['现金 50'], risks: [`恢复精力 ${maintainHealthRecovery(state)}（经历强制休整后 20–49 档加强恢复）`], goals: [],
     },
     'care-relation': {
       id, label: '维护关系', needs: [],
@@ -403,7 +424,12 @@ function offerOf(state: Readonly<WorldState>, id: OfferId): LifeOffer {
     },
     'indie-prep': {
       id, label: '独立项目准备', needs: [],
-      costs: ['现金 200'], risks: ['占用积蓄'], goals: [],
+      costs: ['现金 200'],
+      risks: (() => {
+        const steps = life?.commitments.filter((item) => item.startsWith('indie-step')).length ?? 0;
+        return [`分阶段兑现第 ${Math.min(3, steps + 1)}/3 段：主管好感 60 以上时周主管好感 +3`, '占用积蓄'];
+      })(),
+      goals: [],
     },
     'go-independent': {
       id, label: '走独立', needs: ['完成三次独立准备', '专业 55', '人脉 45', '现金 800'],
@@ -517,6 +543,18 @@ export const urbanLifeRules: LifeRules = {
       next.flags = next.flags.filter(flag => !departureFlags.includes(flag));
     }
     advanceUrbanV2Events(next);
+    if (next.life?.contract === 2 && next.status === 'playing'
+      && next.timeline.at(-1)?.eventId === REST_EVENT_ID) {
+      const me = next.characters[next.playerId];
+      if (me.stats.health > 0 && me.stats.health < URBAN_REST_WORK_BUFFER) {
+        // 时间线差值在结算时已按恢复下限算好,这里把返岗缓冲一并计入,保证显示与实收一致。
+        const raised = URBAN_REST_WORK_BUFFER - me.stats.health;
+        me.stats.health = URBAN_REST_WORK_BUFFER;
+        const delta = next.timeline.at(-1)?.deltas.find((item) => item.key === 'health');
+        if (delta) delta.delta += raised;
+        else next.timeline.at(-1)?.deltas.push({ key: 'health', label: '精力', delta: raised });
+      }
+    }
   },
 
   offers(state) {
@@ -736,7 +774,7 @@ export const urbanLifeRules: LifeRules = {
         break;
       }
       case 'maintain-health':
-        me.stats.health = Math.min(100, me.stats.health + 8);
+        me.stats.health = Math.min(100, me.stats.health + maintainHealthRecovery(state));
         tx = applyLifeTransaction(life, turn, { cash: -50, history });
         break;
       case 'care-relation': {
@@ -767,6 +805,10 @@ export const urbanLifeRules: LifeRules = {
           commitments: { add: [nextStep, ...(steps + 1 >= 3 ? ['indie-ready' as const] : [])] },
           history,
         });
+        const mentor = next.characters['npc-mentor'];
+        if (next.life?.contract === 2 && mentor && (mentor.affinity ?? 0) >= 60) {
+          mentor.affinity = Math.min(100, (mentor.affinity ?? 0) + 3);
+        }
         break;
       }
       case 'go-independent':
