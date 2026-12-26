@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from './core/session.js';
 import { LocalDriver } from './core/local-driver.js';
+import { createGame } from './core/engine.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
 import { urbanLifeRules, urbanLifePriority } from './scenarios/urban-life-v1.js';
 import type { KeyValueStorage } from './core/storage.js';
@@ -49,6 +50,26 @@ function offerOf(state: WorldState, id: string) {
   const offer = urbanLifeRules.offers(state).find((item) => item.id === id);
   assert.ok(offer, `缺少人生选项 ${id}`);
   return offer;
+}
+
+function legacyLifeState(seed = 7): WorldState {
+  const state = createGame(scenario, 'local', seed, { phase1Rules: true, storyEvents: true });
+  state.life = {
+    contract: 1,
+    catalog: 'urban-v1',
+    stories: true,
+    goals: [
+      { id: 'promotion', status: 'available', since: 0 },
+      { id: 'project', status: 'available', since: 0 },
+    ],
+    cash: 0,
+    debt: 0,
+    items: {},
+    commitments: [],
+    work: 'normal',
+    history: [],
+  };
+  return state;
 }
 
 async function resolveLife(state: WorldState, choiceId: string): Promise<LifeResult> {
@@ -177,4 +198,57 @@ test('[ttvmxe] 留任津贴每回合实际增加稳健履职收入 10', async ()
     10,
     '选择留任后的每次稳健履职应比不留任多 10 现金',
   );
+});
+
+test('[tldssc] 旧契约=1签约保留原费用文案与无债务语义', async () => {
+  const legacy = legacyLifeState(7);
+  const legacySign = offerOf(legacy, 'sign-exclusive');
+  assert.deepEqual(legacySign.costs, ['签约获得现金 1500'], 'v1旧文案不能改成绑定独家合作');
+  assert.deepEqual(legacySign.risks, ['与留任路线互斥']);
+
+  const signed = await resolveLife(legacy, 'life:sign-exclusive');
+  assert.equal(signed.ok, true);
+  if (!signed.ok) return;
+  assert.equal(signed.state.life!.cash, 1500);
+  assert.equal(signed.state.life!.debt, 0, 'v1旧签约不新增签约金债务');
+  assert.ok(signed.state.life!.commitments.includes('exclusive-signed'));
+
+  const modernSession = await start(7);
+  const modernSign = offerOf(modernSession.getState()!, 'sign-exclusive');
+  assert.deepEqual(modernSign.costs, ['绑定独家合作'], 'v2仍使用新文案');
+});
+
+test('[tldssc] 同种清偿状态：v1记项目达成；v2无项目方不误记', async () => {
+  const base = createGame(scenario, 'local', 7, { phase1Rules: true, storyEvents: true });
+  base.life!.cash = 500;
+  base.life!.debt = 500;
+  base.life!.commitments = ['exclusive-signed'];
+  const modern = structuredClone(base);
+  const legacy = structuredClone(base);
+  legacy.life = {
+    contract: 1,
+    catalog: 'urban-v1',
+    stories: true,
+    goals: structuredClone(base.life!.goals),
+    cash: 500,
+    debt: 500,
+    items: {},
+    commitments: ['exclusive-signed'],
+    work: 'normal',
+    history: [],
+  };
+
+  const legacyCleared = await resolveLife(legacy, 'life:project-return');
+  assert.equal(legacyCleared.ok, true);
+  if (!legacyCleared.ok) return;
+  assert.equal(legacyCleared.state.life!.debt, 0);
+  assert.equal(legacyCleared.state.life!.goals.find((goal) => goal.id === 'project')?.status, 'achieved',
+    'v1清偿保持记项目达成,不套用v2项目方条件');
+
+  const modernCleared = await resolveLife(modern, 'life:project-return');
+  assert.equal(modernCleared.ok, true);
+  if (!modernCleared.ok) return;
+  assert.equal(modernCleared.state.life!.debt, 0);
+  assert.notEqual(modernCleared.state.life!.goals.find((goal) => goal.id === 'project')?.status, 'achieved',
+    'v2没有项目方时清签约金不得记项目达成');
 });
