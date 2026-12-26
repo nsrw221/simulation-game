@@ -5,7 +5,9 @@ import { LocalDriver } from './core/local-driver.js';
 import { REST_CHOICE_ID, REST_EVENT_ID, REST_RECOVERY_HEALTH } from './core/life-runtime.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
 import { urbanLifeRules, urbanLifePriority } from './scenarios/urban-life-v1.js';
-import { advanceUrbanV2Events } from './scenarios/urban-events-v2.js';
+import { advanceUrbanV2Events, urbanV2EventResolve, URBAN_EVENT_GROUPS } from './scenarios/urban-events-v2.js';
+import { createGame } from './core/engine.js';
+import type { WorldState } from './core/types.js';
 import type { KeyValueStorage } from './core/storage.js';
 
 function memoryStorage(): KeyValueStorage & { map: Map<string, string> } {
@@ -102,4 +104,133 @@ test('[A 回访过劳] 回访未归零不误入过劳,ended 局回访不改写',
   const snapshot = structuredClone(ended);
   advanceUrbanV2Events(ended);
   assert.deepEqual(ended, snapshot, 'ended 局 afterTurn 原样不动');
+});
+
+
+
+function eventGame(seed = 11, cash = 1000): WorldState {
+  const state = createGame(getBuiltinScenario('urban-life')!, 'local', seed, { phase1Rules: true, storyEvents: false });
+  state.life!.cash = cash;
+  return state;
+}
+
+function stepEventWorld(state: WorldState): WorldState {
+  const next = structuredClone(state);
+  next.turn += 1;
+  next.timeline = [...next.timeline, {
+    year: next.year, age: next.characters[next.playerId].age, title: 't', narration: 'n', deltas: [],
+    eventId: 'life-socialize',
+  }];
+  advanceUrbanV2Events(next);
+  return next;
+}
+
+function openEventGroup(id: string, cash = 1000): WorldState {
+  const group = URBAN_EVENT_GROUPS.find((g) => g.id === id)!;
+  let state = eventGame(11, cash);
+  for (let i = 0; i < group.triggerTurn; i += 1) state = stepEventWorld(state);
+  return state;
+}
+
+function resolveEventDirect(state: WorldState, offerId: string): WorldState {
+  const r = urbanV2EventResolve(state, {
+    runId: state.runId!, turn: state.turn, eventId: 'ev-window', choiceId: `life:${offerId}`,
+  });
+  assert.ok(r && r.ok, `resolve ${offerId} should succeed: ${r && !r.ok ? r.reason : 'null'}`);
+  return r.state;
+}
+
+test('[C D4] 互斥文案明确: x 只拒本组、行动关对方、过窗双方错过,保留旧 label 且不重复期限', () => {
+  const state = openEventGroup('g01', 1000);
+  const offers = urbanLifeRules.offers(state);
+  const x = offers.find((o) => o.id === 'ev-g01-x')!;
+  const a = offers.find((o) => o.id === 'ev-g01-a')!;
+  assert.equal(x.label, '季度外部集训:本窗口两项不接', 'x 标签保持旧待选兼容');
+  assert.equal(a.label, '季度外部集训:自费参训', 'A 标签不变');
+  const xText = [...x.costs, ...x.risks].join('；');
+  assert.match(xText, /仅.*本组|只.*本组/, 'x 文案明确只放弃本组');
+  assert.match(xText, /配对|对方/, 'x 文案说明配对窗口');
+  assert.match(xText, /保留|不受影响|仍开放/, 'x 文案明确配对机会仍保留');
+  const aText = [...a.costs, ...a.risks].join('；');
+  assert.match(aText, /关闭对方|关闭.*配对/, 'A/B 文案说明选择关闭对方');
+  assert.match(aText, /过窗|到期未选/, 'A/B 文案说明过窗后果');
+  assert.match(aText, /两组|双方|两项/, 'A/B 文案说明过窗双方后果');
+  const windowCount = [...a.costs, ...a.risks].filter((s) => s.includes('窗口剩余')).length;
+  assert.equal(windowCount, 1, '窗口剩余不再重复出现两次');
+  assert.ok(a.risks.some((r) => /剩余|可行动/.test(r)));
+
+  const afterX = resolveEventDirect(state, 'ev-g01-x');
+  assert.equal(afterX.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'declined');
+  assert.equal(afterX.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'offered', 'x 只拒本组,伙伴仍 offered');
+
+  let timeout = state;
+  for (let i = 0; i < 3; i += 1) timeout = stepEventWorld(timeout);
+  assert.equal(timeout.life!.opportunities!.find((o) => o.id === 'opp-ev-g01')?.status, 'missed');
+  assert.equal(timeout.life!.opportunities!.find((o) => o.id === 'opp-ev-g02')?.status, 'missed', '过窗双方均 missed');
+});
+
+test('[C D5] 选择根因 change 记录真实物品/人脉/现金/精力差值且不写零差值项', () => {
+  const g5 = openEventGroup('g05', 1000);
+  const s5 = resolveEventDirect(g5, 'ev-g05-a');
+  const c5 = s5.life!.causes!.find((c) => c.result === 'ev-g05-a-chosen')!;
+  const itemEntry = c5.change.find((ch) => ch.path === 'life.items.workstation');
+  assert.ok(itemEntry, '根因记录 workstation 物品变化');
+  assert.equal(itemEntry!.before, 0);
+  assert.equal(itemEntry!.after, 1);
+  assert.ok(c5.change.some((ch) => ch.path === 'life.cash' && Number(ch.after) - Number(ch.before) === -200));
+  assert.ok(c5.change.every((ch) => ch.before !== ch.after), '不写 before==after 的零差值项');
+
+  const g6 = openEventGroup('g06', 1000);
+  const s6 = resolveEventDirect(g6, 'ev-g06-b');
+  const c6 = s6.life!.causes!.find((c) => c.result === 'ev-g06-b-chosen')!;
+  assert.ok(c6.change.some((ch) => ch.path === 'player.spirit' && Number(ch.after) - Number(ch.before) === -5), '根因记录 spirit -5');
+  assert.ok(c6.change.every((ch) => ch.before !== ch.after));
+
+  const xState = openEventGroup('g09', 1000);
+  const sx = resolveEventDirect(xState, 'ev-g09-x');
+  const cx = sx.life!.causes!.find((c) => c.result === 'ev-g09-x-chosen')!;
+  assert.deepEqual(cx.change, [], 'x 无即时数值变化时 change 为空数组');
+});
+
+test('[C D6] itemAdd 选项不再把所得写成前置「需购入工具」条件,收益文案保留工具', () => {
+  for (const id of ['ev-g05-a', 'ev-g06-a']) {
+    const groupId = id === 'ev-g05-a' ? 'g05' : 'g06';
+    const st = openEventGroup(groupId, 1000);
+    const offer = urbanLifeRules.offers(st).find((o) => o.id === id)!;
+    assert.deepEqual(offer.needs, [], `${id} 无前置工具条件`);
+    assert.ok(offer.risks.join('；').includes('专业工具 ×1'), `${id} 所得文案含专业工具`);
+  }
+});
+
+type NetVec = { cash: number; health: number; spirit: number; comp: number; tool: number };
+const EFFECT_DELTA: Record<string, Partial<NetVec>> = {
+  'skill-plus-5': { comp: 5 }, 'skill-plus-4': { comp: 4 }, 'skill-plus-3': { comp: 3, health: 2 },
+  'cash-plus-165': { cash: 165 }, 'cash-plus-138': { cash: 138 }, 'cash-plus-90': { cash: 90 },
+  'cash-plus-80': { cash: 80 }, 'cash-plus-60': { cash: 60 }, 'cash-plus-70': { cash: 70 }, 'cash-plus-50': { cash: 50 },
+  'cash-plus-260': { cash: 260 },
+  'health-plus-8': { health: 8 }, 'health-plus-4': { health: 4 },
+  'repair-share': { cash: -60, health: 4 },
+  'penalty-health-6': { health: -6 }, 'penalty-health-4': { health: -4 }, 'penalty-rent-50': { cash: -50 }, 'penalty-friend': { spirit: -4 },
+};
+function netOf(opt: { cashDelta: number; healthDelta: number; spiritDelta?: number; itemAdd?: string; followUp?: { effect: string } }): NetVec {
+  const out: NetVec = { cash: opt.cashDelta, health: opt.healthDelta, spirit: opt.spiritDelta ?? 0, comp: 0, tool: opt.itemAdd ? 1 : 0 };
+  const fu = opt.followUp ? EFFECT_DELTA[opt.followUp.effect] ?? {} : {};
+  for (const k of ['cash', 'health', 'spirit', 'comp', 'tool'] as const) out[k] += fu[k] ?? 0;
+  return out;
+}
+function strictlyDominates(a: NetVec, b: NetVec): boolean {
+  return a.cash >= b.cash && a.health >= b.health && a.spirit >= b.spirit && a.comp >= b.comp && a.tool >= b.tool
+    && (a.cash > b.cash || a.health > b.health || a.spirit > b.spirit || a.comp > b.comp || a.tool > b.tool);
+}
+
+test('[C 平衡] g10/g11 的 A 与 B 不再严格支配,各有取舍维度', () => {
+  for (const id of ['g10', 'g11']) {
+    const g = URBAN_EVENT_GROUPS.find((x) => x.id === id)!;
+    const A = netOf(g.options[0]);
+    const B = netOf(g.options[1]);
+    assert.equal(strictlyDominates(A, B), false, `${id} A 不得严格支配 B`);
+    assert.equal(strictlyDominates(B, A), false, `${id} B 不得严格支配 A`);
+  }
+  const g10 = URBAN_EVENT_GROUPS.find((g) => g.id === 'g10')!;
+  assert.ok(g10.options[0].cashDelta < 0 && g10.options[1].cashDelta === 0, 'g10 保留付费档与免费档区分');
 });
