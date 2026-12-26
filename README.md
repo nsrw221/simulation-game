@@ -2,11 +2,13 @@
 
 参照 [rockbenben/thousand-lives](https://github.com/rockbenben/thousand-lives) 与 [4thfever/cultivation-world-simulator](https://github.com/4thfever/cultivation-world-simulator) 设计的文字模拟游戏骨架。
 
-架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)；产品版本号与发布规则见 [docs/VERSIONING.md](docs/VERSIONING.md)；供无法访问 Git 仓库的外部 AI 使用的离线内容创作资料包见 [docs/content-authoring/GEMINI_CONTEXT.md](docs/content-authoring/GEMINI_CONTEXT.md)。
+[在线试玩](https://nsrw221.github.io/simulation-game/) · [文档导航](docs/README.md) · [更新日志](docs/CHANGELOG.md) · [工程文档规范](docs/DOCUMENTATION.md)
 
-## 当前开发与试玩
+## 试玩都市人生
 
-Phase 1 在《都市浮沉》试点事业、安稳和独立三条路线。M2.4 正在隔离返修。查分支和未解决问题请看[最新交接](NEXT.md)，查玩法目标看[阶段指令](docs/PHASE1_CORE_GAMEPLAY.md)，查存档与规则看[契约](docs/PHASE1_CONTRACT.md)，查是否达标看[验收标准](docs/PHASE1_ACCEPTANCE.md)与[修前实测](docs/phase1/m24-report.md)。
+选择《都市浮沉》，勾选「都市人生（试玩）」，再开本地新局。可以争取晋升、经营安稳生活，或攒钱独立。留意资金、债务、精力和限时机会。定位入口只带你找到行动，确认选择才推进回合。
+
+该选项默认关闭，与「都市项目调整（试玩）」互斥。旧局沿用原有规则。查看[本轮实测](docs/phase1/m24-iteration.md)或[开发交接](NEXT.md)。
 
 ## 产品定位与根本动机
 
@@ -25,7 +27,7 @@ Simulation Game 是一个以模拟流、无限流和文字 Roguelike 为核心�
 
 长期人生评价原则是：玩家拥有定义自己此生目标的权利，世界负责让选择产生后果。事业成就、安稳生活、独立发展及其他主动人生路线应具有同等评价上限，评价与奖励读取实际完成度、关系和所承担的代价，而不是只按职级、境界或财富排出唯一正确人生。该原则正在都市 Phase 1 中验证，尚未成为全部世界的已实现能力。
 
-## 已实现能力与设计思路（v0.10.1）
+## 已实现能力与设计思路（v0.11.0）
 
 都市浮沉和边陲佣兵的本地新局、本地看海默认开启「涌现故事」。开局取消勾选可使用原事件池。旧档沿用原设置，API 新局不启用故事库，修仙未接入。都市项目调整仍可独立选用。每个世界各有 140 个主事件和 140 个回访，其中有些故事要玩到一定回合才会出现。详见[事件地图](docs/emergent-events-map.md)。
 
@@ -113,7 +115,7 @@ npm run cli      # 编译后运行一次终端演示
 
 ## 版本与 Git 约定
 
-产品版本采用语义化版本 `MAJOR.MINOR.PATCH`，以 [package.json](./package.json) 的 `version` 为唯一来源，Git 发布标签使用 `vX.Y.Z`。当前版本为 `0.10.1`，完整规则与版本历史见 [docs/VERSIONING.md](./docs/VERSIONING.md)。
+产品版本采用语义化版本 `MAJOR.MINOR.PATCH`，以 [package.json](./package.json) 的 `version` 为唯一来源，Git 发布标签使用 `vX.Y.Z`。当前版本为 `0.11.0`，完整规则与版本历史见 [docs/VERSIONING.md](./docs/VERSIONING.md)。
 
 - `P0–P6`、`C0–C5`、`P3.1-A/B/C` 是开发阶段编号；规划文档里的 `v1.x` 是文档修订号；`schemaVersion`、`contentVersion` 等是数据或协议版本。它们都不是产品版本。
 - 已推送的 `backup/YYYYMMDD-<主题>` 标签作为历史备份保留，不再新增；新快照使用版本标签或普通分支。
