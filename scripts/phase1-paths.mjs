@@ -40,6 +40,7 @@ export const DIAGNOSTIC_POLICY_IDS = [
 export const PATH_SEED_FROM = 1;
 export const PATH_SEED_TO = 200;
 export const PATH_MAX_TURNS = 100;
+export const MAX_SEED = 0xffffffff;
 
 const ROUTE_ORDER = ['career', 'stable', 'independent'];
 const DEFAULT_VISIBLE_DUTY_INCOME = 65;
@@ -652,8 +653,53 @@ function aggregatePolicy(policyId, summaries) {
   };
 }
 
+/**
+ * CLI(parseArgs) 与公开 API(buildPathsOutput) 共用的入参校验。
+ * 返回规范化副本，绝不修改调用方对象。种子只接受 0..0xffffffff 的安全整数，
+ * 拒绝 Number 精度折叠后的 0x1fffffffffffff+1 之类值，避免 seed<=seedTo 无限循环。
+ */
+export function validatePathOptions(input = {}) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('选项必须是对象');
+  }
+  const {
+    policyIds = [...DIAGNOSTIC_POLICY_IDS],
+    seedFrom = PATH_SEED_FROM,
+    seedTo = PATH_SEED_TO,
+    maxTurns = PATH_MAX_TURNS,
+    help,
+  } = input;
+  if (!Array.isArray(policyIds)) throw new Error('策略列表必须是数组');
+  if (policyIds.length === 0) throw new Error('策略列表不能为空');
+  const seenPolicies = new Set();
+  for (const policyId of policyIds) {
+    if (typeof policyId !== 'string' || policyId.length === 0) {
+      throw new Error('策略 ID 必须是非空字符串');
+    }
+    if (!Object.hasOwn(POLICY_META, policyId)) throw new Error(`未知诊断策略 ${policyId}`);
+    if (seenPolicies.has(policyId)) throw new Error(`重复诊断策略 ${policyId}`);
+    seenPolicies.add(policyId);
+  }
+  for (const [label, value] of [['seedFrom', seedFrom], ['seedTo', seedTo]]) {
+    if (!Number.isSafeInteger(value) || value < 0 || value > MAX_SEED) {
+      throw new Error(`${label} 必须是 0..${MAX_SEED} 的安全整数`);
+    }
+  }
+  if (seedFrom > seedTo) throw new Error('种子范围必须升序，不能反序');
+  if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+    throw new Error('maxTurns 必须是安全正整数');
+  }
+  return {
+    policyIds: [...policyIds],
+    seedFrom,
+    seedTo,
+    maxTurns,
+    ...(help === true ? { help: true } : {}),
+  };
+}
+
 function parseArgs(argv) {
-  const options = {
+  const raw = {
     policyIds: [...DIAGNOSTIC_POLICY_IDS],
     seedFrom: PATH_SEED_FROM,
     seedTo: PATH_SEED_TO,
@@ -663,27 +709,19 @@ function parseArgs(argv) {
     if (arg.startsWith('--seeds=')) {
       const match = /^(\d+)-(\d+)$/.exec(arg.slice('--seeds='.length));
       if (!match) throw new Error(`无法解析种子范围: ${arg}`);
-      options.seedFrom = Number(match[1]);
-      options.seedTo = Number(match[2]);
+      raw.seedFrom = Number(match[1]);
+      raw.seedTo = Number(match[2]);
     } else if (arg.startsWith('--max-turns=')) {
-      options.maxTurns = Number(arg.slice('--max-turns='.length));
+      raw.maxTurns = Number(arg.slice('--max-turns='.length));
     } else if (arg.startsWith('--policies=')) {
-      options.policyIds = arg.slice('--policies='.length).split(',').filter(Boolean);
+      raw.policyIds = arg.slice('--policies='.length).split(',');
     } else if (arg === '--help') {
-      options.help = true;
+      raw.help = true;
     } else {
       throw new Error(`未知参数: ${arg}`);
     }
   }
-  if (!Number.isInteger(options.seedFrom) || !Number.isInteger(options.seedTo)
-    || options.seedFrom < 0 || options.seedTo < options.seedFrom) {
-    throw new Error('种子范围非法');
-  }
-  if (!Number.isInteger(options.maxTurns) || options.maxTurns < 1) throw new Error('max-turns 非法');
-  for (const policyId of options.policyIds) {
-    if (!POLICY_META[policyId]) throw new Error(`未知诊断策略 ${policyId}`);
-  }
-  return options;
+  return validatePathOptions(raw);
 }
 
 function strategyDefinitions(policyIds) {
@@ -740,12 +778,8 @@ function metricDefinitions() {
   };
 }
 
-export async function buildPathsOutput({
-  policyIds = [...DIAGNOSTIC_POLICY_IDS],
-  seedFrom = PATH_SEED_FROM,
-  seedTo = PATH_SEED_TO,
-  maxTurns = PATH_MAX_TURNS,
-} = {}) {
+export async function buildPathsOutput(options = {}) {
+  const { policyIds, seedFrom, seedTo, maxTurns } = validatePathOptions(options);
   const policies = [];
   for (const policyId of policyIds) {
     const summaries = [];
