@@ -4,6 +4,10 @@
 
 架构边界、存档协议与后续演进建议见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)；P0 审计记录见 [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md)；开发改动与版本快照见 [docs/CHANGELOG.md](docs/CHANGELOG.md)；产品版本号与发布规则见 [docs/VERSIONING.md](docs/VERSIONING.md)；供无法访问 Git 仓库的外部 AI 使用的离线内容创作资料包见 [docs/content-authoring/GEMINI_CONTEXT.md](docs/content-authoring/GEMINI_CONTEXT.md)。
 
+## 当前开发与试玩
+
+Phase 1 在《都市浮沉》试点事业、安稳和独立三条路线。M2.4 正在隔离返修。查分支和未解决问题请看[最新交接](NEXT.md)，查玩法目标看[阶段指令](docs/PHASE1_CORE_GAMEPLAY.md)，查存档与规则看[契约](docs/PHASE1_CONTRACT.md)，查是否达标看[验收标准](docs/PHASE1_ACCEPTANCE.md)与[修前实测](docs/phase1/m24-report.md)。
+
 ## 产品定位与根本动机
 
 Simulation Game 是一个以模拟流、无限流和文字 Roguelike 为核心的开放式世界模拟游戏基座。目标体验是插卡即玩、无 AI 也能完整游玩、玩家无需承担编剧职责、人物拥有独立的人生、世界变化能够持续影响未来，并通过评价、天赋、装备与成就形成跨世界积累。
@@ -19,7 +23,7 @@ Simulation Game 是一个以模拟流、无限流和文字 Roguelike 为核心�
 
 本项目的方向是让世界负责运行、人物负责生活、规则负责裁决、叙事系统负责呈现、AI 负责可选增强。
 
-长期人生评价原则是：玩家拥有定义自己此生目标的权利，世界负责让选择产生后果。事业成就、安稳生活、独立发展及其他主动人生路线应具有同等评价上限，评价与奖励读取实际完成度、关系和所承担的代价，而不是只按职级、境界或财富排出唯一正确人生。该原则正在 `phase1/integration` 的都市 Phase 1 中验证，尚未成为全部世界的已实现能力。
+长期人生评价原则是：玩家拥有定义自己此生目标的权利，世界负责让选择产生后果。事业成就、安稳生活、独立发展及其他主动人生路线应具有同等评价上限，评价与奖励读取实际完成度、关系和所承担的代价，而不是只按职级、境界或财富排出唯一正确人生。该原则正在都市 Phase 1 中验证，尚未成为全部世界的已实现能力。
 
 ## 已实现能力与设计思路（v0.10.1）
 

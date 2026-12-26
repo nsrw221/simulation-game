@@ -1,6 +1,6 @@
 # M2.4 事件与平衡验收准备
 
-房间 tbd9q，整合起点 `phase1/integration` @ `eaf7024`。执行依据为[阶段指令](../PHASE1_CORE_GAMEPLAY.md)、[技术契约](../PHASE1_CONTRACT.md)和[验收标准](../PHASE1_ACCEPTANCE.md)。本页记录跑测前的判定方法。最终数值待合并复测。
+房间 tbd9q，整合起点 `phase1/integration` @ `eaf7024`。执行依据为[阶段指令](../PHASE1_CORE_GAMEPLAY.md)、[技术契约](../PHASE1_CONTRACT.md)和[验收标准](../PHASE1_ACCEPTANCE.md)。本页记录跑测前的判定方法。该轮合并复测数值见[冻结报告](m24-report.md)，后续返修见[最新交接](../../NEXT.md)。
 
 | 房间任务 | 负责人和独立分支 | 交付与依赖 |
 | --- | --- | --- |

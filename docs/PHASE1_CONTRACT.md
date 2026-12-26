@@ -1,8 +1,10 @@
 # 都市人生闭环契约
 
-依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md)、[M0](phase1/m0-method.md) 和 [验收标准](PHASE1_ACCEPTANCE.md)。tm78ue 续 tlauah，基准 f33614b。tovnsh 从 49cc4e5 锁定类型。M1 限内部开局与存读边界，M2 负责规则执行和 UI，验收前不开启。
+M2.4 的都市人生新局使用 v6、`contract=2` 与 `urban-v2`。既有 v6 的 `contract=1` 与 `urban-v1` 继续配对读取。增量定义见下文 M2.1 审计冻结，交付状态见[最新交接](../NEXT.md)。
 
-r35 以 `phase1/integration` 的 `b4992b2` 为实际基线增补 M2.x 契约。已有 M1/M2 实现保持有效；新增对象和接口均为待开发要求，不得把本文新增描述回写成 M2 已完成事实。
+**历史背景**　依据 [阶段指令](PHASE1_CORE_GAMEPLAY.md)、[M0](phase1/m0-method.md) 和 [验收标准](PHASE1_ACCEPTANCE.md)。tm78ue 续 tlauah，基准 f33614b。tovnsh 从 49cc4e5 锁定类型。M1 限内部开局与存读边界，M2 负责规则执行和 UI，验收前不开启。
+
+r35 以 `phase1/integration` 的 `b4992b2` 为实际基线增补 M2.x 契约。已有 M1/M2 实现保持有效；当时新增的对象和接口均为待开发要求，不得把本文新增描述回写成 M2 已完成事实。
 
 ## 开局、快照与兼容
 
@@ -16,7 +18,7 @@ r35 以 `phase1/integration` 的 `b4992b2` 为实际基线增补 M2.x 契约。�
 
 - src/core/types.ts 为共享类型。仅 src/scenarios/registry.ts 内置都市实例安装 Scenario.createLifeState(stories:boolean):LifeState，不在 withBuiltinScenarioExtensions 安装。compileWorldModule(urbanWorld) 即使同名也没有此能力。createGame 在显式 phase1Rules 且具备钩子时写 v6，禁止与 urbanProjectLive 混开。默认入口不切换。无 life 的旧局行为原样；其他版本携带 life 拒绝。
 - src/core/life-contract.ts 导出 createLifeState(stories:boolean):LifeState 和 decodeLife(raw:unknown,turn:number):LifeState|null。初始目标 promotion、project，均为 available。ID 语法为小写英文字母起首，后接小写字母、数字或连字符，总长 1–60，拒绝原型键。解码负责结构，M2 规则表负责业务 ID 映射。since 不晚于当前回合，cooldown、pursuing 必填 due 且不早于 since，其他状态不得带 due。history 按 eventId 与 choiceId 组合防重。
-- M1 在保存与恢复时核对 v6 的 card 模块、版本、局身份、待选原值与唯一 ID。未知目录和未来契约只读保护。M2 接入前没有交易执行入口。M2 必须先以 urban-v1 固定当前故事数据与生成算法，分发按 life.catalog 和 life.stories，老局仍走原逻辑，再开放 UI。禁止在未核对目录效果的待选上执行交易。
+- M1 在保存与恢复时核对 v6 的 card 模块、版本、局身份、待选原值与唯一 ID。未知目录和未来契约只读保护。M1 阶段没有交易执行入口。M2 必须先以 urban-v1 固定当前故事数据与生成算法，分发按 life.catalog 和 life.stories，老局仍走原逻辑，再开放 UI。禁止在未核对目录效果的待选上执行交易。
 
 ## 数据与本地接口
 
@@ -107,7 +109,7 @@ type LifeEvaluation = {
 - 现有 `history` 继续承担重大里程碑与防重，不扩展成全量因果日志。新增因果记录必须能还原“选择 → 状态变化 → NPC／环境响应 → 结果”，并在保存、刷新、主备恢复后保持原因、顺序、可见性及幂等。
 - M2.1 必须冻结新字段上限、解码规则、默认值、契约版本、文件归属及迁移测试。已有 v6 待选、RNG、备份、非法输入、主备恢复与跨世界拒绝测试不得降低标准。
 
-### 已实现与待开发边界
+### r35 当时的已实现与待开发边界
 
 - **已实现并可复用**：v6 容器、worldSnapshot、catalog 冻结、现金、债务、库存、承诺、交易原子结算、目标状态、过劳与休整、待选恢复、事实 summary、旧规则隔离。
 - **部分实现**：职业目标与优先出现、暂缓／重申、承诺互斥、非晋升命令、主动行动面板。它们不等于机会竞争、三主动路线或完整人生评价。
@@ -250,7 +252,7 @@ bridgeRewardTier(evals: LifeEvaluation[], rank: WorldState['endingRank']): World
 - M2.3:竞争裁决与失败补救、三名 NPC 无人推进与读档防重、因果引用完整与防环、可见投影不含隐藏原因、竞对上位改变机会、容量满不卡局。
 - M2.4:九策略 100 回合观察口径(事业完成率≥80%)、理想区间冻结、十二组事件回归(≥6 延迟、≥4 互斥)、双口径与 M0 对照一致。
 
-## 文件边界与验收
+## 文件边界与验收（M1、M2 历史分工）
 
 M1 茉莉负责本文件、src/core/types.ts 和 NEXT.md。荔枝按此接口实现 src/core/{save,life-contract,engine}.ts、src/scenarios/registry.ts 和 src/phase1-contract.test.ts。薄荷只读验收。测试覆盖非法数量、重复 ID、旧局、冒名卡、未知目录、待选与 RNG 往返。独审后跑 npm test、npm run build、git diff --check，保留 461 项原测试。以下为 M2 的文件归属预案，未派工。荔枝主开发，薄荷负责界面与独立验证，茉莉审核整合。任何人不得独自验收自己的实现。未列文件先协调。
 

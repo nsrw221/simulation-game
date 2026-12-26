@@ -1,13 +1,13 @@
 # Simulation Game：通用无限流模拟器开发规划
 
-> v1.8 是规划修订号。产品为 v0.10.1，发布规则见 [VERSIONING.md](./VERSIONING.md)。当前任务与验收入口见 [NEXT.md](../NEXT.md)。
+> v1.8 是规划修订号。历史产品基线为 v0.10.1，发布规则见 [VERSIONING.md](./VERSIONING.md)。当前任务与验收入口见 [NEXT.md](../NEXT.md)。
 
 规划文档初版：v1.0 提案 | 2026-12-17 | 基线：main tree `1d0aa734a6f68de623dff77aa5d656267a46b791`
 规划文档修订：v1.8（2026-12-18） | 仓库基线：`84a13f8`
 
 ## 修仙长局优化 · v1.8 制作人审议稿
 
-本节更新近期优先顺序。既有 P3、H1-lite、H2、C1/C2 成果沿用。当前交付限诊断与设计，未授权以下规则、接口或内容变更。先看[复现和候选参数](CULTIVATION_REVIEW.md)、[逐境成长基线](GROWTH_BASELINE.md)、[事件和混合审计](EVENT_HYBRID_AUDIT.md)。
+本节保留当时的修仙优先顺序。现阶段仅推进[都市试点](PHASE1_CORE_GAMEPLAY.md)。既有 P3、H1-lite、H2、C1/C2 成果沿用。当前交付限诊断与设计，未授权以下规则、接口或内容变更。先看[复现和候选参数](CULTIVATION_REVIEW.md)、[逐境成长基线](GROWTH_BASELINE.md)、[事件和混合审计](EVENT_HYBRID_AUDIT.md)。
 
 |顺序与风险|可交付的玩家体验|依赖与验收|
 |---|---|---|
