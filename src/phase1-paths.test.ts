@@ -6,12 +6,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-function runPaths(args: string[]): string {
+function runPaths(args: string[], timeout = 15000): string {
   return execFileSync(process.execPath, [resolve(ROOT, 'scripts/phase1-paths.mjs'), ...args], {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    timeout,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+function runPathsFailure(args: string[]): string {
+  try {
+    runPaths(args, 5000);
+  } catch (error) {
+    const failure = error as { code?: string; status?: number; stderr?: string };
+    assert.notEqual(failure.code, 'ETIMEDOUT', `invalid input must fail before timeout: ${args.join(' ')}`);
+    assert.notEqual(failure.status, 0, `invalid input must exit non-zero: ${args.join(' ')}`);
+    return String(failure.stderr ?? '');
+  }
+  assert.fail(`invalid input must fail: ${args.join(' ')}`);
 }
 
 async function module(name: string): Promise<Record<string, any>> {
@@ -172,4 +186,65 @@ test('[M2.4-paths] 动态分流只读可见收入/隐藏字段无效；无债策
   assert.equal(decision.id, 'life:steady-work');
   assert.notEqual(decision.id, 'life:project-advance');
   assert.equal(decision.route, 'independent');
+});
+
+test('[M2.4-paths] 入参边界: parseArgs/buildPathsOutput 共用校验并拒绝循环种子/反序/空重复/继承策略', async () => {
+  const mod = await module('phase1-paths');
+  assert.equal(mod.MAX_SEED, 0xffffffff);
+  assert.deepEqual(mod.validatePathOptions(), {
+    policyIds: ['balanced-frozen', 'independent-frozen', 'dynamic-routing', 'independent-debt-free'],
+    seedFrom: 1,
+    seedTo: 200,
+    maxTurns: 100,
+  });
+  const maxSeed = mod.validatePathOptions({
+    policyIds: ['balanced-frozen'], seedFrom: mod.MAX_SEED, seedTo: mod.MAX_SEED, maxTurns: 1,
+  });
+  assert.equal(maxSeed.seedFrom, 0xffffffff);
+  assert.equal(maxSeed.seedTo, 0xffffffff);
+
+  const invalid = [
+    { seedFrom: -1, seedTo: 0, maxTurns: 1 },
+    { seedFrom: 0, seedTo: 0x100000000, maxTurns: 1 },
+    { seedFrom: 9007199254740992, seedTo: 9007199254740992, maxTurns: 1 },
+    { seedFrom: 9007199254740993, seedTo: 9007199254740993, maxTurns: 1 },
+    { seedFrom: 2, seedTo: 1, maxTurns: 1 },
+    { policyIds: [], maxTurns: 1 },
+    { policyIds: ['balanced-frozen', 'balanced-frozen'], maxTurns: 1 },
+    { policyIds: ['balanced-frozen', ''], maxTurns: 1 },
+    { policyIds: ['toString'], maxTurns: 1 },
+    { policyIds: ['__proto__'], maxTurns: 1 },
+    { policyIds: ['constructor'], maxTurns: 1 },
+    { policyIds: 'balanced-frozen', maxTurns: 1 },
+    { maxTurns: 0 },
+    { maxTurns: 9007199254740992 },
+  ];
+  for (const options of invalid) {
+    assert.throws(() => mod.validatePathOptions(options), `validatePathOptions must reject ${JSON.stringify(options)}`);
+    await assert.rejects(mod.buildPathsOutput(options),
+      `buildPathsOutput must reject ${JSON.stringify(options)}`);
+  }
+
+  const edge = await mod.buildPathsOutput({
+    policyIds: ['balanced-frozen'], seedFrom: mod.MAX_SEED, seedTo: mod.MAX_SEED, maxTurns: 1,
+  });
+  assert.equal(edge.seeds.from, 0xffffffff);
+  assert.equal(edge.seeds.to, 0xffffffff);
+  assert.equal(edge.seeds.count, 1);
+  assert.equal(edge.policies[0].runs, 1);
+
+  const cliInvalid = [
+    ['--seeds=9007199254740992-9007199254740992', '--max-turns=1', '--policies=balanced-frozen'],
+    ['--seeds=4294967296-4294967296', '--max-turns=1', '--policies=balanced-frozen'],
+    ['--seeds=2-1', '--max-turns=1', '--policies=balanced-frozen'],
+    ['--seeds=1-1', '--max-turns=1', '--policies='],
+    ['--seeds=1-1', '--max-turns=1', '--policies=balanced-frozen,balanced-frozen'],
+    ['--seeds=1-1', '--max-turns=1', '--policies=toString'],
+    ['--seeds=1-1', '--max-turns=1', '--policies=balanced-frozen,'],
+    ['--seeds=1-1', '--max-turns=9007199254740992', '--policies=balanced-frozen'],
+  ];
+  for (const args of cliInvalid) {
+    const stderr = runPathsFailure(args);
+    assert.ok(stderr.length > 0, `invalid CLI must explain error: ${args.join(' ')}`);
+  }
 });
