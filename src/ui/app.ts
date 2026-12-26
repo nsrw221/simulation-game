@@ -311,7 +311,7 @@ function esc(value: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-/** 只读玩家可见的资金、准备进度和精力。资金充足仍须满足独立窗口的其余条件。 */
+/** 只读玩家可见的资金、准备进度和精力。独立机会永久拒绝后隐藏筹资;临时错过仍提示,强休与精力提示保留。 */
 export function urbanGuidance(state: WorldState) {
   const life = state.life;
   if (state.scenarioId !== 'urban-life' || state.status !== 'playing' || life?.contract !== 2) {
@@ -324,7 +324,10 @@ export function urbanGuidance(state: WorldState) {
   const debt = life.debt > 0
     ? `清债另需 ${life.debt}，结局时仍有债务则路线评价最高 B。`
     : '可用履职收入自筹。预支经费会增加等额债务，带债结局的路线评价不超过 B。';
-  const funding = `${cost}，${gap > 0 ? '还差 ' + gap : '资金已足'}。${debt}`;
+  const indiePermanentlyClosed = life.commitments.includes('independent')
+    || (life.opportunities ?? []).some((opp) => opp.id === 'opp-independent' && opp.status === 'declined');
+  const funding = indiePermanentlyClosed ? ''
+    : `${cost}，${gap > 0 ? '还差 ' + gap : '资金已足'}。${debt}`;
   let energy = '';
   if (life.work === 'overwork' || state.pending?.choices.some(c => c.id === REST_CHOICE_ID)) {
     energy = `强制休整占一回合，不扣现金，精力至少恢复至 ${REST_RECOVERY_HEALTH}。`;
@@ -1017,10 +1020,15 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
   }
 
   function renderOfferDetails(offer: LifeOffer): string {
+    const isGainNote = (text: string) => text.startsWith('即时收益:') || text.startsWith('留任津贴：');
+    const gainNotes = offer.risks.filter(isGainNote)
+      .map((text) => localizeOfferText(text.replace(/^即时收益:/, '')));
+    const riskNotes = offer.risks.filter((text) => !isGainNote(text)).map(localizeOfferText);
     const groups: Array<[string, string[]]> = [
       ['条件', offer.needs.map(localizeOfferText)],
       ['费用', offer.costs.map(localizeOfferText)],
-      ['风险', offer.risks.map(localizeOfferText)],
+      ['收益与说明', gainNotes],
+      ['风险', riskNotes],
       ['目标', offer.goals.map((id) => lifeGoalLabel(id))],
     ];
     return groups
