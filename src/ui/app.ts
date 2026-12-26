@@ -5,7 +5,7 @@ import { ApiDriver, type ApiDriverConfig, type NarrativeEnhancementFacts } from 
 import type { ModeDriver } from '../core/driver.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { isCharacterDead } from '../core/rules.js';
-import { LIFE_CHOICE_PREFIX, REST_CHOICE_ID } from '../core/life-runtime.js';
+import { LIFE_CHOICE_PREFIX, REST_CHOICE_ID, REST_RECOVERY_HEALTH } from '../core/life-runtime.js';
 import { GameSession, type SessionSnapshot } from '../core/session.js';
 import {
   breakthroughChance, cultivationRequirementUnits, formatCultivationWeeks, growthCapacityForRealm, isGrowthRulesState,
@@ -309,6 +309,30 @@ function esc(value: unknown): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** 只读玩家可见的资金、准备进度和精力。资金充足仍须满足独立窗口的其余条件。 */
+export function urbanGuidance(state: WorldState) {
+  const life = state.life;
+  if (state.scenarioId !== 'urban-life' || state.status !== 'playing' || life?.contract !== 2) {
+    return { funding: '', energy: '' };
+  }
+  const remaining = life.commitments.includes('indie-ready') ? 0
+    : Math.max(0, 3 - life.commitments.filter(id => id.startsWith('indie-step-')).length);
+  const gap = remaining * 200 + 800 - life.cash;
+  const cost = remaining ? `剩余准备 ${remaining} 次，每次 200，另加启动款 800` : '准备完成，启动款 800';
+  const debt = life.debt > 0
+    ? `清债另需 ${life.debt}，结局时仍有债务则路线评价最高 B。`
+    : '可用履职收入自筹。预支经费会增加等额债务，带债结局的路线评价不超过 B。';
+  const funding = `${cost}，${gap > 0 ? '还差 ' + gap : '资金已足'}。${debt}`;
+  let energy = '';
+  if (life.work === 'overwork' || state.pending?.choices.some(c => c.id === REST_CHOICE_ID)) {
+    energy = `强制休整占一回合，不扣现金，精力至少恢复至 ${REST_RECOVERY_HEALTH}。`;
+  } else if (state.characters[state.playerId].stats.health < REST_RECOVERY_HEALTH) {
+    energy = life.cash >= 50 ? '精力偏低。规律作息花费 50 现金，恢复 8 点精力。'
+      : `精力偏低。规律作息需要 50 现金，还差 ${50 - life.cash}。精力耗尽会过劳。`;
+  }
+  return { funding, energy };
 }
 
 export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
@@ -1008,6 +1032,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
   function renderLifePanel(currentState: WorldState): string {
     const life = currentState.life;
     if (!life) return '';
+    const guidance = urbanGuidance(currentState);
     const workName = lifeWorkLabel(life.work);
     const recovery = life.until !== undefined ? `（第 ${life.until} 回合恢复）` : '';
     const warning = life.work === 'normal'
@@ -1045,6 +1070,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
     return `<section class="panel life-panel" data-life-panel aria-label="人生状态">
       <div class="life-panel-head"><strong class="life-title">人生</strong>${warning}</div>
       ${restCallout}
+      ${guidance.energy ? `<p class="life-energy-tip" data-energy-tip>${esc(guidance.energy)}</p>` : ''}
       ${feedback ? `<p class="life-fact">${esc(feedback)}</p>` : ''}
       ${goals}
       <div class="life-facts">
@@ -1055,6 +1081,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
         <span class="life-fact life-work-${esc(life.work)}">工作状态：${esc(workName)}${esc(recovery)}</span>
         ${renderLifeEvaluations(life)}
       </div>
+      ${guidance.funding ? `<p class="life-funding-tip" data-funding-tip><strong>独立筹资</strong> ${esc(guidance.funding)}</p>` : ''}
       ${feedbackBlock}
     </section>`;
   }
