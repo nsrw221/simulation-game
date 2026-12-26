@@ -1,5 +1,5 @@
 import { decodeLife } from '../core/life-contract.js';
-import { applyLifeTransaction, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
+import { applyLifeTransaction, enterOverworkInsteadOfEnding, LIFE_CHOICE_PREFIX } from '../core/life-runtime.js';
 import type { LifeCauseChange, LifeCheck, LifeCommand, LifeOffer, LifeResult, LifeState, WorldState } from '../core/types.js';
 import { appendCauseRecord } from './urban-causes.js';
 
@@ -386,7 +386,7 @@ export function urbanV2EventResolve(state: Readonly<WorldState>, cmd: LifeComman
 
 /**
  * 回合推进后的生命周期:整体在临时副本上执行并一次性校验提交,
- * 回访与因果/标记消费原子;ended 或非 v2 一律原样不动。
+ * 回访与因果/标记消费原子,回访批结束后精力归零同步进入过劳;ended 或非 v2 一律原样不动。
  */
 export function advanceUrbanV2Events(next: WorldState): void {
   if (!isV2(next) || !next.life || next.status === 'ended') return;
@@ -532,6 +532,10 @@ export function advanceUrbanV2Events(next: WorldState): void {
       life.opportunities = [...(life.opportunities ?? []), ...created];
       openedUnits += 1;
     }
+  }
+
+  if (work.status !== 'ended' && work.characters[work.playerId].stats.health <= 0) {
+    enterOverworkInsteadOfEnding(work);
   }
 
   pruneClosedEventOpps(life);
