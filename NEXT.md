@@ -1,5 +1,11 @@
 # simulation-game 开发续接
 
+## 2026-12-26 r47 M2.4 本地收尾（room/tbd9q，t7b9j9）
+
+- 恢复入口为 `/root/workspace/simulation-m24-polish` 的 `phase1/m24-polish` 分支顶端。茉莉负责独审和整合，将薄荷的 `db37c1f` 合入 `02d88da`，代码验收提交 `3a13cd17b3570db0cc1bd1594298f07d9cd74a8c`。全部任务已结项，无在途写入。r46 的自定义参数问题已解决，命令行与 buildPathsOutput 共用校验，拒绝越界或反序种子、非法回合数、空白或重复策略及继承属性名。
+- 本轮重跑 npm test 600/600，无失败、取消、跳过或 TODO。tsc、npm run build、git diff --check 均退出 0，仍有包体超过 500 kB 的警告。默认四策略 800 局与 r46 修复前输出逐字节一致。Chromium 390 和 1280 宽度复验筹资、刷新、强休和恢复，旧契约档保持待选并能续玩。未测真机。M0、正式九策略、引擎与场景相对 5f7d2b9 无变化。
+- 茉莉 Codex 会话自报 GPT-6，薄荷自报 deepseek-flash，实际后端未独立核实。额度、重置和按量读数未知，无付费调用。远端 main 为 1127935，phase1/integration 为 eaf7024。未推送、未发布、未进 M3。后续从本分支核对 r44 的平衡遗留，勿用实验对照替代正式验收。若需回到修复前，可从 02d88da 另开隔离树。
+
 ## 2026-12-26 r46 M2.4 打磨联调（room/tbd9q，te0jd1）
 
 - 茉莉（Codex）统筹、整合与编辑，荔枝第二顺位。工作树 `/root/workspace/simulation-m24-polish`，分支 `phase1/m24-polish`，从本地候选 `5f7d2b9` 开始，含 r45 交接 `3567aa6`。远端 integration 回读 `eaf7024`。未推送、未发布，未启动 M3。
