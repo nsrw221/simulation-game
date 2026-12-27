@@ -6,7 +6,7 @@
 
 ## 产品方向与当前版本
 
-[核心游戏设计纲领](docs/GAME_DESIGN.md)提出共享世界中的人生与经营两种玩法。[都市工作室方案](docs/STUDIO_PROPOSAL.md)待确认，v0.11.0 尚无经营入口。
+[核心游戏设计纲领](docs/GAME_DESIGN.md)提出共享世界中的人生与经营两种玩法。[都市工作室方案](docs/STUDIO_PROPOSAL.md)已获准分阶段开发，v0.11.0 尚无经营入口。
 
 ## 试玩都市人生
 

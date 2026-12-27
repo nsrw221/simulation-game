@@ -6,7 +6,7 @@
 
 [工程总纲](DEVELOPMENT_PLAN.md)统一长期目标和推进顺序。[当前交接](../NEXT.md)记录本轮进度与下一步。历史排期只供追溯。
 
-本轮先读[都市工作室审查与方案](STUDIO_PROPOSAL.md)，体验原则见[核心游戏设计纲领](GAME_DESIGN.md)。经营尚在方案确认阶段。
+本轮先读[都市工作室审查与方案](STUDIO_PROPOSAL.md)，体验原则见[核心游戏设计纲领](GAME_DESIGN.md)。经营方向已批准，适用[十一项专项验收](STUDIO_ACCEPTANCE.md)。
 
 ## 按任务开始
 
