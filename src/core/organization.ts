@@ -4,7 +4,7 @@ type RoleChange =
   | { kind: 'leave' | 'revoke'; actor: string };
 type Entry = {
   id: string; month: number; cause: string; delta: number;
-  action: RoleChange | { kind: 'payment'; party: string; remaining: number };
+  action: RoleChange | { kind: 'contribution'; actor: string } | { kind: 'payment'; party: string; remaining: number };
 };
 type Obligation = {
   id: string; party: string; direction: 'in' | 'out'; due: number; remaining: number;
@@ -113,4 +113,63 @@ export function settleThrough(org: Organization, target: number, tier: 'direct' 
     if (tier === 'direct') monthly.push({ month: state.settledMonth, cash: state.cash });
   }
   return { state, summary, monthly };
+}
+
+/** Used only inside a candidate transaction with a matching debit. */
+export function receiveCapital(org: Organization, actor: string, amount: number): Organization {
+  check(org);
+  if (org.owner !== actor || !nonnegative(amount) || !amount || !nonnegative(org.cash + amount)) {
+    throw new Error('Invalid contribution');
+  }
+  const next = structuredClone(org);
+  next.cash += amount;
+  record(next, actor, { kind: 'contribution', actor }, amount);
+  return next;
+}
+
+function exact(obj: object, keys: string) {
+  return Object.keys(obj).sort().join(' ') === keys.split(' ').sort().join(' ');
+}
+
+/** Structural validation for the independent fixed-obligation snapshot. */
+export function decodeOrganization(raw: unknown): Organization | null {
+  try {
+    const o = raw as Organization;
+    if (!exact(o, 'version rules id settledMonth owner workers authority cash resources contracts status history')
+      || ![o.workers,o.authority,o.contracts,o.history].every(Array.isArray)
+      || !o.resources || typeof o.resources !== 'object' || Array.isArray(o.resources)
+      || !Object.keys(o.resources).every(validId)) return null;
+    check(o);
+    if (o.authority.some(a => !exact(a,'actor scope limit through'))
+      || o.contracts.some(c => !exact(c,'id party direction due remaining'))) return null;
+    const contracts = new Map(o.contracts.map(c => [c.id,c]));
+    if (o.contracts.some(c => c.due <= o.settledMonth && c.remaining && c.direction === 'in')
+      || (o.status === 'arrears') !== o.contracts.some(c => c.due <= o.settledMonth && c.remaining > 0)) return null;
+    let balance = o.cash;
+    let month = o.settledMonth;
+    const remaining = new Map(o.contracts.map(c => [c.id,c.remaining]));
+    for (let i = o.history.length - 1; i >= 0; i--) {
+      const e = o.history[i];
+      const a = e.action;
+      if (!exact(e,'id month cause delta action') || !nonnegative(e.month) || e.month > month
+        || e.id !== JSON.stringify([o.id,e.month,i]) || !Number.isSafeInteger(e.delta)
+        || !validId(e.cause)) return null;
+      month = e.month;
+      balance -= e.delta;
+      if (!nonnegative(balance)) return null;
+      if (a.kind === 'payment') {
+        const c = contracts.get(e.cause);
+        if (!c || !exact(a,'kind party remaining') || c.party !== a.party || c.due > month
+          || remaining.get(c.id) !== a.remaining || (c.direction === 'in' ? e.delta <= 0 : e.delta > 0)
+          || !nonnegative(a.remaining + Math.abs(e.delta))) return null;
+        remaining.set(c.id, a.remaining + Math.abs(e.delta));
+      } else {
+        if (e.cause !== a.actor || !exact(a,a.kind === 'transfer' ? 'kind actor buyer' : 'kind actor')) return null;
+        if (a.kind === 'transfer' && (!validId(a.buyer) || a.buyer === a.actor)) return null;
+        if (a.kind === 'contribution' ? e.delta <= 0
+          : e.delta !== 0 || !['transfer','leave','revoke'].includes(a.kind)) return null;
+      }
+    }
+    return structuredClone(o);
+  } catch { return null; }
 }

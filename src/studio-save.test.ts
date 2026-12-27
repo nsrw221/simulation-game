@@ -1,0 +1,137 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame } from './core/engine.js';
+import { getBuiltinScenario } from './scenarios/registry.js';
+import { studioSlot, STUDIO_KEY, type StudioSnapshot, contribute, syncMonth } from './scenarios/studio-save.js';
+
+function fixture() {
+  const world = createGame(getBuiltinScenario('urban-life')!, 'local', 42, { phase1Rules: true });
+  world.life!.cash = 1200;
+  const data = new Map([['simulation-game:save:v1','untouched']]);
+  let fail = '';
+  const slot = studioSlot({
+    getItem: k => data.get(k) ?? null,
+    setItem(k,v) { if (fail === k) throw Error('disk full'); data.set(k,v); },
+    removeItem: k => { data.delete(k); },
+  });
+  const start: StudioSnapshot = { version: 1, revision: 0, world, organization: {
+    id: 'studio', version: 1, rules: 'studio-1', settledMonth: 0, owner: world.playerId,
+    workers: [world.playerId], authority: [], cash: 0, resources: {}, history: [],
+    contracts: [{ id: 'rent', party: 'landlord', direction: 'out', due: 1, remaining: 100 }], status: 'active',
+  }};
+  return {slot, data, start, failAt: (key: string) => { fail = key; }};
+}
+
+test('试验槽双账断写不扣钱，按原版本重试只注资一次，正式档隔离', () => {
+  const { slot, data, start, failAt } = fixture();
+  assert.ok(slot.save(null, start).ok);
+  const next = contribute(start, 800);
+  assert.equal(start.world.life!.cash, 1200);
+  for (const key of [STUDIO_KEY + ':backup', STUDIO_KEY]) {
+    failAt(key);
+    assert.equal(slot.save(start,next).ok, false);
+    assert.equal(slot.load().value!.world.life!.cash, 1200);
+    assert.equal(slot.load().value!.organization.cash, 0);
+  }
+  failAt('');
+  assert.ok(slot.save(start,next).ok);
+  assert.equal(slot.save(start,next).ok, false);
+  assert.equal(slot.load().value!.world.life!.cash, 400);
+  assert.equal(slot.load().value!.organization.cash, 800);
+  assert.equal(data.get('simulation-game:save:v1'), 'untouched');
+  assert.throws(() => contribute(next,401));
+  assert.throws(() => contribute(next,-10));
+  data.set(STUDIO_KEY, 'broken');
+  assert.equal(slot.load().source, 'backup');
+  assert.equal(slot.load().value!.organization.cash,0);
+});
+
+test('未知契约或快照版本受保护，不从旧备份静默覆盖', () => {
+  for (const field of ['version','contract','rules','envelope']) {
+    const { slot, data, start } = fixture();
+    assert.ok(slot.save(null,start).ok);
+    const next = contribute(start,800);
+    assert.ok(slot.save(start,next).ok);
+    const raw = JSON.parse(data.get(STUDIO_KEY)!);
+    if (field === 'version') raw.payload.version++;
+    if (field === 'rules') raw.payload.organization.rules = 'future';
+    if (field === 'contract') raw.payload.world.life.contract++;
+    if (field === 'envelope') raw.envelopeVersion++;
+    data.set(STUDIO_KEY, JSON.stringify(raw));
+    assert.equal(slot.load().status,'unsupported');
+    assert.equal(slot.save(start,next).ok,false);
+    assert.equal(data.get(STUDIO_KEY),JSON.stringify(raw));
+  }
+});
+
+test('试验槽拒绝旧档混配、篡改历史、未同步的组织时钟', () => {
+  const {slot,start} = fixture();
+  assert.ok(slot.save(null,start).ok);
+  const bad = contribute(start,800);
+  bad.organization.history[0].id = 'fake';
+  assert.equal(slot.save(start,bad).ok,false);
+  const stale = contribute(start,800);
+  stale.world.month = 2;
+  assert.equal(slot.save(start,stale).ok,false);
+  const wrong = contribute(start,800);
+  wrong.world.life!.catalog = 'urban-v1';
+  assert.equal(slot.save(start,wrong).ok,false);
+});
+
+test('世界日期驱动月结，周内不结，跨季与逐月一致，重载不重扣', () => {
+  const {slot,start} = fixture();
+  const funded = contribute(start,800);
+  const weekly = syncMonth(funded,{ ...funded.world, week: 2 });
+  assert.equal(weekly.organization.cash,800);
+  const quarter = syncMonth(funded,{ ...funded.world, month: 4 });
+  let monthly = funded;
+  for (const month of [2,3,4]) monthly = syncMonth(monthly,{ ...monthly.world,month });
+  assert.deepEqual(quarter.organization,monthly.organization);
+  assert.equal(quarter.organization.cash,700);
+  assert.ok(slot.save(null,start).ok);
+  assert.ok(slot.save(start,funded).ok);
+  assert.ok(slot.save(funded,quarter).ok);
+  const loaded = slot.load().value!;
+  assert.deepEqual(syncMonth(loaded,loaded.world).organization,quarter.organization);
+});
+
+test('真实都市待选只做个人行动，月界照付组织租金，刷新不重复', async () => {
+  const { LocalDriver } = await import('./core/local-driver.js');
+  const { settleLifeCommand } = await import('./core/life-runtime.js');
+  const { urbanLifeRules } = await import('./scenarios/urban-life-v1.js');
+  const {slot,start} = fixture();
+  const driver = new LocalDriver();
+  driver.setLifeRules(urbanLifeRules);
+  const scenario = getBuiltinScenario('urban-life')!;
+  const {presentation,nextRngState} = await driver.presentTurn(start.world,scenario);
+  start.world.pending = presentation;
+  start.world.rngState = nextRngState;
+  start.organization.cash = 150;
+  assert.ok(slot.save(null,start).ok);
+  const loaded = slot.load().value!;
+  const world = loaded.world;
+  const result = settleLifeCommand(world,urbanLifeRules,{
+    runId: world.runId!, turn: world.turn, eventId: world.pending!.eventId!, choiceId:'life:maintain-health',
+  },scenario);
+  assert.ok(result.ok);
+  urbanLifeRules.afterTurn?.(result.state);
+  const next = syncMonth(loaded,result.state);
+  assert.ok(slot.save(loaded,next).ok);
+  assert.equal(slot.save(loaded,next).ok,false);
+  const recovered = slot.load().value!;
+  assert.equal(recovered.world.month,2);
+  assert.equal(recovered.world.life!.cash,1150);
+  assert.equal(recovered.organization.cash,50);
+  assert.equal(recovered.organization.history.length,1);
+});
+
+test('组织入账缺少相应个人出资时拒绝整包写入', () => {
+  const {slot,start} = fixture();
+  assert.ok(slot.save(null,start).ok);
+  const forged = contribute(start,800);
+  forged.world.life!.cash = 1200;
+  assert.equal(slot.save(start,forged).ok,false);
+  const extra = contribute(start,800);
+  extra.organization.cash++;
+  assert.equal(slot.save(start,extra).ok,false);
+});
