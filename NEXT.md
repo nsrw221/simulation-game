@@ -1,5 +1,11 @@
 # 开发交接
 
+## 2026-12-28 r55 双模式审查，等待制作人确认
+
+room/8j2sc，石青（Codex）负责。发布基线 ebdc0d5，规划基线 c1affda。独立工作树 simulation-studio-design，分支 design/studio。先读[设计纲领](docs/GAME_DESIGN.md)与[审查报告](docs/STUDIO_PROPOSAL.md)。本轮仅修改文档，未动主线、标签、游戏及存档。
+
+待确认双入口、独立结局分流、组织责任和首期范围。确认后优先验证存储隔离、统一时钟与结算失败恢复，再做可玩工作室。M3 与 73 局复核保留。真人经营试玩待可玩包，未调用付费游戏 API，模型额度与重置时间未知。
+
 ## 2026-12-27 r54 统一规划与都市复盘
 
 room/8j2sc，石青（Codex）负责整合。v0.11.0 已发布，主线发布基线 ebdc0d5。[发布记录](https://github.com/nsrw221/simulation-game/releases/tag/v0.11.0)与[上一轮交接](docs/archive/handoff-r53.md)可查。当前工作树 simulation-roadmap-review，分支 phase1/roadmap-review。
