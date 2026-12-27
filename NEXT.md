@@ -1,6 +1,12 @@
 # 开发交接
 
-## 2026-12-28 r56 都市经营试点
+## 2026-12-28 r57 试验槽连续回合
+
+石青，room/8j2sc，simulation-studio，phase1/studio，基线 bf5be02。已接本地 GameSession 的恢复待选、个人选择、普通事件、自由行动及看海。注资同步刷新可选行动。详见[实测与边界](docs/STUDIO_ACCEPTANCE.md)。655 项测试与构建通过，独审无阻塞。
+
+下一批先完成试验奖励隔离、死亡封存与故障恢复，再进入工作室开局和经营界面。未发布，真人未验。原 M3 和 73 局调查保留。
+
+## 2026-12-28 r56 都市经营试点（历史）
 
 room/8j2sc，石青（Codex）负责，工作树 simulation-studio，分支 phase1/studio，源自 design/studio f4e6233。制作人确认三项决定、十一条约束及独立续算。人物死亡保留组织快照与未清责任，暂不开放身后世界。先读[专项验收](docs/STUDIO_ACCEPTANCE.md)和[实施方案](docs/STUDIO_PROPOSAL.md)。
 

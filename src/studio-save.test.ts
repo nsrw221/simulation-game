@@ -172,3 +172,82 @@ test('注资后旧世界不能借同回合刷新撤销个人扣款', () => {
   assert.equal(slot.load().value!.organization.cash,800);
   assert.ok(slot.save(funded,syncMonth(funded,funded.world)).ok);
 });
+
+test('试验会话连续个人行动与普通事件，待选刷新不重抽，组织只结一次', async () => {
+  const {slot,start,data} = fixture();
+  start.organization.cash = 300;
+  assert.ok(slot.save(null,start).ok);
+  assert.ok((await slot.execute(start,{kind:'resume'})).ok);
+  const first = slot.load().value!;
+  assert.ok(first.world.pending);
+  const saved = new Map(data);
+  assert.ok((await slot.execute(first,{kind:'resume'})).ok);
+  assert.deepEqual(data,saved);
+  assert.ok((await slot.execute(first,{kind:'choose',id:'life:maintain-health'})).ok);
+  const second = slot.load().value!;
+  assert.equal(second.world.turn,1);
+  assert.equal(second.world.life!.cash,1150);
+  assert.equal(second.organization.cash,200);
+  const event = second.world.pending!.choices.find(c=>!c.id.startsWith('life:'))!;
+  assert.ok((await slot.execute(second,{kind:'choose',id:event.id})).ok);
+  const third = slot.load().value!;
+  assert.equal(third.world.turn,2);
+  assert.ok(third.world.pending);
+  assert.equal(third.organization.cash,200);
+  assert.equal(third.organization.history.length,1);
+  assert.equal(data.get('simulation-game:save:v1'),'untouched');
+});
+
+test('试验会话拒绝过期并发及非法选项，断写保留待选和随机状态', async () => {
+  const {slot,start,data,failAt} = fixture();
+  assert.ok(slot.save(null,start).ok);
+  assert.ok((await slot.execute(start,{kind:'resume'})).ok);
+  const before = slot.load().value!;
+  const action = {kind:'choose',id:'life:maintain-health'} as const;
+  const saved = new Map(data);
+  assert.equal((await slot.execute(before,{kind:'choose',id:'unknown'})).ok,false);
+  assert.deepEqual(data,saved);
+  failAt(STUDIO_KEY);
+  assert.equal((await slot.execute(before,action)).ok,false);
+  assert.deepEqual(slot.load().value,before);
+  failAt('');
+  const results = await Promise.all([slot.execute(before,action),slot.execute(before,action)]);
+  assert.equal(results.filter(r=>r.ok).length,1);
+  assert.equal(slot.load().value!.world.life!.cash,1150);
+  assert.equal((await slot.execute(before,action)).ok,false);
+});
+
+test('自由行动和看海共用月界，来回切换不收费', async () => {
+  const {slot,start} = fixture();
+  start.organization.cash = 200;
+  assert.ok(slot.save(null,start).ok);
+  assert.ok((await slot.execute(start,{kind:'resume'})).ok);
+  assert.ok((await slot.execute(slot.load().value!,{kind:'action',text:'休息'})).ok);
+  const after = slot.load().value!;
+  assert.equal(after.world.turn,1);
+  assert.equal(after.organization.cash,100);
+  assert.deepEqual(await slot.execute(after,{kind:'auto',enabled:true}),{ok:true});
+  const auto = slot.load().value!;
+  assert.equal(auto.organization.settledMonth,1);
+  assert.equal((await slot.execute(auto,{kind:'choose',id:'life:maintain-health'})).ok,false);
+  assert.ok((await slot.execute(auto,{kind:'step'})).ok);
+  const second = slot.load().value!;
+  assert.equal(second.organization.settledMonth,2);
+  assert.ok((await slot.execute(second,{kind:'auto',enabled:false})).ok);
+  assert.equal(slot.load().value!.organization.cash,100);
+  assert.ok(slot.load().value!.world.pending);
+});
+
+test('注资后按原事件更新可选行动，不重抽，下回合仍可行动', async () => {
+  const {slot,start} = fixture();
+  assert.ok(slot.save(null,start).ok);
+  assert.ok((await slot.execute(start,{kind:'resume'})).ok);
+  const before = slot.load().value!;
+  const funded = contribute(before,1190);
+  assert.ok(slot.save(before,funded).ok);
+  const current = slot.load().value!;
+  assert.equal(current.world.rngState,before.world.rngState);
+  assert.equal(current.world.pending!.eventId,before.world.pending!.eventId);
+  assert.ok(!current.world.pending!.choices.some(c=>c.id==='life:maintain-health'));
+  assert.deepEqual(await slot.execute(current,{kind:'choose',id:'life:steady-work'}),{ok:true});
+});

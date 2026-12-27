@@ -1,6 +1,9 @@
-import { settleLifeCommand } from '../core/life-runtime.js';
-import { getBuiltinScenario } from './registry.js';
-import { urbanLifeRules } from './urban-life-v1.js';
+import { forcedRestPresentation, isLifeChoiceId, settleLifeCommand, withLifeOffers } from '../core/life-runtime.js';
+import { LocalDriver } from '../core/local-driver.js';
+import { GameSession } from '../core/session.js';
+import { compileWorldModule, restoreBuiltinScenario } from '../core/world-module.js';
+import { getBuiltinScenario, withBuiltinScenarioExtensions } from './registry.js';
+import { urbanLifeRules, urbanLifePriority } from './urban-life-v1.js';
 import { decodeOrganization, receiveCapital, settleThrough, type Organization } from '../core/organization.js';
 import { decodeWorldState, sameJsonValue } from '../core/save.js';
 import { STORAGE_ENVELOPE_VERSION, STORAGE_FORMAT, VersionedStorage, type KeyValueStorage,
@@ -49,6 +52,11 @@ export function contribute(start: StudioSnapshot, amount: number): StudioSnapsho
   if (world.status !== 'playing' || !world.life || world.life.cash < amount) throw new Error('Cannot fund');
   const organization = receiveCapital(start.organization,world.playerId,amount);
   world.life.cash -= amount;
+  if (world.pending && !forcedRestPresentation(world)) {
+    const pending = world.pending;
+    const choices = pending.choices.filter(choice => !isLifeChoiceId(choice.id));
+    world.pending = withLifeOffers({ ...pending, choices }, world, urbanLifeRules, urbanLifePriority);
+  }
   return { ...start, revision: start.revision + 1, world, organization };
 }
 
@@ -88,6 +96,52 @@ function follows(previous: StudioSnapshot, next: StudioSnapshot) {
   } catch { return false; }
 }
 
+type StudioCommand =
+  | { kind: 'resume' | 'step' }
+  | { kind: 'choose'; id: string }
+  | { kind: 'action'; text: string }
+  | { kind: 'auto'; enabled: boolean };
+
+// The existing session saves both settlement and presentation. Stage those writes
+// privately until we can commit the final world and its organization together.
+function stageSession(world: WorldState) {
+  const staging = new Map([['world', JSON.stringify(world)]]);
+  return new GameSession({
+    storage: {
+      getItem: key => staging.get(key) ?? null,
+      setItem: (key, value) => { staging.set(key, value); },
+      removeItem: key => { staging.delete(key); },
+    },
+    saveKey: 'world', initialWorldId: 'urban-life',
+    resolveScenario(id, snapshot) {
+      if (id !== 'urban-life' || !snapshot) throw new Error('缺少都市快照');
+      if (snapshot.source === 'card' && !snapshot.module) throw new Error('缺少都市模块');
+      const base = snapshot.source === 'card' ? compileWorldModule(snapshot.module!)
+        : restoreBuiltinScenario(getBuiltinScenario(id)!, snapshot);
+      return withBuiltinScenarioExtensions(base);
+    },
+    createDriver: () => new LocalDriver(),
+    lifeRules: urbanLifeRules, lifePriority: urbanLifePriority,
+  });
+}
+
+async function dispatch(session: GameSession, command: StudioCommand) {
+  const world = session.getState();
+  if (!world || world.status !== 'playing' || world.mode !== 'local') throw new Error('试验仅支持进行中的本地局');
+  switch (command.kind) {
+    case 'resume': return session.resume();
+    case 'auto': return session.setAutoPlay(command.enabled);
+    case 'step':
+      if (world.paused) throw new Error('看海已暂停');
+      return session.stepAuto();
+    case 'choose':
+      if (world.autoPlay) throw new Error('请先切回手动');
+      return session.choose(command.id);
+    case 'action': return session.submitAction(command.text);
+    default: throw new Error('试验指令无效');
+  }
+}
+
 /** Single-session adapter. World and organization share one atomic primary write. */
 export function studioSlot(storage: KeyValueStorage) {
   const store = new VersionedStorage(storage,STUDIO_KEY,decode,unsupported);
@@ -119,5 +173,29 @@ export function studioSlot(storage: KeyValueStorage) {
     }
     return store.save(next);
   }
-  return { load, save };
+  async function execute(expected: StudioSnapshot, command: StudioCommand): Promise<StorageWriteResult> {
+    const current = load();
+    const start = current.value;
+    if (!start || !sameJsonValue(start,expected)) return {ok:false,error:'试验槽已变化，请重新读取'};
+    let session: GameSession | undefined;
+    try {
+      session = stageSession(start.world);
+      const result = await dispatch(session,command);
+      if (!result.ok) return {ok:false,error:result.error ?? '行动失败'};
+      const world = session.getState();
+      if (!world || !sameJsonValue(load().value,start)) return {ok:false,error:'行动已过期'};
+      if (sameJsonValue(world,start.world)) return {ok:true};
+      const candidate = syncMonth(start,world);
+      // The save codec represents an unpaused session by an absent flag.
+      if (candidate.world.paused === false) delete candidate.world.paused;
+      const next = decode(candidate);
+      if (!next) return {ok:false,error:'无法无损保存试验回合'};
+      return store.save(next);
+    } catch (error) {
+      return {ok:false,error:error instanceof Error ? error.message : '无法提交试验回合'};
+    } finally {
+      session?.dispose();
+    }
+  }
+  return { load, save, execute };
 }
