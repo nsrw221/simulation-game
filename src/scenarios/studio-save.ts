@@ -1,3 +1,6 @@
+import { settleLifeCommand } from '../core/life-runtime.js';
+import { getBuiltinScenario } from './registry.js';
+import { urbanLifeRules } from './urban-life-v1.js';
 import { decodeOrganization, receiveCapital, settleThrough, type Organization } from '../core/organization.js';
 import { decodeWorldState, sameJsonValue } from '../core/save.js';
 import { STORAGE_ENVELOPE_VERSION, STORAGE_FORMAT, VersionedStorage, type KeyValueStorage,
@@ -55,6 +58,18 @@ export function syncMonth(start: StudioSnapshot, world: WorldState): StudioSnaps
   return { ...start, revision: start.revision + 1, world: structuredClone(world), organization: state };
 }
 
+/** Replay from the last joint revision, including its own pending choice and RNG. */
+export function choosePersonal(start: StudioSnapshot, choiceId: string): StudioSnapshot {
+  const world = start.world;
+  if (!world.pending?.eventId || !world.runId || world.status !== 'playing') throw new Error('Missing turn');
+  const result = settleLifeCommand(world, urbanLifeRules, {
+    runId: world.runId, turn: world.turn, eventId: world.pending.eventId, choiceId,
+  }, getBuiltinScenario('urban-life')!);
+  if (!result.ok) throw new Error(result.reason);
+  urbanLifeRules.afterTurn?.(result.state);
+  return syncMonth(start,result.state);
+}
+
 // At this stage only two organization transitions may cross the storage boundary.
 // World actions are supplied by the rules engine, never by an external caller.
 function follows(previous: StudioSnapshot, next: StudioSnapshot) {
@@ -64,7 +79,12 @@ function follows(previous: StudioSnapshot, next: StudioSnapshot) {
     if (first?.action.kind === 'contribution') {
       return sameJsonValue(contribute(previous,first.delta),next);
     }
-    return sameJsonValue(syncMonth(previous,next.world),next);
+    // Never use a submitted world as the source of the next personal balance.
+    if (next.world.turn === previous.world.turn) return sameJsonValue(previous.world,next.world)
+      && sameJsonValue(syncMonth(previous,previous.world),next);
+    const id = next.world.timeline.at(-1)?.eventId;
+    if (!id?.startsWith('life-')) return false;
+    return sameJsonValue(choosePersonal(previous,'life:' + id.slice(5)),next);
   } catch { return false; }
 }
 

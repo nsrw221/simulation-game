@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from './core/engine.js';
 import { getBuiltinScenario } from './scenarios/registry.js';
-import { studioSlot, STUDIO_KEY, type StudioSnapshot, contribute, syncMonth } from './scenarios/studio-save.js';
+import { studioSlot, STUDIO_KEY, type StudioSnapshot, contribute, syncMonth, choosePersonal } from './scenarios/studio-save.js';
 
 function fixture() {
   const world = createGame(getBuiltinScenario('urban-life')!, 'local', 42, { phase1Rules: true });
@@ -78,12 +78,14 @@ test('试验槽拒绝旧档混配、篡改历史、未同步的组织时钟', ()
   assert.equal(slot.save(start,wrong).ok,false);
 });
 
-test('世界日期驱动月结，周内不结，跨季与逐月一致，重载不重扣', () => {
+test('世界日期驱动月结，周内不结，跨季与逐月一致，重载不重扣', async () => {
   const {slot,start} = fixture();
+  await prepare(start);
+  start.world.timeUnit = 'quarter';
   const funded = contribute(start,800);
   const weekly = syncMonth(funded,{ ...funded.world, week: 2 });
   assert.equal(weekly.organization.cash,800);
-  const quarter = syncMonth(funded,{ ...funded.world, month: 4 });
+  const quarter = choosePersonal(funded,'life:maintain-health');
   let monthly = funded;
   for (const month of [2,3,4]) monthly = syncMonth(monthly,{ ...monthly.world,month });
   assert.deepEqual(quarter.organization,monthly.organization);
@@ -93,6 +95,30 @@ test('世界日期驱动月结，周内不结，跨季与逐月一致，重载�
   assert.ok(slot.save(funded,quarter).ok);
   const loaded = slot.load().value!;
   assert.deepEqual(syncMonth(loaded,loaded.world).organization,quarter.organization);
+});
+
+async function prepare(start: StudioSnapshot) {
+  const { LocalDriver } = await import('./core/local-driver.js');
+  const { urbanLifeRules } = await import('./scenarios/urban-life-v1.js');
+  const driver = new LocalDriver();
+  driver.setLifeRules(urbanLifeRules);
+  const result = await driver.presentTurn(start.world,getBuiltinScenario('urban-life')!);
+  start.world.pending = result.presentation;
+  start.world.rngState = result.nextRngState;
+}
+
+test('跨回合旧世界不可撤销注资，个人结算从最新双账修订重放', async () => {
+  const {slot,start} = fixture();
+  await prepare(start);
+  assert.ok(slot.save(null,start).ok);
+  const funded = contribute(start,800);
+  assert.ok(slot.save(start,funded).ok);
+  const stale = choosePersonal(start,'life:maintain-health');
+  assert.equal(slot.save(funded,syncMonth(funded,stale.world)).ok,false);
+  const next = choosePersonal(funded,'life:maintain-health');
+  assert.ok(slot.save(funded,next).ok);
+  assert.equal(slot.load().value!.world.life!.cash,350);
+  assert.equal(slot.load().value!.organization.cash,700);
 });
 
 test('真实都市待选只做个人行动，月界照付组织租金，刷新不重复', async () => {
@@ -134,4 +160,15 @@ test('组织入账缺少相应个人出资时拒绝整包写入', () => {
   const extra = contribute(start,800);
   extra.organization.cash++;
   assert.equal(slot.save(start,extra).ok,false);
+});
+
+test('注资后旧世界不能借同回合刷新撤销个人扣款', () => {
+  const {slot,start} = fixture();
+  const funded = contribute(start,800);
+  assert.ok(slot.save(null,start).ok);
+  assert.ok(slot.save(start,funded).ok);
+  assert.equal(slot.save(funded,syncMonth(funded,start.world)).ok,false);
+  assert.equal(slot.load().value!.world.life!.cash,400);
+  assert.equal(slot.load().value!.organization.cash,800);
+  assert.ok(slot.save(funded,syncMonth(funded,funded.world)).ok);
 });
