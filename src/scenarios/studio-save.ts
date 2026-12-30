@@ -1,3 +1,6 @@
+import { sealOrganizationArchive, type OrganizationArchive } from '../core/organization-archive.js';
+import { claimStudioReward, createStudioRewardLedger, markStudioRewardReady,
+  prepareStudioReward, type StudioRewardLedger } from './studio-reward.js';
 import { forcedRestPresentation, isLifeChoiceId, settleLifeCommand, withLifeOffers } from '../core/life-runtime.js';
 import { LocalDriver } from '../core/local-driver.js';
 import { GameSession } from '../core/session.js';
@@ -17,6 +20,8 @@ export interface StudioSnapshot {
   revision: number;
   world: WorldState;
   organization: Organization;
+  archive?: OrganizationArchive;
+  rewards?: StudioRewardLedger;
 }
 
 function monthIndex(world: WorldState) {
@@ -26,11 +31,28 @@ function monthIndex(world: WorldState) {
 function unsupported(raw: unknown) {
   const s = raw as Partial<StudioSnapshot> | null;
   return !!s && ((s.version !== undefined && s.version !== 1)
+    || (s.archive?.version !== undefined && s.archive.version !== 1)
+    || (s.archive?.organization?.version !== undefined && s.archive.organization.version !== 1)
+    || (s.archive?.organization?.rules !== undefined && s.archive.organization.rules !== 'studio-1')
+    || (s.rewards?.version !== undefined && s.rewards.version !== 2)
     || (s.organization?.version !== undefined && s.organization.version !== 1)
     || (s.organization?.rules !== undefined && s.organization.rules !== 'studio-1')
     || (s.world?.version !== undefined && s.world.version !== 6)
     || (s.world?.life?.contract !== undefined && s.world.life.contract !== 2)
     || (s.world?.life?.catalog !== undefined && s.world.life.catalog !== 'urban-v2'));
+}
+
+// Ready becomes visible only after the entire ending commits. Rebuild the
+// single-run ledger from rules on read, trusting only the player's selection.
+function finalize(snapshot: StudioSnapshot, selected?: string[]): StudioSnapshot {
+  const {world,organization} = snapshot;
+  if (world.status !== 'ended') return snapshot;
+  const runId = world.runId!;
+  const archive = sealOrganizationArchive(organization,runId,monthIndex(world));
+  const prepared = prepareStudioReward(createStudioRewardLedger(),world);
+  const ready = markStudioRewardReady(prepared.ledger,runId).ledger;
+  const rewards = selected ? claimStudioReward(ready,runId,selected).ledger : ready;
+  return {...snapshot,archive,rewards};
 }
 
 function decode(raw: unknown): StudioSnapshot | null {
@@ -42,7 +64,12 @@ function decode(raw: unknown): StudioSnapshot | null {
     if (!world || !world.runId || world.life?.contract !== 2 || world.scenarioId !== 'urban-life'
       || !organization || organization.settledMonth !== monthIndex(world)) return null;
     const decoded: StudioSnapshot = { version: 1, revision: s.revision, world, organization };
-    return sameJsonValue(raw,decoded) ? decoded : null;
+    // Earlier trial endings have neither field. Upgrade in memory only.
+    if (sameJsonValue(raw,decoded)) return finalize(decoded);
+    const selected = s.rewards?.claimedRunIds?.includes(world.runId)
+      ? s.rewards.talents.map(item => item.defId) : undefined;
+    const complete = finalize(decoded,selected);
+    return sameJsonValue(raw,complete) ? complete : null;
   } catch { return null; }
 }
 
@@ -63,7 +90,7 @@ export function contribute(start: StudioSnapshot, amount: number): StudioSnapsho
 export function syncMonth(start: StudioSnapshot, world: WorldState): StudioSnapshot {
   if (start.world.runId !== world.runId) throw new Error('Wrong run');
   const {state} = settleThrough(start.organization,monthIndex(world),'background');
-  return { ...start, revision: start.revision + 1, world: structuredClone(world), organization: state };
+  return finalize({ ...start, revision: start.revision + 1, world: structuredClone(world), organization: state });
 }
 
 /** Replay from the last joint revision, including its own pending choice and RNG. */
@@ -163,7 +190,7 @@ export function studioSlot(storage: KeyValueStorage) {
   function save(previous: StudioSnapshot | null, candidate: StudioSnapshot): StorageWriteResult {
     const current = load();
     const next = decode(candidate);
-    if (!next || (previous === null ? current.status !== 'empty' || next.revision !== 0
+    if (!next || (previous === null ? current.status !== 'empty' || next.world.status !== 'playing' || next.revision !== 0
       : current.status !== 'ok' || !sameJsonValue(previous,current.value)
         || next.revision !== previous.revision + 1 || next.world.runId !== previous.world.runId
         || next.organization.id !== previous.organization.id
@@ -197,5 +224,17 @@ export function studioSlot(storage: KeyValueStorage) {
       session?.dispose();
     }
   }
-  return { load, save, execute };
+  function claim(expected: StudioSnapshot, ids: string[]): StorageWriteResult {
+    const current = load().value;
+    if (!current?.rewards || !sameJsonValue(current,expected)) return {ok:false,error:'试验奖励已过期'};
+    try {
+      const result = claimStudioReward(current.rewards,current.world.runId!,ids);
+      if (result.claimed) {
+        const next = decode({...current,revision:current.revision+1,rewards:result.ledger});
+        if (next) return store.save(next);
+      }
+    } catch { /* Invalid selection leaves both copies untouched. */ }
+    return {ok:false,error:'试验奖励不可领取'};
+  }
+  return { load, save, execute, claim };
 }

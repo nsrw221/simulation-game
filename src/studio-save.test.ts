@@ -251,3 +251,55 @@ test('注资后按原事件更新可选行动，不重抽，下回合仍可行�
   assert.ok(!current.world.pending!.choices.some(c=>c.id==='life:maintain-health'));
   assert.deepEqual(await slot.execute(current,{kind:'choose',id:'life:steady-work'}),{ok:true});
 });
+
+test('跨年寿终同包封存与试验奖励，断写可重试，领取与恢复不污染正式档', async () => {
+  const {slot,start,data,failAt} = fixture();
+  const player = start.world.characters[start.world.playerId];
+  player.age = player.lifespan - 1;
+  start.world.month = 12;
+  start.organization.settledMonth = 11;
+  start.organization.contracts[0].due = 12;
+  assert.ok(slot.save(null,start).ok);
+  assert.deepEqual(await slot.execute(start,{kind:'resume'}),{ok:true});
+  const before = slot.load().value!;
+  const command = {kind:'choose',id:'life:steady-work'} as const;
+  for (const key of [STUDIO_KEY + ':backup',STUDIO_KEY]) {
+    failAt(key);
+    assert.equal((await slot.execute(before,command)).ok,false);
+    assert.deepEqual(slot.load().value,before);
+  }
+  failAt('');
+  assert.deepEqual(await slot.execute(before,command),{ok:true});
+  const end = slot.load().value!;
+  assert.equal(end.world.status,'ended');
+  assert.equal(end.archive!.settledMonth,12);
+  assert.deepEqual(end.archive!.organization,end.organization);
+  assert.equal(end.archive!.organization.contracts[0].remaining,100);
+  assert.equal((await slot.execute(before,command)).ok,false);
+  const reward = end.rewards!.pendingRewards![0];
+  assert.equal(reward.status,'ready');
+  const ids = reward.candidateIds.slice(0,reward.pickCount);
+  assert.equal(slot.claim(end,['invalid']).ok,false);
+  failAt(STUDIO_KEY);
+  assert.equal(slot.claim(end,ids).ok,false);
+  assert.deepEqual(slot.load().value,end);
+  failAt('');
+  assert.ok(slot.claim(end,ids).ok);
+  const received = slot.load().value!;
+  assert.deepEqual(received.rewards!.claimedRunIds,[end.world.runId]);
+  assert.equal(slot.claim(end,ids).ok,false);
+  assert.equal(slot.claim(received,ids).ok,false);
+  assert.equal(data.get('simulation-game:save:v1'),'untouched');
+  assert.equal(data.size,3);
+  const raw = JSON.parse(data.get(STUDIO_KEY)!);
+  raw.payload.archive.version++;
+  data.set(STUDIO_KEY,JSON.stringify(raw));
+  assert.equal(slot.load().status,'unsupported');
+  raw.payload.archive.version--;
+  raw.payload.rewards.talents.push({});
+  data.set(STUDIO_KEY,JSON.stringify(raw));
+  assert.equal(slot.load().source,'backup');
+  assert.deepEqual(slot.load().value,end);
+  assert.ok(slot.claim(end,ids).ok);
+  assert.deepEqual(slot.load().value,received);
+});
