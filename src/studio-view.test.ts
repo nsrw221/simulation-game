@@ -238,3 +238,17 @@ test('[视图修正] 欠薪离职按当月末已离职口径表述', async () =>
   assert.equal(vAfter.staff.length, 0);
   assert.ok(vAfter.briefs.some((b) => b.includes('已离职') || b.includes('欠薪')), '简报说明欠薪离职与欠薪保留');
 });
+
+test('接大单前说明撤单风险，撤单后说明零应收与本月实付',async ()=>{
+  const {slot,read,ready} = harness();
+  const seed = Array.from({length:500},(_,i)=>i+1).find(seed=>
+    drawStudioPaymentEvent({seed,orderId:'large-2',kind:'large'}).outcome==='cancelled')!;
+  assert.ok(slot.direct(seed).ok);
+  assert.ok(slot.manage(await ready(),'hire').ok);
+  assert.match(studioPanelView(read()).actions.find(a=>a.id==='large')!.risk!,/撤单/);
+  assert.ok(slot.manage(await ready(),'large').ok);
+  const view = studioPanelView(read());
+  assert.equal(view.receivables.length,0);
+  assert.match(view.briefs.join(' '),/实付 650/);
+  assert.match(view.briefs.join(' '),/客户已撤单/);
+});

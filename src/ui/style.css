@@ -708,3 +708,12 @@ body.game-active { overflow: hidden; }
 .window-links button.due-now { background: #332717; border-color: #946e36; color: #ffda99; }
 .window-links button:hover { border-color: currentColor; }
 .window-links button:focus-visible, .life-offer-button:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.trial-link, .studio-trial a { color: #e1c18b; text-underline-offset: 4px; }
+.trial-link { display: inline-block; padding: 8px 0; }
+.studio-trial { overflow-wrap: anywhere; line-height: 1.6; }
+.studio-trial .row, .studio-trial .meta { margin-bottom: 14px; }
+.studio-trial h2 { font-size: 1.12rem; color: #e8d5b0; }
+.studio-trial label { display: block; }
+.studio-trial input { margin-bottom: 10px; }
+.studio-trial button:disabled { cursor: default; opacity: .6; }

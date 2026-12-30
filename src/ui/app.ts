@@ -1077,6 +1077,8 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
       : '';
     return `<section class="panel life-panel" data-life-panel aria-label="人生状态">
       <div class="life-panel-head"><strong class="life-title">人生</strong>${warning}</div>
+      ${currentState.mode === 'local' && life.contract === 2 && !currentState.autoPlay && !busy
+        ? '<a class="trial-link" href="?studio=1">工作室试验 · 创业或继续经营</a>' : ''}
       ${restCallout}
       ${guidance.energy ? `<p class="life-energy-tip" data-energy-tip>${esc(guidance.energy)}</p>` : ''}
       ${feedback ? `<p class="life-fact">${esc(feedback)}</p>` : ''}
@@ -1321,6 +1323,7 @@ export function mountApp(root: HTMLElement, options?: MountAppOptions): void {
         <div class="wrap">
           ${storageWarningHtml(warning)}
           <h1>${esc(scenario.title)}</h1>
+          <a class="trial-link" href="?studio=1">都市工作室 · 隔离试玩</a>
           <div class="sub">Alpha 技术试玩版 · 本地优先 · AI 可选的文字人生模拟器</div>
           <div class="panel alpha-notice" role="note">
             <strong>Alpha 技术试玩版 · 试玩说明</strong>

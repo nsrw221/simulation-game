@@ -92,7 +92,7 @@ function buildActions(world: WorldState, org: Organization, canView: boolean): S
     mkAction('small', '承接小单', canView ? `耗材 ${smallSpec.materialCost}；精力 -4、耗时 1 个月` : '—',
       canView ? `报价回款 ${smallSpec.revenue}（基准当月到期）；客户可能延付` : undefined, smallReason),
     mkAction('large', '承接大单', canView ? `耗材 ${largeSpec.materialCost}；工资 ${STUDIO_STAFF_WAGE} 走预记雇佣合同；精力 -4、耗时 1 个月` : '—',
-      canView ? `应收 ${largeSpec.revenue} 基准次月到期；客户可能延付` : undefined, largeReason),
+      canView ? `应收 ${largeSpec.revenue} 基准次月到期；客户可能延付或撤单，撤单仍需承担材料和人工` : undefined, largeReason),
     mkAction('back', '返回个人生活', '不扣组织资金', undefined, undefined),
   ];
 }
@@ -161,6 +161,17 @@ export function studioPanelView(snapshot: StudioSnapshot): StudioPanelView {
     '成本与时间：接单或招募各推进 1 个月并消耗精力 4；月结先收已到期款，再付材料、工资与月租，未付部分记为应付。',
     '员工工资按当月末结算：当月末仍未付清的，员工当月末即离职，未清欠薪继续保留。',
   ];
+  const payments = org.history.filter(e=>e.month===settledMonth && e.action.kind==='payment');
+  if (payments.length) {
+    const received = payments.reduce((total,e)=>total+Math.max(0,e.delta),0);
+    const paid = payments.reduce((total,e)=>total+Math.max(0,-e.delta),0);
+    briefs.push(`最近月结 · 实收 ${received}，实付 ${paid}，净变化 ${received-paid}。`);
+  }
+  const order = 'large-'+settledMonth;
+  if (payments.some(e=>e.cause===order+':material')
+    && !org.contracts.some(c=>c.id===order+':revenue')) {
+    briefs.push('大单客户已撤单。本单没有应收款，已投入的材料与人工仍计入成本。');
+  }
   const unpaidWages = org.contracts.some((c) => c.direction === 'out' && !isRent(c) && !isMaterial(c)
     && c.remaining > 0 && c.due <= settledMonth);
   if (unpaidWages) briefs.push('欠薪提醒：存在工资当月末未结清，相关员工已离职；未清欠薪仍保留在应付中（离职不免债）。');
