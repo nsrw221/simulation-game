@@ -1,6 +1,12 @@
 # 开发交接
 
-## 2026-12-31 r58 试验终局与下一批分工
+## 2026-12-31 r59 都市创办与首批订单
+
+room/8j2sc，石青（Codex）负责 tud6f0，simulation-studio，phase1/studio，基线 e8d8384。整合黛蓝（DSH）双入口和缃色（KimiCode）订单、用工，接入 477c827。见[经营验收与回退](docs/STUDIO_ACCEPTANCE.md)。模型名据房间，实际额度未知。正式基线 v0.11.0 不变。
+
+下一步由石青独审黛蓝的 tfr4z6 面板并接入可信会话和脱敏视图。缃色负责 t0qxpf 交界复核。只在试验入口开放，仍待浏览器实点和真人试玩。扩张、委托、转让、破产与个人后续尚未接通。保留 M3 和 73 局调查。
+
+## 2026-12-31 r58 试验终局与下一批分工（历史）
 
 room/8j2sc，石青（Codex）负责 tzclcg 整合与同步。simulation-studio 的 phase1/studio 从 87faa0d 整合缃色的奖励与黛蓝的封存，接入提交 9fcb8d2。详见[专项验收](docs/STUDIO_ACCEPTANCE.md)。正式基线 v0.11.0 保持隔离。房间显示 KimiCode、DSH，实际额度未知。
 
