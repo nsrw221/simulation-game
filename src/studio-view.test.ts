@@ -133,3 +133,108 @@ test('[视图] 欠薪与离职风险提示可见，欠薪离职后员工从名�
   assert.ok(vOw.actions.find((a) => a.id === 'hire')!.disabled, 'arrears 状态不可重复招募');
   assert.ok(vOw.actions.find((a) => a.id === 'back')!.disabled === undefined || !vOw.actions.find((a) => a.id === 'back')!.disabled);
 });
+
+test('[视图修正] 导出可见性判断；非自营或失权隐藏组织账目、员工与欠款简报，金额占位非实际余额', async () => {
+  const { canViewStudioPanel } = await import('./studio-view.js');
+  const { slot, read } = harness();
+  slot.direct(SEED);
+  const base = read();
+  assert.equal(canViewStudioPanel(base), true);
+
+  const unauthorized: StudioSnapshot[] = [];
+  const otherOwner = structuredClone(base);
+  otherOwner.organization.owner = 'buyer-9';
+  unauthorized.push(otherOwner);
+
+  const noAuthority = structuredClone(base);
+  noAuthority.organization.authority = noAuthority.organization.authority.filter((a) => a.actor !== noAuthority.world.playerId);
+  unauthorized.push(noAuthority);
+
+  // 构造有欠租欠薪、有员工、有应收的敏感账目，确认失权时全部隐藏
+  const sensitive: StudioSnapshot = structuredClone(base);
+  sensitive.organization.cash = 137;
+  sensitive.organization.status = 'arrears';
+  sensitive.organization.workers.push('studio-assistant');
+  sensitive.organization.contracts = [
+    { id: 'secret-wage-1', party: 'studio-assistant', direction: 'out', due: 0, remaining: 250 },
+    { id: 'secret-rent-1', party: 'landlord', direction: 'out', due: 0, remaining: 100 },
+    { id: 'secret-in-1', party: 'client-large', direction: 'in', due: 0, remaining: 900 },
+  ];
+  const sensOther = structuredClone(sensitive);
+  sensOther.organization.owner = 'other-person';
+  sensOther.organization.workers = ['other-person'];
+  sensOther.organization.authority = [{ actor: 'other-person', scope: 'manage', limit: 1000, through: 999 }];
+  assert.equal(canViewStudioPanel(sensOther), false);
+
+  const v = studioPanelView(sensOther);
+  assert.equal(Number.isFinite(v.organizationVisibleCash), false, '隐藏时组织现金为非有限占位（面板显示 —），不能伪装成真实余额');
+  assert.deepEqual(v.receivables, []);
+  assert.deepEqual(v.payables, []);
+  assert.deepEqual(v.staff, []);
+  const text = JSON.stringify(v);
+  for (const leak of ['137', '250', '900', '欠薪', '欠付', '欠租', 'secret-', 'studio-assistant']) {
+    assert.ok(!text.includes(leak), `失权视图不得泄露敏感信息: ${leak}`);
+  }
+  assert.ok(v.briefs.every((b) => !b.includes('工资')) || v.briefs.every((b) => !b.includes('欠薪')));
+  for (const id of ['hire', 'small', 'large'] as const) {
+    const a = v.actions.find((x) => x.id === id)!;
+    assert.equal(a.disabled, true);
+    assert.ok(a.disabledReason);
+  }
+  assert.equal(v.actions.find((x) => x.id === 'back')!.disabled, false);
+
+  for (const s of unauthorized) {
+    assert.equal(canViewStudioPanel(s), false);
+    const view = studioPanelView(s);
+    assert.equal(Number.isFinite(view.organizationVisibleCash), false);
+    assert.deepEqual(view.payables, []);
+    assert.deepEqual(view.staff, []);
+  }
+});
+
+test('[视图修正] 延付大单首次到期前与正常大单视图一致，到期未收才报告延期', async () => {
+  const runCase = async (want: 'on-time' | 'delayed') => {
+    const { slot, read, ready } = harness();
+    const seed = Array.from({ length: 500 }, (_, i) => 900000001 + i * 100000).find((sd) =>
+      drawStudioPaymentEvent({ seed: sd, orderId: 'large-2', kind: 'large' }).outcome === want)!;
+    slot.direct(seed);
+    await ready();
+    assert.equal(slot.manage(await ready(), 'hire').ok, true);
+    assert.equal(slot.manage(await ready(), 'large').ok, true);
+    return { slot, read, ready, snap: read() };
+  };
+
+  const onTime = await runCase('on-time');
+  const delayed = await runCase('delayed');
+  const baseDueMonth = onTime.snap.organization.contracts.find((c) => c.direction === 'in')!.due;
+  const delayedDueMonth = delayed.snap.organization.contracts.find((c) => c.direction === 'in')!.due;
+  assert.ok(delayedDueMonth > baseDueMonth, '夹具确认内部到期日已延后');
+
+  const vOnTime = studioPanelView(onTime.snap);
+  const vDelayed = studioPanelView(delayed.snap);
+  assert.deepEqual(vDelayed.receivables, vOnTime.receivables, '首次约定到期前：延付与正常大单的应收视图完全一致，不提前暴露延期');
+
+  // 推进一个结算月（第3月）后，正常大单已收；延付大单已逾期仍未收
+  for (let step = 0; step < 1; step += 1) {
+    await delayed.slot.execute(await delayed.ready(), { kind: 'choose', id: 'life:steady-work' });
+  }
+  const vOverdue = studioPanelView(delayed.read());
+  assert.ok(vOverdue.receivables.some((r) => r.note && r.note.includes('延期')), '到期未收后才报告延期');
+  assert.ok(!vOverdue.receivables.some((r) => r.due && r.due.includes(`${delayedDueMonth - delayed.snap.organization.settledMonth}`)));
+});
+
+test('[视图修正] 欠薪离职按当月末已离职口径表述', async () => {
+  const { slot, read, ready } = harness();
+  const seed = Array.from({ length: 500 }, (_, i) => 900000001 + i * 100000).find((sd) =>
+    drawStudioPaymentEvent({ seed: sd, orderId: 'large-2', kind: 'large' }).outcome === 'delayed')!;
+  slot.direct(seed);
+  await ready();
+  slot.manage(await ready(), 'hire');
+  const vWageRisk = studioPanelView(read());
+  assert.ok(vWageRisk.staff[0].status!.includes('当月末'), '在聘员工欠薪风险按当月末未付清离职表述');
+  slot.manage(await ready(), 'large');
+  await slot.execute(await ready(), { kind: 'choose', id: 'life:steady-work' });
+  const vAfter = studioPanelView(read());
+  assert.equal(vAfter.staff.length, 0);
+  assert.ok(vAfter.briefs.some((b) => b.includes('已离职') || b.includes('欠薪')), '简报说明欠薪离职与欠薪保留');
+});
