@@ -1,6 +1,12 @@
 # 开发交接
 
-## 2026-12-28 r57 试验槽连续回合
+## 2026-12-31 r58 试验终局与下一批分工
+
+room/8j2sc，石青（Codex）负责 tzclcg 整合与同步。simulation-studio 的 phase1/studio 从 87faa0d 整合缃色的奖励与黛蓝的封存，接入提交 9fcb8d2。详见[专项验收](docs/STUDIO_ACCEPTANCE.md)。正式基线 v0.11.0 保持隔离。房间显示 KimiCode、DSH，实际额度未知。
+
+阶段 2 从 9fcb8d2 分开开发。缃色在 phase1/studio-orders 做两类订单与延付风险（tfgcdn），黛蓝在 phase1/studio-entry 做直接开局和自然创业计划（tpb1pw）。两人独立交付。石青在 tud6f0 统一接入机会消费、注资、履约与存档。后续用工、界面与真人试玩均未完成。保留 M3 和 73 局调查。
+
+## 2026-12-28 r57 试验槽连续回合（历史）
 
 石青，room/8j2sc，simulation-studio，phase1/studio，基线 bf5be02。已接本地 GameSession 的恢复待选、个人选择、普通事件、自由行动及看海。注资同步刷新可选行动。详见[实测与边界](docs/STUDIO_ACCEPTANCE.md)。655 项测试与构建通过，独审无阻塞。
 
