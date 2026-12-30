@@ -29,7 +29,9 @@
 
 这些材料按当时版本解读。当前操作与权限请回到页首入口。
 
-- 综合研究包括 [P0 审计](AUDIT_REPORT.md)、[参考工程](REFERENCE_PROJECTS.md)、[成长系统调研](research/GROWTH_SYSTEMS_RESEARCH.md)。
+- 综合研究包括 [P0 审计](AUDIT_REPORT.md)、[参考工程](REFERENCE_PROJECTS.md)、[成长系统调研](research/GROWTH_SYSTEMS_RESEARCH.md)、[《汉祚》开源技术调研](research/README.md)。
+- 《汉祚》调研的专项入口为 [候选池](research/CANDIDATES.md)、[重点索引](research/INDEX.md)、[许可证](research/LICENSE_MATRIX.md)、[复用矩阵](research/REUSE_MATRIX.md)、[架构建议](research/ARCHITECTURE_PROPOSAL.md)、[MVP 路线](research/IMPLEMENTATION_ROADMAP.md) 与 [接管进度](research/RESEARCH_PROGRESS.md)。
+- 《汉祚》专题报告分为 [人物决策](research/npc/README.md)、[有限认知](research/cognition/README.md)、[政治组织](research/politics/README.md)、[社会经济](research/economy/README.md)、[军事后勤](research/military/README.md)、[地理地图](research/geography/README.md)、[世界演化](research/simulation/README.md) 与 [本地模型](research/local-llm/README.md)。
 - 修仙长局见[决策稿](CULTIVATION_REVIEW.md)、[事件重复诊断](EVENT_HYBRID_AUDIT.md)、[成长基线](GROWTH_BASELINE.md)、[成本模型](GROWTH_COST_MODEL.md)。
 - P3.1 保护测试见 [A 依赖审计](P3_1_A_DEPENDENCY_AUDIT.md)、[B 特征测试](P3_1_B_TEST_REPORT.md)、[C 缺陷复现](P3_1_C_TEST_REPORT.md)。
 - 专题审查包括[组合事件](reviews/2026-12-18-event-composition.md)与[移动端时间线](reviews/2026-12-18-mobile-timeline-ui.md)。
