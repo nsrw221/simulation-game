@@ -75,11 +75,26 @@ export function settleOrganizationArchive(
   archive: OrganizationArchive,
   target: number,
   tier: OrganizationArchiveTier = 'background',
+  module?: { rules: string; advance: (org: Organization, target: number, tier: OrganizationArchiveTier) => Organization },
 ): OrganizationArchive {
   const start = decodeOrganizationArchive(archive);
   if (!start) throw new Error('Invalid archive');
   if (!TIERS.includes(tier)) throw new Error('Invalid tier');
-  const { state } = settleThrough(start.organization, target, tier);
+  // Module-managed organizations may have recurring obligations. Never silently
+  // downgrade them to a fixed-contract calculation when the module is absent.
+  const { organization } = start;
+  if (!nonnegative(target) || target < start.settledMonth || target-start.settledMonth > 12000) {
+    throw new Error('Invalid month');
+  }
+  if ((module || organization.rules.startsWith('module:')) && module?.rules !== organization.rules) {
+    throw new Error('Missing organization rules');
+  }
+  if (module) {
+    const state = module.advance(structuredClone(organization),target,tier);
+    if (state.rules !== organization.rules || state.id !== organization.id) throw new Error('Organization mismatch');
+    return sealOrganizationArchive(state,start.runId,target);
+  }
+  const { state } = settleThrough(organization, target, tier);
   return {
     version: ORGANIZATION_ARCHIVE_VERSION,
     runId: start.runId,

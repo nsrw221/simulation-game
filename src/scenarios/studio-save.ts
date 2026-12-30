@@ -1,3 +1,5 @@
+import { createGame } from '../core/engine.js';
+import { advanceBusiness, BUSINESS_RULES, enterBusiness, performBusiness, type StudioAction } from './studio-business.js';
 import { sealOrganizationArchive, type OrganizationArchive } from '../core/organization-archive.js';
 import { claimStudioReward, createStudioRewardLedger, markStudioRewardReady,
   prepareStudioReward, type StudioRewardLedger } from './studio-reward.js';
@@ -7,7 +9,7 @@ import { GameSession } from '../core/session.js';
 import { compileWorldModule, restoreBuiltinScenario } from '../core/world-module.js';
 import { getBuiltinScenario, withBuiltinScenarioExtensions } from './registry.js';
 import { urbanLifeRules, urbanLifePriority } from './urban-life-v1.js';
-import { decodeOrganization, receiveCapital, settleThrough, type Organization } from '../core/organization.js';
+import { decodeOrganization, receiveCapital, type Organization } from '../core/organization.js';
 import { decodeWorldState, sameJsonValue } from '../core/save.js';
 import { STORAGE_ENVELOPE_VERSION, STORAGE_FORMAT, VersionedStorage, type KeyValueStorage,
   type StorageReadResult, type StorageWriteResult } from '../core/storage.js';
@@ -33,10 +35,10 @@ function unsupported(raw: unknown) {
   return !!s && ((s.version !== undefined && s.version !== 1)
     || (s.archive?.version !== undefined && s.archive.version !== 1)
     || (s.archive?.organization?.version !== undefined && s.archive.organization.version !== 1)
-    || (s.archive?.organization?.rules !== undefined && s.archive.organization.rules !== 'studio-1')
+    || (s.archive?.organization?.rules !== undefined && !['studio-1',BUSINESS_RULES].includes(s.archive.organization.rules))
     || (s.rewards?.version !== undefined && s.rewards.version !== 2)
     || (s.organization?.version !== undefined && s.organization.version !== 1)
-    || (s.organization?.rules !== undefined && s.organization.rules !== 'studio-1')
+    || (s.organization?.rules !== undefined && !['studio-1',BUSINESS_RULES].includes(s.organization.rules))
     || (s.world?.version !== undefined && s.world.version !== 6)
     || (s.world?.life?.contract !== undefined && s.world.life.contract !== 2)
     || (s.world?.life?.catalog !== undefined && s.world.life.catalog !== 'urban-v2'));
@@ -89,7 +91,7 @@ export function contribute(start: StudioSnapshot, amount: number): StudioSnapsho
 
 export function syncMonth(start: StudioSnapshot, world: WorldState): StudioSnapshot {
   if (start.world.runId !== world.runId) throw new Error('Wrong run');
-  const {state} = settleThrough(start.organization,monthIndex(world),'background');
+  const state = advanceBusiness(start.organization,monthIndex(world));
   return finalize({ ...start, revision: start.revision + 1, world: structuredClone(world), organization: state });
 }
 
@@ -190,7 +192,7 @@ export function studioSlot(storage: KeyValueStorage) {
   function save(previous: StudioSnapshot | null, candidate: StudioSnapshot): StorageWriteResult {
     const current = load();
     const next = decode(candidate);
-    if (!next || (previous === null ? current.status !== 'empty' || next.world.status !== 'playing' || next.revision !== 0
+    if (!next || (previous === null ? next.organization.rules === BUSINESS_RULES || current.status !== 'empty' || next.world.status !== 'playing' || next.revision !== 0
       : current.status !== 'ok' || !sameJsonValue(previous,current.value)
         || next.revision !== previous.revision + 1 || next.world.runId !== previous.world.runId
         || next.organization.id !== previous.organization.id
@@ -236,5 +238,32 @@ export function studioSlot(storage: KeyValueStorage) {
     } catch { /* Invalid selection leaves both copies untouched. */ }
     return {ok:false,error:'试验奖励不可领取'};
   }
-  return { load, save, execute, claim };
+  function open(source: WorldState, direct: boolean): StorageWriteResult {
+    try {
+      if (load().status !== 'empty') throw Error('试验槽已占用');
+      const clean = decodeWorldState(source);
+      if (!clean || !sameJsonValue(clean,source)) throw Error('来源局无效');
+      const {world,organization} = enterBusiness(clean,direct);
+      const next = decode(finalize({version:1,revision:0,world,
+        organization:advanceBusiness(organization,monthIndex(world))}));
+      if (!next) throw Error('无法保存创办结果');
+      return store.save(next);
+    } catch (error) { return {ok:false,error:error instanceof Error ? error.message : '创办失败'}; }
+  }
+  function direct(seed: number): StorageWriteResult {
+    if (!Number.isSafeInteger(seed)) return {ok:false,error:'种子无效'};
+    return open(createGame(getBuiltinScenario('urban-life')!,'local',seed,{phase1Rules:true}),true);
+  }
+  function manage(expected: StudioSnapshot, action: StudioAction): StorageWriteResult {
+    try {
+      const start = load().value;
+      if (!start || !sameJsonValue(start,expected)) throw Error('经营回合已过期');
+      const {world,organization} = performBusiness(start.world,start.organization,action);
+      const next = decode(finalize({...start,revision:start.revision+1,world,
+        organization:advanceBusiness(organization,monthIndex(world),action==='hire')}));
+      if (!next) throw Error('无法保存经营结果');
+      return store.save(next);
+    } catch (error) { return {ok:false,error:error instanceof Error ? error.message : '经营失败'}; }
+  }
+  return { load, save, execute, claim, direct, found:(world: WorldState)=>open(world,false), manage };
 }
